@@ -42,7 +42,7 @@ export type Data = Record<string, unknown>;
 // Comark's parser removes a value it refuses before anyone reads the tree, so the attributes of an
 // element are noted first, under the `$` key Comark keeps for its own notes on an element. A user
 // plugin runs before Comark's `security`, which is what removes them.
-const noteBindings = defineComarkPlugin(() => ({
+const noteBindings = /* @__PURE__ */ defineComarkPlugin(() => ({
   name: "markshape-bindings",
   post(state) {
     // A streaming parse hands back the nodes it read before, which hold their notes already.
@@ -65,7 +65,7 @@ function note(children: readonly ComarkChild[]): void {
 
 // `autoUnwrap` would drop the paragraph around a block's only line, and a block inside that line
 // could then not be told from a nested one. `headingIds` would add an `id` nobody wrote.
-const PARSER = { autoUnwrap: false, headingIds: false, plugins: [noteBindings()] };
+const PARSER = { autoUnwrap: false, headingIds: false, plugins: [/* @__PURE__ */ noteBindings()] };
 const CLOSER_LINE = /^\s*:{2,}\s*$/;
 const FENCE_OPENER = /^(:{2,})([A-Za-z][\w-]*)(?:\{[^\n]*\})?[ \t]*\r?\n/;
 const FENCE_ANY_OPEN = /^[ \t]*(:{2,})[A-Za-z][\w-]*/;
