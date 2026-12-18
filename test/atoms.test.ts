@@ -1,0 +1,306 @@
+import { expect, test } from "vite-plus/test";
+import * as m from "../src/index.ts";
+import { block, heading, link, list, paragraph, strong, text } from "./fixtures/trail-card.ts";
+
+/** Reads one fragment, named `value`, from the nodes of a block named `demo`. */
+function read(fragment: m.Fragment<unknown>, ...children: m.Node[]) {
+  const result = m.safeParse(
+    m.block("demo", { fragments: { value: fragment } }),
+    block("demo", {}, ...children),
+  );
+  return {
+    value: result.output.value,
+    codes: result.issues.map((issue) => issue.code),
+    issues: result.issues,
+  };
+}
+
+/** Reads one prop, named `value`. */
+function prop(scalar: m.Scalar<unknown>, raw: unknown) {
+  const result = m.safeParse(
+    m.block("demo", { props: { value: scalar } }),
+    block("demo", { value: raw }),
+  );
+  return {
+    value: result.output.value,
+    codes: result.issues.map((issue) => issue.code),
+    issues: result.issues,
+  };
+}
+
+function table(...rows: string[][]): m.Node {
+  return {
+    type: "table",
+    children: rows.map((cells) => ({
+      type: "row",
+      children: cells.map((cell) => ({ type: "cell", children: [text(cell)] })),
+    })),
+  };
+}
+
+const image: m.Node = { type: "image", attrs: { src: "/ridge.jpg", alt: "The ridge at dawn" } };
+
+test("string reads text and refuses a bare attribute", () => {
+  expect(prop(m.string(), "Marmot Ridge").value).toBe("Marmot Ridge");
+  expect(prop(m.string(), true)).toMatchObject({ value: undefined, codes: ["prop-invalid"] });
+  expect(prop(m.string(), 2026).issues[0]?.message).toBe(
+    "demo, value: 2026 is not text. Put it in quotes.",
+  );
+});
+
+test("number reads a number and the string a fence gives", () => {
+  expect(prop(m.number(), "8").value).toBe(8);
+  expect(prop(m.number(), 8.5).value).toBe(8.5);
+  expect(prop(m.number(), "eight").issues[0]).toMatchObject({
+    code: "prop-invalid",
+    message: 'demo, value: "eight" is not a number. Write a number such as 8.',
+  });
+  expect(prop(m.number(), "").codes).toEqual(["prop-invalid"]);
+});
+
+test("boolean reads true, false, their strings and a bare attribute", () => {
+  expect(prop(m.boolean(), true).value).toBe(true);
+  expect(prop(m.boolean(), "true").value).toBe(true);
+  expect(prop(m.boolean(), "false").value).toBe(false);
+  expect(prop(m.boolean(), "yes").issues[0]?.message).toBe(
+    'demo, value: "yes" is neither true nor false. Write true or false.',
+  );
+});
+
+test("picklist takes only its options", () => {
+  expect(prop(m.picklist(["easy", "hard"]), "hard").value).toBe("hard");
+  expect(prop(m.picklist(["easy", "hard"]), "steep").codes).toEqual(["prop-invalid"]);
+});
+
+test("a missing prop is an issue unless it is optional", () => {
+  expect(prop(m.string(), undefined).issues[0]).toMatchObject({
+    code: "prop-missing",
+    message: "demo, value: the prop is missing. Add it to the block.",
+  });
+  expect(prop(m.optional(m.string()), undefined)).toMatchObject({ value: undefined, codes: [] });
+  expect(prop(m.optional(m.number(), 4), undefined).value).toBe(4);
+});
+
+test("text drops the marks and inline keeps them", () => {
+  const title = heading("Marmot Ridge");
+  title.children = [text("Marmot "), strong("Ridge")];
+
+  expect(read(m.heading(), title).value).toBe("Marmot Ridge");
+  expect(read(m.heading(m.inline()), title).value).toEqual([text("Marmot "), strong("Ridge")]);
+});
+
+test("a scalar reads the text of a fragment", () => {
+  expect(read(m.heading(m.number()), heading("320")).value).toBe(320);
+  expect(read(m.list(m.picklist(["easy", "hard"])), list("easy", "steep"))).toMatchObject({
+    value: ["easy"],
+    codes: ["fragment-invalid"],
+  });
+});
+
+test("heading can ask for a depth", () => {
+  expect(
+    read(m.heading(m.text(), { depth: 3 }), heading("Wrong", 2), heading("Right", 3)).value,
+  ).toBe("Right");
+  expect(read(m.heading(m.text(), { depth: 3 }), heading("Marmot Ridge", 2)).issues).toMatchObject([
+    {
+      code: "fragment-invalid",
+      message: 'demo "Marmot Ridge", value: the heading is level 2. Write it with ###.',
+    },
+  ]);
+});
+
+test("paragraph gives nodes, or what its part reads", () => {
+  expect(read(m.paragraph(), paragraph("Bring ", strong("water"), ".")).value).toEqual([
+    text("Bring "),
+    strong("water"),
+    text("."),
+  ]);
+  expect(read(m.paragraph(m.text()), paragraph("Bring ", strong("water"), ".")).value).toBe(
+    "Bring water.",
+  );
+});
+
+test("list reads items written tight or loose, and can ask for numbers", () => {
+  const loose = list("Water");
+  loose.children = [{ type: "item", children: [paragraph("Water")] }];
+  const numbered = { ...list("Water"), attrs: { ordered: true } };
+
+  expect(read(m.list(m.text()), list("Water", "Map")).value).toEqual(["Water", "Map"]);
+  expect(read(m.list(m.text()), loose).value).toEqual(["Water"]);
+  expect(read(m.list(m.text(), { ordered: true }), numbered).value).toEqual(["Water"]);
+  expect(read(m.list(m.text(), { ordered: true }), list("Water")).issues[0]).toMatchObject({
+    code: "fragment-invalid",
+    message: "demo, value: the list has bullets. Number its items, as in 1. and 2.",
+  });
+});
+
+test("entry splits at its separator and keeps a link whole", () => {
+  const stats = m.list(m.entry({ label: m.text(), value: m.inline() }));
+  const item = [text("Map: "), link("the map: PDF", "/maps/marmot.pdf")];
+
+  expect(read(stats, list(item)).value).toEqual([
+    { label: "Map", value: [link("the map: PDF", "/maps/marmot.pdf")] },
+  ]);
+});
+
+test("entry takes another separator and several keys", () => {
+  const legs = m.list(
+    m.entry(
+      { from: m.text(), to: m.text(), km: m.number(), note: m.optional(m.text()) },
+      { separator: ";" },
+    ),
+  );
+  const result = read(
+    legs,
+    list("Hut; Pass; 4", "Pass; Summit; 2; steep", "Summit; Hut", "Hut; Lake; far"),
+  );
+
+  expect(result.value).toEqual([
+    { from: "Hut", to: "Pass", km: 4 },
+    { from: "Pass", to: "Summit", km: 2, note: "steep" },
+  ]);
+  expect(result.issues).toMatchObject([
+    {
+      code: "entry-separator",
+      path: ["value", 2],
+      message:
+        'demo, value item 3: "Summit; Hut" has 1 semicolon and needs 2. Write it as "from; to; km; note".',
+    },
+    {
+      code: "fragment-invalid",
+      path: ["value", 3, "km"],
+      message: 'demo, value item 4, km: "far" is not a number. Write a number such as 8.',
+    },
+  ]);
+});
+
+test("table finds a column by its header, any case", () => {
+  const legs = m.table({ leg: m.text(), km: m.number() });
+
+  expect(
+    read(legs, table(["KM", "Leg"], ["4", "Hut to pass"], ["2", "Pass to summit"])).value,
+  ).toEqual([
+    { leg: "Hut to pass", km: 4 },
+    { leg: "Pass to summit", km: 2 },
+  ]);
+  expect(read(legs, table(["Leg"], ["Hut to pass"])).issues).toMatchObject([
+    {
+      code: "fragment-invalid",
+      path: ["value", "km"],
+      message:
+        'demo, value, column km: the table has no "km" column. Add a column with that header.',
+    },
+  ]);
+  expect(read(legs, table(["Leg", "Km"], ["Hut to pass", "far"])).issues).toMatchObject([
+    { code: "fragment-invalid", path: ["value", 0, "km"] },
+  ]);
+});
+
+test("code gives its language, meta and source, and can ask for a language", () => {
+  const gpx: m.Node = { type: "code", value: "<gpx />", attrs: { lang: "xml", meta: "route.gpx" } };
+
+  expect(read(m.code(), gpx).value).toEqual({ lang: "xml", meta: "route.gpx", value: "<gpx />" });
+  expect(read(m.code({ lang: ["xml", "json"] }), gpx).codes).toEqual([]);
+  expect(read(m.code({ lang: "json" }), gpx).issues[0]).toMatchObject({
+    code: "fragment-invalid",
+    message: 'demo, value: the code block is "xml". Open it with ```json.',
+  });
+});
+
+test("image and link read a paragraph that holds only one", () => {
+  const map = link("the map", "/maps/marmot.pdf");
+
+  expect(read(m.image(), paragraph(image)).value).toEqual({
+    src: "/ridge.jpg",
+    alt: "The ridge at dawn",
+  });
+  expect(read(m.link(), paragraph(map)).value).toEqual({
+    href: "/maps/marmot.pdf",
+    text: "the map",
+  });
+  expect(read(m.link(), paragraph("Download ", map)).codes).toEqual([
+    "fragment-missing",
+    "content-unexpected",
+  ]);
+});
+
+test("quote gives its nodes", () => {
+  const note = paragraph("Start before nine.");
+
+  expect(read(m.quote(), { type: "quote", children: [note] }).value).toEqual([note]);
+});
+
+test("rest takes every node no fragment claimed", () => {
+  expect(read(m.rest()).value).toEqual([]);
+  expect(read(m.rest(), heading("Marmot Ridge"), list("Water")).value).toHaveLength(2);
+});
+
+test("an optional fragment can be absent, with or without a fallback", () => {
+  expect(read(m.optional(m.heading()))).toMatchObject({ value: undefined, codes: [] });
+  expect(read(m.optional(m.heading(), "Untitled")).value).toBe("Untitled");
+});
+
+test("minLength and maxLength count characters or items", () => {
+  expect(prop(m.pipe(m.string(), m.minLength(3)), "ab").issues[0]).toMatchObject({
+    code: "too-short",
+    message: "demo, value: it has 2 characters and needs at least 3. Add 1 more.",
+  });
+  expect(
+    read(m.pipe(m.list(), m.maxLength(1)), list("Water", "Map", "Hat")).issues[0],
+  ).toMatchObject({
+    code: "too-long",
+    message: "demo, value: it has 3 items and the limit is 1. Remove 2.",
+  });
+  expect(read(m.pipe(m.list(), m.maxLength(1)), list("Water", "Map")).value).toBeUndefined();
+});
+
+test("maxWords counts the words of text or nodes", () => {
+  const intro = m.pipe(m.paragraph(), m.maxWords(3));
+
+  expect(read(intro, paragraph("Bring ", strong("water"), " now.")).codes).toEqual([]);
+  expect(read(intro, paragraph("Bring ", strong("water"), " and a map.")).issues[0]).toMatchObject({
+    code: "too-many-words",
+    message: "demo, value: it has 5 words and the limit is 3. Cut 2.",
+  });
+});
+
+test("pattern and custom end the message with their own fix", () => {
+  const date = m.pipe(
+    m.string(),
+    m.pattern(/^\d{4}-\d{2}-\d{2}$/g, "Write the date as 2026-05-01."),
+  );
+  const even = m.pipe(
+    m.number(),
+    m.custom((value) => value % 2 === 0, "Write an even number of stages."),
+  );
+
+  expect(prop(date, "2026-05-01").codes).toEqual([]);
+  expect(prop(date, "2026-05-01").codes).toEqual([]);
+  expect(prop(date, "May 1").issues[0]).toMatchObject({
+    code: "pattern",
+    message: 'demo, value: "May 1" does not match. Write the date as 2026-05-01.',
+  });
+  expect(prop(even, "3").issues[0]).toMatchObject({
+    code: "custom",
+    message: "demo, value: Write an even number of stages.",
+  });
+});
+
+test.each([
+  ["https://example.com/marmot", true],
+  ["http://example.com", true],
+  ["mailto:hut@example.com", true],
+  ["/routes/marmot-ridge", true],
+  ["../maps/marmot.pdf#page=2", true],
+  ["javascript:alert(1)", false],
+  ["JavaScript:alert(1)", false],
+  ["java\tscript:alert(1)", false],
+  ["data:text/html,<script>", false],
+  ["//example.com/marmot", false],
+  ["", false],
+])("url reads %j as %s", (value, valid) => {
+  const result = prop(m.pipe(m.string(), m.url()), value);
+
+  expect(result.codes).toEqual(valid ? [] : ["url"]);
+  expect(result.value).toBe(valid ? value : undefined);
+});

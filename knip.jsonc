@@ -14,6 +14,7 @@
         "src/svelte.ts!",
         "src/schema.ts!",
         "test/**/*.test.ts",
+        "test/**/*.test-d.ts",
       ],
       "project": ["src/**/*.ts!", "test/**/*.ts"],
     },

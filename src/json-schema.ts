@@ -1,0 +1,71 @@
+// `toJsonSchema`: the props of a block, for an editor's attribute panel. The Markdown inside a block
+// has no JSON form, so fragments are left to the atoms.
+import {
+  shapesOf,
+  view,
+  type ActionView,
+  type BlockSchema,
+  type Prop,
+  type Shape,
+} from "./model.ts";
+import { isPromiseLike, isStandardSchema } from "./standard.ts";
+
+export interface JsonSchema {
+  $schema?: string;
+  title?: string;
+  description?: string;
+  type?: "object" | "string" | "number" | "boolean";
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  enum?: readonly string[];
+  default?: unknown;
+  format?: string;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  /** One schema per variant. */
+  oneOf?: JsonSchema[];
+}
+
+export function toJsonSchema(schema: BlockSchema): JsonSchema {
+  const head = { $schema: "https://json-schema.org/draft/2020-12/schema", title: schema.name };
+  return schema.variant
+    ? { ...head, oneOf: shapesOf(schema).map(shapeSchema) }
+    : { ...head, ...shapeSchema(schema) };
+}
+
+function shapeSchema(shape: Shape): JsonSchema {
+  const props = Object.entries(shape.props ?? {});
+  return {
+    ...(shape.description === undefined ? {} : { description: shape.description }),
+    type: "object",
+    properties: Object.fromEntries(props.map(([key, prop]) => [key, propSchema(prop)])),
+    required: props.filter(([, prop]) => isRequired(prop)).map(([key]) => key),
+  };
+}
+
+function isRequired(prop: Prop): boolean {
+  if (!isStandardSchema(prop)) return prop.optional !== true;
+  // Another library's validator does not say whether it is optional, so it is asked about nothing.
+  const result = prop["~standard"].validate(undefined);
+  return isPromiseLike(result) || result.issues !== undefined;
+}
+
+function propSchema(prop: Prop): JsonSchema {
+  // Only the validator's own library can describe it, so any value is allowed here.
+  if (isStandardSchema(prop)) return {};
+  const atom = view(prop);
+  const out: JsonSchema =
+    atom.type === "picklist"
+      ? { type: "string", enum: atom.options ?? [] }
+      : { type: atom.type === "number" || atom.type === "boolean" ? atom.type : "string" };
+  for (const action of atom.pipe ?? []) {
+    const { type, value, regex }: ActionView = action;
+    if (type === "minLength" && value !== undefined) out.minLength = value;
+    if (type === "maxLength" && value !== undefined) out.maxLength = value;
+    if (type === "pattern" && regex) out.pattern = regex.source;
+    if (type === "url") out.format = "uri-reference";
+  }
+  if (atom.fallback !== undefined) out.default = atom.fallback;
+  return out;
+}
