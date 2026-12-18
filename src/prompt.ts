@@ -1,6 +1,7 @@
 // `prompt`: the instructions an agent reads before it writes a block.
 import {
   byFragment,
+  metaOf,
   itemSchemaOf,
   nestedOf,
   shapesOf,
@@ -49,7 +50,7 @@ const sound = new WeakSet<BlockSchema>();
 function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string {
   // Only a Comark fence is written with colons; a file or a section goes by its plain name.
   const mark = adapter === undefined || adapter.name === "comark" ? "::" : "";
-  const lines = [`### \`${mark}${schema.name}\``];
+  const lines = [`### ${named(schema, mark)}`];
   for (const shape of shapesOf(schema)) {
     if (schema.variant) {
       const { key } = schema.variant;
@@ -59,7 +60,7 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
           ? fragment
             ? `With a ${describeFragment(view(fragment))} (\`${key}\`):`
             : `Without \`${key}\`:`
-          : `When \`${key}\` is ${variantOptions(shape, key).map(literal).join(" or ")}:`,
+          : `When \`${key}\` is ${variantOptions(shape, key).map(literal).join(" or ")}${titled(shape)}:`,
       );
     }
     lines.push(...shapeLines(shape, mark !== ""));
@@ -67,10 +68,7 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
       // What goes inside a nested block is said under its parent, where the agent writes it.
       for (const nested of nestedOf(view(fragment))) {
         for (const inner of shapesOf(nested)) {
-          lines.push(
-            `Inside it, each \`${mark}${nested.name}\`:`,
-            ...shapeLines(inner, mark !== ""),
-          );
+          lines.push(`Inside it, each ${named(nested, mark)}:`, ...shapeLines(inner, mark !== ""));
         }
       }
     }
@@ -87,6 +85,31 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
     lines.push(`${ticks}md`, example, ticks);
   }
   return lines.join("\n");
+}
+
+/** The title of a block or a shape, as an editor shows it: ` (Tabs)`. */
+function titled(owner: Parameters<typeof metaOf>[0]): string {
+  const { title } = metaOf(owner);
+  return title === undefined ? "" : ` (${title})`;
+}
+
+function named(schema: BlockSchema, mark: string): string {
+  return `\`${mark}${schema.name}\`${titled(schema)}`;
+}
+
+/** What a `meta` says of a prop or a fragment, on a line of its own; none when it says nothing. */
+function noteLines(fields: Shape["props"] | Shape["fragments"]): string[] {
+  return Object.entries(fields ?? {}).flatMap(([name, field]) => {
+    if (isStandardSchema(field)) return [];
+    const { description, examples = [] } = metaOf(view(field));
+    const title = titled(view(field));
+    const said = [
+      ...(description === undefined ? [] : [description]),
+      ...(examples.length === 0 ? [] : [`For example ${examples.map(literal).join(" or ")}.`]),
+    ];
+    if (title === "" && said.length === 0) return [];
+    return [`\`${name}\`${title}${said.length === 0 ? "" : `: ${said.join(" ")}`}`];
+  });
 }
 
 /** The one prop of an item is not an attribute, so it is said as what the writer types. */
@@ -116,6 +139,8 @@ function shapeLines(shape: Shape, fence: boolean): string[] {
     ...(fragments.length === 0
       ? []
       : [`Fragments${fragments.length > 1 ? ", in this order" : ""}: ${fragments.join(", ")}.`]),
+    ...noteLines(shape.props),
+    ...noteLines(shape.fragments),
   ];
 }
 

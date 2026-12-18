@@ -117,6 +117,82 @@ test("an array prop is a list of its items, required only when it needs one", ()
   });
 });
 
+const Tabs = m.block("tabs", {
+  title: "Tabs",
+  description: "One panel per tab.",
+  props: {
+    start: m.optional(
+      m.pipe(
+        m.number(),
+        m.integer(),
+        m.meta({
+          title: "First tab",
+          description: "The tab that is open at first, counted from 1.",
+          examples: [2],
+          placeholder: "1",
+          widget: "stepper",
+        }),
+      ),
+      1,
+    ),
+    tags: m.pipe(m.array(m.string()), m.meta({ title: "Tags" })),
+    sync: m.pipe(m.flag(m.string()), m.meta({ description: "Remembers the tab across pages." })),
+  },
+});
+
+test("gives the labels of a block and of its props, and the other keys under x-meta", () => {
+  expect(m.toJsonSchema(Tabs)).toEqual({
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    title: "Tabs",
+    description: "One panel per tab.",
+    type: "object",
+    properties: {
+      start: {
+        type: "integer",
+        default: 1,
+        title: "First tab",
+        description: "The tab that is open at first, counted from 1.",
+        examples: [2],
+        "x-meta": { placeholder: "1", widget: "stepper" },
+      },
+      tags: { type: "array", items: { type: "string" }, title: "Tags" },
+      sync: {
+        anyOf: [{ type: "boolean" }, { type: "string" }],
+        description: "Remembers the tab across pages.",
+      },
+    },
+    required: ["sync"],
+  });
+});
+
+test("labels each shape of a variant, the block around them and a nested block", () => {
+  const Callout = m.pipe(
+    m.block(
+      "callout",
+      m.variant("type", [
+        { title: "Tip", props: { type: m.picklist(["tip"]) } },
+        {
+          title: "Warning",
+          description: "Something to avoid.",
+          props: { type: m.picklist(["warn"]) },
+        },
+      ]),
+    ),
+    m.meta({ title: "Callout", icon: "i-lucide-info", group: "Text" }),
+  );
+  const Page = m.block("page", { fragments: { tabs: Tabs, callouts: m.array(Callout) } });
+
+  expect(m.toJsonSchema(Callout)).toMatchObject({
+    title: "Callout",
+    "x-meta": { icon: "i-lucide-info", group: "Text" },
+    oneOf: [{ title: "Tip" }, { title: "Warning", description: "Something to avoid." }],
+  });
+  expect(m.toJsonSchema(Page)).toMatchObject({
+    title: "page",
+    $defs: { tabs: { title: "Tabs" }, callout: { title: "Callout" } },
+  });
+});
+
 test("lists the props of a list item's block under `$defs`", () => {
   const Task = m.block("task", {
     props: { checked: m.boolean() },

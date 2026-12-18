@@ -1,6 +1,7 @@
 // `toJsonSchema`: the props of a block, for an editor's attribute panel. The Markdown inside a block
 // has no JSON form, so fragments are left to the atoms.
 import {
+  metaOf,
   itemSchemaOf,
   nestedOf,
   shapesOf,
@@ -8,6 +9,7 @@ import {
   type ActionView,
   type AtomView,
   type BlockSchema,
+  type Meta,
   type Prop,
   type Shape,
 } from "./model.ts";
@@ -17,6 +19,9 @@ export interface JsonSchema {
   $schema?: string;
   title?: string;
   description?: string;
+  examples?: readonly unknown[];
+  /** The keys of a `meta` that JSON Schema has no keyword for, such as `placeholder` and `widget`. */
+  "x-meta"?: Record<string, unknown>;
   type?: "object" | "array" | "string" | "number" | "integer" | "boolean";
   properties?: Record<string, JsonSchema>;
   required?: string[];
@@ -55,7 +60,19 @@ export function toJsonSchema(schema: BlockSchema): JsonSchema {
 }
 
 function bodySchema(schema: BlockSchema): JsonSchema {
-  return schema.variant ? { oneOf: shapesOf(schema).map(shapeSchema) } : shapeSchema(schema);
+  return schema.variant
+    ? { ...labels(metaOf(schema)), oneOf: shapesOf(schema).map(shapeSchema) }
+    : shapeSchema(schema);
+}
+
+/** A `meta` in JSON Schema: its three keywords, and every other key under `x-meta`. */
+function labels({ title, description, examples, ...rest }: Meta): JsonSchema {
+  return {
+    ...(title === undefined ? {} : { title }),
+    ...(description === undefined ? {} : { description }),
+    ...(examples === undefined ? {} : { examples }),
+    ...(Object.keys(rest).length === 0 ? {} : { "x-meta": rest }),
+  };
 }
 
 /** The nested blocks and the blocks of list items under a schema, at any depth; a name is described once. */
@@ -76,7 +93,7 @@ function collect(schema: BlockSchema, found: Map<string, JsonSchema>): void {
 function shapeSchema(shape: Shape): JsonSchema {
   const props = Object.entries(shape.props ?? {});
   return {
-    ...(shape.description === undefined ? {} : { description: shape.description }),
+    ...labels(metaOf(shape)),
     type: "object",
     properties: Object.fromEntries(props.map(([key, prop]) => [key, propSchema(prop)])),
     required: props
@@ -96,6 +113,11 @@ function mustBeWritten(prop: Exclude<Prop, StandardSchemaV1>): boolean {
 }
 
 function propSchema(prop: Prop | AtomView): JsonSchema {
+  const described = valueSchema(prop);
+  return isStandardSchema(prop) ? described : { ...described, ...labels(metaOf(view(prop))) };
+}
+
+function valueSchema(prop: Prop | AtomView): JsonSchema {
   // Only the validator's own library can describe it: the value as it is written, and any value
   // when the library gives no JSON Schema. It may use keywords `JsonSchema` does not list.
   if (isStandardSchema(prop)) return jsonSchemaOf(prop, "input") ?? {};

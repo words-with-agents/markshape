@@ -593,6 +593,52 @@ test("a block is a Standard Schema, a prop takes one, and the props have a JSON 
   ]);
 });
 
+test("a title and meta label a block for an editor", () => {
+  const Stage = m.block("stage", {
+    title: "Stage",
+    description: "One day of a route.",
+    props: {
+      day: m.pipe(
+        m.number(),
+        m.integer(),
+        m.meta({
+          title: "Day",
+          description: "The day of the route, counted from 1.",
+          examples: [3],
+          widget: "stepper",
+        }),
+      ),
+    },
+    fragments: {
+      title: m.pipe(m.heading(), m.meta({ title: "Name" })),
+    },
+  });
+
+  expect(m.toJsonSchema(Stage).properties).toEqual({
+    day: {
+      type: "integer",
+      title: "Day",
+      description: "The day of the route, counted from 1.",
+      examples: [3],
+      "x-meta": { widget: "stepper" },
+    },
+  });
+  expect(m.prompt([Stage])).toBe(
+    [
+      "### `::stage` (Stage)",
+      "One day of a route.",
+      "Props: `day` (whole number).",
+      "Fragments: heading (`title`).",
+      "`day` (Day): The day of the route, counted from 1. For example `3`.",
+      "`title` (Name)",
+    ].join("\n"),
+  );
+  expect(Stage.title).toBe("Stage");
+  expect(
+    m.pipe(m.block("stage", {}), m.meta({ icon: "i-lucide-flag", group: "Routes" })).pipe,
+  ).toHaveLength(1);
+});
+
 test("split reads one block per section", () => {
   const Question = m.block("question", {
     fragments: {

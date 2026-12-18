@@ -198,6 +198,65 @@ test("checks the examples of a schema once, and refuses a wrong one on every cal
   expect(() => m.prompt([Wrong])).toThrow("The example of wrong does not parse.");
 });
 
+test("prints the title of a block and what `meta` says about a prop or a fragment", () => {
+  const Tab = m.block("tab", { title: "Tab", props: { label: m.string() } });
+  const Tabs = m.block("tabs", {
+    title: "Tabs",
+    description: "One panel per tab.",
+    props: {
+      start: m.optional(
+        m.pipe(
+          m.number(),
+          m.meta({ title: "First tab", description: "Counted from 1.", examples: [2, 3] }),
+        ),
+        1,
+      ),
+      sync: m.optional(m.pipe(m.string(), m.meta({ widget: "toggle" }))),
+    },
+    fragments: {
+      intro: m.optional(
+        m.pipe(m.paragraph(), m.meta({ description: "One sentence above the tabs." })),
+      ),
+      tabs: m.pipe(m.array(Tab), m.minLength(1), m.meta({ title: "Panels" })),
+    },
+  });
+
+  expect(m.prompt([Tabs])).toBe(
+    [
+      "### `::tabs` (Tabs)",
+      "One panel per tab.",
+      "Props: `start` (number, default `1`), `sync` (optional text).",
+      "Fragments, in this order: optional paragraph (`intro`), at least 1 nested `tab` blocks (`tabs`).",
+      "`start` (First tab): Counted from 1. For example `2` or `3`.",
+      "`intro`: One sentence above the tabs.",
+      "`tabs` (Panels)",
+      "Inside it, each `::tab` (Tab):",
+      "Props: `label` (text).",
+      "Fragments: optional body (`body`).",
+    ].join("\n"),
+  );
+});
+
+test("prints the title of each shape of a variant", () => {
+  const Callout = m.block(
+    "callout",
+    m.variant("type", [
+      { title: "Tip", props: { type: m.picklist(["tip"]) }, fragments: {} },
+      { props: { type: m.picklist(["warn"]) }, fragments: {} },
+    ]),
+  );
+
+  expect(m.prompt([Callout])).toBe(
+    [
+      "### `::callout`",
+      'When `type` is `"tip"` (Tip):',
+      'Props: `type` (`"tip"`).',
+      'When `type` is `"warn"`:',
+      'Props: `type` (`"warn"`).',
+    ].join("\n"),
+  );
+});
+
 test("says what each item of a list of a block schema holds", () => {
   const Task = m.block("task", {
     props: { checked: m.boolean() },
