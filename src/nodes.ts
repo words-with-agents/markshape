@@ -18,6 +18,23 @@ const BLOCK_TYPES = new Set([
 ]);
 
 const EMPTY_NODES: readonly Node[] = [];
+const SLOT_NAME = /^[\w-]+$/;
+
+/**
+ * The name of the slot a node is, as Comark gives `#title`: a `template` block with that `name`
+ * and no other prop. A name `#` cannot write is the name of no slot.
+ */
+export function slotOf(node: Node | undefined): string | undefined {
+  if (node?.type !== "block" || node.attrs?.name !== "template") return undefined;
+  const props = node.attrs.props;
+  if (!isRecord(props) || Object.keys(props).length !== 1) return undefined;
+  return typeof props.name === "string" && SLOT_NAME.test(props.name) ? props.name : undefined;
+}
+
+/** The node of the slot `#name`, which holds `children`. */
+export function slotNode(name: string, children: Node[]): Node {
+  return { type: "block", attrs: { name: "template", props: { name } }, children };
+}
 
 /** The text a reader sees, marks and HTML tags dropped. An image gives its alt text. */
 export function plainText(nodes: readonly Node[]): string {

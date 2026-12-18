@@ -1,6 +1,7 @@
 // Markdown from neutral nodes. The core's `write` and both adapters' `write` end here, so what it
 // prints has to read back as the same nodes in Comark and in CommonMark with GFM.
 import { isRecord } from "./attrs.ts";
+import { slotOf } from "./nodes.ts";
 import type { Node, Nodes } from "./types.ts";
 
 const INLINE = new Set([
@@ -105,7 +106,19 @@ function block(node: Node, scope: Scope, bullet: string): string {
       return "***";
     case "block": {
       const colons = ":".repeat(scope.depth + 2);
-      const body = flow(children, { ...scope, depth: scope.depth + 1 });
+      const within = { ...scope, depth: scope.depth + 1 };
+      // Comark reads `#name` up to the next one or the end of the fence, so only the slots that
+      // close a fence are written that way. One with content after it stays a `template` fence.
+      let end = children.length;
+      while (slotOf(children[end - 1]) !== undefined) end--;
+      const body = [
+        flow(children.slice(0, end), within),
+        ...children
+          .slice(end)
+          .map((slot) => `#${slotOf(slot)}\n${flow(slot.children ?? [], within)}`.trimEnd()),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
       const [inline, yaml] = attributes(node, true);
       return `${colons}${string(node.attrs?.name)}${inline}\n${yaml}${body && `${body}\n`}${colons}`;
     }

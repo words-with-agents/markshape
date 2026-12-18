@@ -926,3 +926,286 @@ test("a list of a block schema refuses a prop an item cannot hold", () => {
     ),
   );
 });
+
+const Changes = m.block("changes", {
+  fragments: {
+    type: m.heading(m.picklist(["Added", "Fixed"]), { depth: 3 }),
+    items: m.pipe(m.list(m.text()), m.minLength(1)),
+  },
+});
+const Version = m.block("version", {
+  sections: ["groups"],
+  fragments: {
+    title: m.heading(m.text(), { depth: 2 }),
+    notes: m.optional(m.paragraph(m.text())),
+    groups: m.array(Changes),
+  },
+});
+const Changelog = m.block("changelog", {
+  sections: ["versions"],
+  fragments: {
+    title: m.heading(m.text(), { depth: 1 }),
+    intro: m.paragraph(m.text()),
+    versions: m.pipe(m.array(Version), m.minLength(1)),
+  },
+});
+const changelog = [
+  "# Changelog",
+  "",
+  "Every change to the trails.",
+  "",
+  "## 1.1.0",
+  "",
+  "A quiet release.",
+  "",
+  "### Added",
+  "",
+  "- A night route.",
+  "",
+  "### Fixed",
+  "",
+  "- The map link.",
+  "- The climb of Marmot Ridge.",
+  "",
+  "## 1.0.0",
+  "",
+  "### Added",
+  "",
+  "- Three routes.",
+  "",
+];
+const changes: m.InferInput<typeof Changelog> = {
+  title: "Changelog",
+  intro: "Every change to the trails.",
+  versions: [
+    {
+      title: "1.1.0",
+      notes: "A quiet release.",
+      groups: [
+        { type: "Added", items: ["A night route."] },
+        { type: "Fixed", items: ["The map link.", "The climb of Marmot Ridge."] },
+      ],
+    },
+    { title: "1.0.0", groups: [{ type: "Added", items: ["Three routes."] }] },
+  ],
+};
+
+test("sections: a heading of the declared depth starts a block, at every level, in both adapters", async () => {
+  const plain = markdown({ name: "changelog" });
+  const file = m.safeParse(Changelog, first(plain.read(changelog.join("\n"))));
+
+  expect(file).toMatchObject({ success: true, output: changes });
+  expect(m.nodesOf(file.output, "versions").map((node) => [node.type, node.line])).toEqual([
+    ["heading", 5],
+    ["paragraph", 7],
+    ["heading", 9],
+    ["list", 11],
+    ["heading", 13],
+    ["list", 15],
+    ["heading", 18],
+    ["heading", 20],
+    ["list", 22],
+  ]);
+  expect(
+    m.safeParse(
+      Changelog,
+      first(await comark().read(["::changelog", ...changelog, "::"].join("\n"))),
+    ),
+  ).toMatchObject({ success: true, output: changes });
+
+  // Written with no fence around a section, so it reads back as the same data.
+  expect(m.write(Changelog, changes, { adapter: plain })).toBe(changelog.join("\n"));
+  expect(m.write(Changelog, changes)).toBe(
+    ["::changelog", ...changelog.slice(0, -1), "::"].join("\n"),
+  );
+});
+
+test("sections: an issue inside one is told from the parent, with the line of its node", () => {
+  const source = changelog
+    .join("\n")
+    .replace("### Fixed", "### Fixes")
+    .replace("- Three routes.", "");
+  const read = m.safeParse(Changelog, first(markdown({ name: "changelog" }).read(source)));
+
+  expect(read.issues.map(({ path, message, line }) => [path, message, line])).toEqual([
+    [
+      ["versions", 0, "groups", 1, "type"],
+      'changelog "Changelog", version 1, changes 2, type: "Fixes" is not an option. Did you mean "Fixed"?',
+      13,
+    ],
+    [
+      ["versions", 1, "groups", 0, "items"],
+      'changelog "Changelog", version 2, changes 1, items: the list is missing. Add a list after the heading.',
+      20,
+    ],
+  ]);
+  expect(read.output.versions?.[0]?.groups).toHaveLength(2);
+});
+
+test("sections: one section is found by its heading wherever it is, and the others stay rich text", () => {
+  const Outcome = m.block("outcome", {
+    fragments: {
+      title: m.heading(m.picklist(["Decision"]), { depth: 2 }),
+      choice: m.paragraph(m.text()),
+      more: m.richText(),
+    },
+  });
+  const Record = m.block("record", {
+    sections: ["outcome"],
+    fragments: { title: m.heading(m.text(), { depth: 1 }), outcome: Outcome, body: m.richText() },
+  });
+  const source = [
+    "# Queue",
+    "",
+    "## Context",
+    "",
+    "Jobs are lost.",
+    "",
+    "## Decision",
+    "",
+    "SQLite.",
+    "",
+    "### Consequences",
+    "",
+    "One file.",
+    "",
+    "## Links",
+    "",
+    "None.",
+    "",
+  ];
+  const plain = markdown({ name: "record" });
+  const read = m.safeParse(Record, first(plain.read(source.join("\n"))));
+
+  expect(read.issues).toEqual([]);
+  expect(read.output.outcome).toMatchObject({ title: "Decision", choice: "SQLite." });
+  expect(read.output.outcome?.more).toHaveLength(2);
+  expect(read.output.body?.map((node) => node.type)).toEqual([
+    "heading",
+    "paragraph",
+    "heading",
+    "paragraph",
+  ]);
+  // The section is written after the rest, since it runs to the next heading of its depth.
+  const written = m.write(Record, read.output as m.InferInput<typeof Record>, { adapter: plain });
+  expect(written.split("\n").filter((line) => line.startsWith("#"))).toEqual([
+    "# Queue",
+    "## Context",
+    "## Links",
+    "## Decision",
+    "### Consequences",
+  ]);
+  // The sections moved, so their lines did.
+  const unlined = (value: unknown): unknown =>
+    JSON.parse(JSON.stringify(value, (k, v) => (k === "line" ? undefined : v)));
+  expect(unlined(m.safeParse(Record, first(plain.read(written))).output)).toEqual(
+    unlined(read.output),
+  );
+
+  const none = m.safeParse(Record, first(plain.read("# Queue\n\n## Context\n\nJobs are lost.\n")));
+  expect(none.issues.map(({ code, path, message }) => [code, path, message])).toEqual([
+    [
+      "fragment-missing",
+      ["outcome"],
+      'record "Queue", outcome: the outcome section is missing. Add its level 2 heading, written with ##.',
+    ],
+  ]);
+});
+
+test("sections: a schema that names no depth, or a key that is no block, throws when it is built", () => {
+  const Loose = m.block("step", { fragments: { title: m.heading(), body: m.richText() } });
+
+  expect(() =>
+    m.block("steps", { sections: ["steps"], fragments: { steps: m.array(Loose) } }),
+  ).toThrow(/step is a section of steps, so its first heading needs a depth/);
+  expect(() => m.block("steps", { sections: ["steps"], fragments: { steps: m.list() } })).toThrow(
+    /lists "steps" in sections, which takes the names of fragments that are a block schema/,
+  );
+  expect(() => m.block("hero", { slots: ["title"], fragments: { body: m.richText() } })).toThrow(
+    /lists "title" in slots/,
+  );
+});
+
+const Button = m.block("u-button", {
+  props: { to: m.string() },
+  fragments: { label: m.paragraph(m.text()) },
+});
+const Hero = m.block("page-hero", {
+  slots: ["title", "description", "links"],
+  fragments: {
+    eyebrow: m.optional(m.paragraph(m.text())),
+    title: m.paragraph(m.text()),
+    description: m.richText(),
+    links: m.array(Button),
+  },
+});
+const hero = [
+  "::page-hero",
+  "New",
+  "",
+  "#title",
+  "Write docs in Markdown.",
+  "",
+  "#description",
+  "Ship **fast**.",
+  "",
+  "Stay small.",
+  "",
+  "#links",
+  ':::u-button{to="/start"}',
+  "Get started",
+  ":::",
+  "",
+  ':::u-button{to="/why"}',
+  "Why",
+  ":::",
+  "::",
+];
+
+test("slots: a fragment the shape lists in `slots` reads its `#key`, in any order, and is written back as one", async () => {
+  const read = m.safeParse(Hero, first(await comark().read(hero.join("\n"))));
+
+  expect(read).toMatchObject({
+    success: true,
+    output: {
+      eyebrow: "New",
+      title: "Write docs in Markdown.",
+      links: [
+        { to: "/start", label: "Get started" },
+        { to: "/why", label: "Why" },
+      ],
+    },
+  });
+  expect(read.output.description).toHaveLength(2);
+  expect(m.nodesOf(read.output, "title").map((node) => node.type)).toEqual(["paragraph"]);
+  expect(m.write(Hero, read.output as m.InferInput<typeof Hero>)).toBe(hero.join("\n"));
+
+  const moved = [hero[0], hero[1], "", ...hero.slice(11, 19), "", ...hero.slice(3, 10), "::"].join(
+    "\n",
+  );
+  expect(m.safeParse(Hero, first(await comark().read(moved))).output).toEqual(read.output);
+});
+
+test("slots: content a slot does not take and an undeclared slot are issues", async () => {
+  const source = [
+    "::page-hero",
+    "#title",
+    "Write docs.",
+    "",
+    "Twice.",
+    "",
+    "#descripton",
+    "Ship.",
+    "::",
+  ];
+  const read = m.safeParse(Hero, first(await comark().read(source.join("\n"))));
+
+  expect(read.issues.map(({ code, path, message }) => [code, path, message])).toEqual([
+    ["content-unexpected", [], "page-hero: the template block fits no fragment. Remove it."],
+    [
+      "content-unexpected",
+      ["title"],
+      'page-hero, title: the paragraph "Twice." is more than #title takes. Remove it.',
+    ],
+  ]);
+});

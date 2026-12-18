@@ -4,12 +4,13 @@ import {
   byFragment,
   variantOptions,
   view,
+  writtenOrder,
   type AtomView,
   type BlockSchema,
   type InferInput,
 } from "./model.ts";
 import { isRecord } from "./attrs.ts";
-import { soundNodes, tidyInline } from "./nodes.ts";
+import { slotNode, soundNodes, tidyInline } from "./nodes.ts";
 import { isStandardSchema } from "./standard.ts";
 import { stringify } from "./stringify.ts";
 import type { Adapter, Block, Node } from "./types.ts";
@@ -79,14 +80,14 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
     }
   }
   const children: Node[] = [];
-  if (shape.fragments) {
-    for (const name in shape.fragments) {
-      if (!Object.hasOwn(shape.fragments, name)) continue;
-      const fragment = shape.fragments[name];
-      if (!fragment) continue;
-      const value = propOf(record, name);
-      if (value !== undefined) children.push(...fragmentNodes(view(fragment), value));
-    }
+  for (const [name, atom, where] of writtenOrder(shape)) {
+    const value = propOf(record, name);
+    if (value === undefined) continue;
+    const nodes = fragmentNodes(atom, value);
+    if (where === "slot") children.push(slotNode(name, nodes));
+    // A section has no fence: it is the nodes of its block, which start with its heading.
+    else if (where === "section") children.push(...nodes.flatMap((node) => node.children ?? []));
+    else children.push(...nodes);
   }
   return bound
     ? { name: schema.name, props, children, bound }

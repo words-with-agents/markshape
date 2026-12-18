@@ -18,6 +18,7 @@ import {
 import {
   byFragment,
   nestedOf,
+  sectionDepth,
   shapesOf,
   variantOptions,
   view,
@@ -30,7 +31,15 @@ import {
   type Shape,
 } from "./model.ts";
 import { entriesOf, isRecord, UNREADABLE } from "./attrs.ts";
-import { besideText, countWords, inlineOf, plainText, soundNodes, tidyInline } from "./nodes.ts";
+import {
+  besideText,
+  countWords,
+  inlineOf,
+  plainText,
+  slotOf,
+  soundNodes,
+  tidyInline,
+} from "./nodes.ts";
 import { isPromiseLike, isStandardSchema, type StandardSchemaV1 } from "./standard.ts";
 import type { Block, Issue, IssueCode, Node, Nodes, Result, RichText } from "./types.ts";
 
@@ -800,12 +809,11 @@ function runChecks(
   const owner: BlockSchema =
     shape === schema ? schema : { ...schema, fragments: shape.fragments ?? {} };
   const guarded = guard(output);
-  const rootPlace: Place = { path: [], words: "" };
   if (own) {
-    for (const action of own) act(owner, action, guarded, rootPlace, emit);
+    for (const action of own) act(owner, action, guarded, ROOT, emit);
   }
   if (blockPipe) {
-    for (const action of blockPipe) act(owner, action, guarded, rootPlace, emit);
+    for (const action of blockPipe) act(owner, action, guarded, ROOT, emit);
   }
 }
 
@@ -1437,18 +1445,151 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
   return free ? { value: { headers: written, rows: kept }, whole } : { value: kept, whole };
 }
 
+type Fragments = NonNullable<Shape["fragments"]>;
+
+/** The fragments of a shape outside its slots, and those of each slot. Built once per shape. */
+interface Layout {
+  own: Fragments;
+  slots: readonly (readonly [key: string, fragments: Fragments])[];
+}
+
+const layouts = new WeakMap<Shape, Layout>();
+
+function layoutOf(shape: Shape, slots: readonly string[]): Layout {
+  const known = layouts.get(shape);
+  if (known) return known;
+  const all = Object.entries(shape.fragments ?? {});
+  const layout: Layout = {
+    own: Object.fromEntries(all.filter(([key]) => !slots.includes(key))),
+    slots: all.filter(([key]) => slots.includes(key)).map(([key, one]) => [key, { [key]: one }]),
+  };
+  layouts.set(shape, layout);
+  return layout;
+}
+
+/**
+ * The fragments of a shape. One the shape lists in `slots` reads what its `#key` holds, by the
+ * same rules as the block's own content, and the others read the nodes outside those slots.
+ */
 function readFragments(
   shape: Shape,
   children: Node[],
+  ...rest: [
+    output: Record<string, unknown>,
+    partial: boolean,
+    getPending: () => string[],
+    getContext: () => Context,
+    getIssues: () => Issue[],
+  ]
+): void {
+  if (!shape.slots || shape.slots.length === 0) {
+    return claim(shape.fragments, shape.sections, undefined, children, true, ...rest);
+  }
+  const { own, slots } = layoutOf(shape, shape.slots);
+  const found = slots.map(([key]) => children.find((child) => slotOf(child) === key));
+  const outside = children.filter((child) => !found.includes(child));
+  // Only what ends the block may be half-written, so each call is told whether its nodes do.
+  const last = children[children.length - 1];
+  claim(own, shape.sections, undefined, outside, outside[outside.length - 1] === last, ...rest);
+  for (const [index, [key, fragments]] of slots.entries()) {
+    const slot = found[index];
+    claim(
+      fragments,
+      undefined,
+      key,
+      slot?.children ?? [],
+      slot !== undefined && slot === last,
+      ...rest,
+    );
+  }
+}
+
+// The key of the fragment each section belongs to, by the node that stands for the section.
+type Owners = Map<Node, string>;
+
+const ROOT: Place = { path: [], words: "" };
+const quiet: Emit = () => {};
+
+/**
+ * The nodes of a block with each section as one `block` node, which holds its heading and every
+ * node up to the next heading of that depth or above. A fragment that takes one section gets the
+ * first heading its own `heading` reads with no issue, wherever it is, and an `array` every other
+ * heading of its depth.
+ */
+function grouped(
+  fragments: Fragments,
+  keys: readonly string[],
+  children: readonly Node[],
+): { nodes: Node[]; owners: Owners } {
+  const wanted = keys.flatMap((key) => {
+    const atom = Object.hasOwn(fragments, key) ? fragments[key] && view(fragments[key]) : undefined;
+    const schema = atom?.schema;
+    // `block()` refuses a key that names no block schema, so only a shape built by hand has one.
+    if (!schema) return [];
+    const heading = Object.values(schema.fragments)
+      .map(view)
+      .find((one) => one.type === "heading");
+    return [{ key, schema, heading, depth: sectionDepth(schema), every: atom?.type === "array" }];
+  });
+  const filled = new Set<string>();
+  // Whether the heading of a section's schema reads this heading with no issue.
+  const reads = (heading: AtomView | undefined, node: Node): boolean => {
+    const read = heading && readFragment(heading, node, ROOT, quiet);
+    return read !== undefined && heading !== undefined && runPipe(heading, read.value, ROOT, quiet);
+  };
+
+  const nodes: Node[] = [];
+  const owners: Owners = new Map();
+  let open: Node[] | undefined;
+  let openDepth = 0;
+  for (const child of children) {
+    const depth = child.type === "heading" ? child.attrs?.depth : undefined;
+    if (typeof depth === "number" && (!open || depth <= openDepth)) {
+      const same = wanted.filter((one) => one.depth === depth);
+      const taker =
+        same.find((one) => !one.every && !filled.has(one.key) && reads(one.heading, child)) ??
+        same.find((one) => one.every);
+      open = taker && [];
+      if (taker && open) {
+        openDepth = depth;
+        filled.add(taker.key);
+        const section: Node = {
+          type: "block",
+          attrs: { name: taker.schema.name, props: {} },
+          children: open,
+          ...(child.line !== undefined && { line: child.line }),
+        };
+        owners.set(section, taker.key);
+        nodes.push(section);
+      }
+    }
+    (open ?? nodes).push(child);
+  }
+  return { nodes, owners };
+}
+
+function claim(
+  shapeFragments: Shape["fragments"],
+  sections: readonly string[] | undefined,
+  slot: string | undefined,
+  given: Node[],
+  ends: boolean,
   output: Record<string, unknown>,
   partial: boolean,
   getPending: () => string[],
   getContext: () => Context,
   getIssues: () => Issue[],
 ): void {
-  const { fragments, claimers, order, sided, kinds, specific, hasRest, allowed } = planOf(
-    shape.fragments,
-  );
+  const { fragments, claimers, order, sided, kinds, specific, hasRest, allowed } =
+    planOf(shapeFragments);
+  let children = given;
+  let owners: Owners | undefined;
+  if (shapeFragments && sections && sections.length > 0) {
+    ({ nodes: children, owners } = grouped(shapeFragments, sections, given));
+  }
+  /** The nodes of the source a claimed node stands for: itself, or what its section holds. */
+  const behind = (node: Node): readonly Node[] =>
+    owners?.has(node) ? (node.children ?? []) : [node];
 
   // Two rounds, so a fragment whose options fit claims its node before one that would only report it.
   const claimed = new Map<string, Node>();
@@ -1469,9 +1610,11 @@ function readFragments(
       const every = atom.type === "array";
       if (!exact && (every || atom.optional || claimed.has(name))) continue;
       const by = claimers[index] ?? atom;
+      // A fragment of sections takes the sections found for it and nothing else, wherever they are.
+      const sectioned = sections?.includes(name) === true;
       let low = 0;
       let high = children.length;
-      if (spans && sided?.[index]) {
+      if (spans && sided?.[index] && !sectioned) {
         for (let other = 0; other < fragments.length; other++) {
           const first = spans[other * 2] ?? -1;
           if (first < 0 || kinds[other] === kinds[index]) continue;
@@ -1484,7 +1627,10 @@ function readFragments(
       for (let i = low; i < high; i++) {
         if (taken[i] === 1) continue;
         const child = children[i];
-        if (!child || !matches(by, child, exact)) continue;
+        if (!child) continue;
+        const owner = owners?.get(child);
+        if (owner === undefined ? sectioned || !matches(by, child, exact) : owner !== name)
+          continue;
         // A paragraph that holds only a link is the link's, wherever the two are declared.
         if (exact && by.type === "paragraph" && specific.some((one) => matches(one, child, true)))
           continue;
@@ -1505,7 +1651,7 @@ function readFragments(
     }
   }
 
-  const last = children[children.length - 1];
+  const last = ends ? children[children.length - 1] : undefined;
   const left: Node[] = [];
   if (takenCount < children.length) {
     for (let i = 0; i < children.length; i++) {
@@ -1537,15 +1683,13 @@ function readFragments(
       if (atom.type === "richText") {
         map.set(name, kept);
       } else {
-        const list = nested.get(name);
-        if (list) map.set(name, list);
-        else {
-          const one = claimed.get(name);
-          map.set(name, one ? [one] : []);
-        }
+        const one = claimed.get(name);
+        map.set(name, (nested.get(name) ?? (one ? [one] : [])).flatMap(behind));
       }
     }
-    claims.set(output, map);
+    // A block with slots claims once for its own content and once per slot.
+    const before = claims.get(output);
+    claims.set(output, before ? new Map([...before, ...map]) : map);
   }
 
   for (let index = 0; index < fragments.length; index++) {
@@ -1626,13 +1770,20 @@ function readFragments(
             ? wanted(atom).replace(/^an? /, "another ")
             : wanted(atom);
         const { fix, rule } = ownMissing(atom);
+        const depth =
+          sections?.includes(name) === true && atom.schema ? sectionDepth(atom.schema) : undefined;
         getIssues().push(
           issue(
             getContext(),
             "fragment-missing",
             place,
-            `the ${kindName(atom)} is missing.`,
-            fix ?? `Add ${what}${where}.`,
+            depth === undefined
+              ? `the ${kindName(atom)} is missing.`
+              : `the ${atom.schema?.name ?? ""} section is missing.`,
+            fix ??
+              (depth === undefined
+                ? `Add ${what}${where}${slot === undefined ? "" : ` under #${slot}`}.`
+                : `Add its level ${depth} heading, written with ${"#".repeat(depth)}.`),
             undefined,
             { rule },
           ),
@@ -1666,8 +1817,10 @@ function readFragments(
       issue(
         getContext(),
         "content-unexpected",
-        { path: [], words: "", node },
-        `${describeNode(node)} fits no fragment.`,
+        slot === undefined ? { ...ROOT, node } : { path: [slot], words: slot, node },
+        slot === undefined
+          ? `${describeNode(node)} fits no fragment.`
+          : `${describeNode(node)} is more than #${slot} takes.`,
         "Remove it.",
         undefined,
         { node: nodePart(node) },
