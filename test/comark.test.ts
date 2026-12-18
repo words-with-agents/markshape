@@ -302,6 +302,24 @@ test("reads the source of a code block a highlighter already processed", () => {
   expect(code && sourceOf(code)).toBe(highlighted[2]);
 });
 
+test("an output leads back to the Comark element of each fragment, and an issue to its tag", async () => {
+  const Diff = m.block("diff", { fragments: { title: m.heading(), before: m.code() } });
+  const [block] = await adapter.read(
+    "::diff\n## Close\n\n```ts\na();\n```\n\n- One\n\n1. Two\n\n:::note\nThree\n:::\n\nFour\n::",
+  );
+  const { output, issues } = safeParse(Diff, block!);
+
+  const tags = (nodes: m.Nodes): unknown[] => nodes.map((node) => sourceOf(node)?.[0]);
+  expect(tags(m.nodesOf(output, "before"))).toEqual(["pre"]);
+  expect(tags(m.nodesOf(output, "title"))).toEqual(["h2"]);
+  expect(issues.map((issue) => [issue.code, issue.node])).toEqual([
+    ["content-unexpected", { type: "list", tag: "ul" }],
+    ["content-unexpected", { type: "list", tag: "ol" }],
+    ["content-unexpected", { type: "block", tag: "note" }],
+    ["content-unexpected", { type: "paragraph", tag: "p" }],
+  ]);
+});
+
 const Card = m.block("card", {
   props: { title: m.string(), count: m.optional(m.number()) },
 });

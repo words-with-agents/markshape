@@ -106,6 +106,7 @@ export const Diff = m.pipe(
   m.custom(
     ({ before, after }) => before.value !== after.value,
     "Before and after are the same. Edit the second code block, or remove the diff.",
+    { id: "no-change" },
   ),
 );
 ```
@@ -117,7 +118,31 @@ diff, after: the code block is missing. Add another code block after the code bl
 diff: Before and after are the same. Edit the second code block, or remove the diff.
 ```
 
-A reader in a renderer also gets what Comark has already done to the node. `from(node, { data })` resolves a [bound prop](/integrations/comark#bound-props), and [`sourceOf`](/integrations/comark#highlighted-code) gives back the highlighted lines of a code block.
+A check runs beside the other issues of the block, unless it reads a fragment or a prop that has one. A diff with a `title` prop, a list and two matching code blocks gets three sentences:
+
+```txt [Output]
+diff "Close", title: the block has no such prop. Remove it, or use one of file.
+diff "Close": the list fits no fragment. Remove it.
+diff "Close": Before and after are the same. Edit the second code block, or remove the diff.
+```
+
+A reader in a renderer also gets what Comark has already done to the node. `from(node, { data })` resolves a [bound prop](/integrations/comark#bound-props). `m.nodesOf(result.output, "before")` gives the node the first code block was read from, and [`sourceOf`](/integrations/comark#highlighted-code) gives back its highlighted lines.
+
+## Your own rule codes
+
+comark-ui reports each problem under a rule of its linter. An issue carries the `id` of its check as `rule`, so the reader builds the code from a field:
+
+```ts
+const rule = (issue: m.Issue): string => `comark/diff/${issue.rule ?? issue.code}`;
+```
+
+```txt [Output]
+comark/diff/prop-unknown
+comark/diff/content-unexpected
+comark/diff/no-change
+```
+
+The `content-unexpected` issue has the node that does not belong: `issue.node` is `{ type: "list", tag: "ul" }`, so a reader can name the list in its own words.
 
 ## Your own sentence
 

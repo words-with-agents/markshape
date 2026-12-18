@@ -101,6 +101,13 @@ export interface Issue {
   fix?: string;
   /** The value that was refused, when there is one. */
   received?: unknown;
+  /** The `id` of the `pattern` or `custom` that raised it, when it was given one. */
+  rule?: string;
+  /**
+   * On `content-unexpected`, the node that fits no fragment: its type, and the tag the adapter read
+   * it from when it has one, such as Comark's `ul`.
+   */
+  node?: { type: NodeType; tag?: string };
   file?: string;
   line?: number;
 }

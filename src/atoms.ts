@@ -176,7 +176,7 @@ export function optional<K extends Kind, O>(
 
 /**
  * Adds limits to an atom. They run on a value that is there, so an optional atom takes them too.
- * On a block they see the whole output, and run once every prop and fragment is valid.
+ * On a block they see the whole output, and one runs unless it reads a key that has an issue.
  */
 export function pipe<S extends Atom<Kind, unknown> | BlockSchema>(
   schema: S,
@@ -202,9 +202,16 @@ export function maxWords(value: number): Action<string | Nodes> {
   return Object.freeze({ kind: "action", type: "maxWords", value });
 }
 
-/** `fix` ends the message, so it says what to write. As a function it gets the value that failed. */
-export function pattern(regex: RegExp, fix: string | ((value: string) => string)): Action<string> {
-  return Object.freeze({ kind: "action", type: "pattern", regex, fix });
+/**
+ * `fix` ends the message, so it says what to write. As a function it gets the value that failed.
+ * `id` is the issue's `rule`, which tells a consumer which of its patterns failed.
+ */
+export function pattern(
+  regex: RegExp,
+  fix: string | ((value: string) => string),
+  options?: { id?: string },
+): Action<string> {
+  return Object.freeze({ kind: "action", type: "pattern", regex, fix, id: options?.id });
 }
 
 /** `http`, `https`, `mailto` or a path. Never `javascript:`. */
@@ -216,12 +223,20 @@ type Path = readonly (string | number)[];
 
 /**
  * `fix` is the message, so it says what to write. As a function it gets the value that failed.
- * `path` says where in the value the problem is, which a check on a whole block needs.
+ * `id` is the issue's `rule`, which tells a consumer which of its checks failed. `path` says where
+ * in the value the problem is, which a check on a whole block needs.
  */
 export function custom<I>(
   check: (value: I) => boolean,
   fix: string | ((value: I) => string),
-  options?: { path?: Path | ((value: I) => Path) },
+  options?: { id?: string; path?: Path | ((value: I) => Path) },
 ): Action<I> {
-  return Object.freeze({ kind: "action", type: "custom", check, fix, path: options?.path });
+  return Object.freeze({
+    kind: "action",
+    type: "custom",
+    check,
+    fix,
+    id: options?.id,
+    path: options?.path,
+  });
 }

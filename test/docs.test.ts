@@ -631,6 +631,7 @@ Longer in fog.
       where: "",
       problem: 'the paragraph "Longer in fog." fits no fragment.',
       fix: "Remove it.",
+      node: { type: "paragraph" },
       file: "faq.md",
       line: 13,
     },
@@ -901,9 +902,15 @@ test("a block check compares two values of one block", async () => {
   expect(await issuesOf(Stage, '::stage{from="12" to="8"}\n## Marmot Ridge\n::')).toEqual([
     'custom ["to"] stage "Marmot Ridge", to: Write a `to` above 12.',
   ]);
-  // A check waits for a block whose props and fragments are all valid.
+  // A check that reads a key with an issue is left out, and runs beside any other issue.
   expect(await issuesOf(Stage, '::stage{from="12"}\n## Marmot Ridge\n::')).toEqual([
     'prop-missing ["to"] stage "Marmot Ridge", to: the prop is missing. Add it to the block.',
+  ]);
+  expect(
+    await issuesOf(Stage, '::stage{from="12" to="8" pace="slow"}\n## Marmot Ridge\n::'),
+  ).toEqual([
+    'prop-unknown ["pace"] stage "Marmot Ridge", pace: the block has no such prop. Remove it, or use one of from, to.',
+    'custom ["to"] stage "Marmot Ridge", to: Write a `to` above 12.',
   ]);
 });
 
@@ -995,7 +1002,8 @@ test("a highlighted code block still gives its source", () => {
       value: "const a = 1;\nexport {};",
     },
   });
-  expect(sourceOf(block.children[0]!)).toBe(pre);
+  const [code] = m.nodesOf(m.safeParse(Snippet, block).output, "code");
+  expect(code && sourceOf(code)).toBe(pre);
 });
 
 test("a comark-ui reader becomes a schema with a block check", async () => {
@@ -1008,6 +1016,7 @@ test("a comark-ui reader becomes a schema with a block check", async () => {
     m.custom(
       ({ before, after }) => before.value !== after.value,
       "Before and after are the same. Edit the second code block, or remove the diff.",
+      { id: "no-change" },
     ),
   );
   const messages = async (source: string): Promise<string[]> =>
@@ -1019,6 +1028,22 @@ test("a comark-ui reader becomes a schema with a block check", async () => {
   expect(await messages("::diff\n```ts\na();\n```\n```ts\na();\n```\n::")).toEqual([
     "diff: Before and after are the same. Edit the second code block, or remove the diff.",
   ]);
+  const same = '::diff{title="Close"}\n```ts\na();\n```\n```ts\na();\n```\n\n- Guard it.\n::';
+  expect(await messages(same)).toEqual([
+    'diff "Close", title: the block has no such prop. Remove it, or use one of file.',
+    'diff "Close": the list fits no fragment. Remove it.',
+    'diff "Close": Before and after are the same. Edit the second code block, or remove the diff.',
+  ]);
+  const read = m.safeParse(Diff, await one(same));
+  const rule = (issue: m.Issue): string => `comark/diff/${issue.rule ?? issue.code}`;
+  expect(read.issues.map(rule)).toEqual([
+    "comark/diff/prop-unknown",
+    "comark/diff/content-unexpected",
+    "comark/diff/no-change",
+  ]);
+  expect(read.issues[1]?.node).toEqual({ type: "list", tag: "ul" });
+  const [before] = m.nodesOf(read.output, "before");
+  expect(before && sourceOf(before)?.[0]).toBe("pre");
 
   const Bars = m.block("bars", {
     fragments: { title: m.heading(), rows: m.table({ trail: m.text(), km: m.number() }) },

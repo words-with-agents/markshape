@@ -153,11 +153,11 @@ Actions run on a value that is there, so an optional atom takes them too.
 | `m.minLength(n)` | characters of a string, or items of a list | `too-short` | `m.pipe(m.string(), m.minLength(3))` |
 | `m.maxLength(n)` | characters of a string, or items of a list | `too-long` | `m.pipe(m.list(), m.maxLength(4))` |
 | `m.maxWords(n)` | words of a string or of nodes | `too-many-words` | `m.pipe(m.paragraph(), m.maxWords(5))` |
-| `m.pattern(regex, fix)` | a string against a regular expression | `pattern` | `m.pattern(/^[A-Z]{3}$/, "Write three capital letters.")` |
+| `m.pattern(regex, fix, options?)` | a string against a regular expression | `pattern` | `m.pattern(/^[A-Z]{3}$/, "Write three capital letters.")` |
 | `m.url()` | an `http`, `https` or `mailto` URL, or a path | `url` | `m.pipe(m.string(), m.url())` |
 | `m.custom(check, fix, options?)` | your own function | `custom` | `m.custom((items) => items.length % 2 === 0, "Write an even number of steps.")` |
 
-The `fix` of `m.pattern` ends the issue message and the `fix` of `m.custom` is the whole problem, so write it as what the author should do. Either `fix` can be a function of the value, for a sentence that quotes it. `m.custom` takes `{ path }` on a block, to say which prop or fragment the issue is about.
+The `fix` of `m.pattern` ends the issue message and the `fix` of `m.custom` is the whole problem, so write it as what the author should do. Either `fix` can be a function of the value, for a sentence that quotes it. `m.custom` takes `{ path }` on a block, to say which prop or fragment the issue is about. Both take `{ id }`, which the issue carries as [`rule`](/guide/issues#an-issue).
 
 ## Next
 

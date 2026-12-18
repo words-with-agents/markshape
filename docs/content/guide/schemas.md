@@ -167,7 +167,7 @@ The instructions, the JSON Schema and the props of the three renderers follow th
 
 ## Block checks
 
-An action on an atom sees one value. A rule about two of them goes on the block: `m.pipe(block, ...actions)` runs each `m.custom` on the whole output, once every prop and fragment is valid.
+An action on an atom sees one value. A rule about two of them goes on the block: `m.pipe(block, ...actions)` runs each `m.custom` on the whole output.
 
 ```ts [stage.ts]
 import * as m from "markshape";
@@ -190,6 +190,15 @@ export const Stage = m.pipe(
 ```txt
 stage "Marmot Ridge", to: Write a `to` above 12.
 ```
+
+A check runs beside the other issues of the block. It is left out only when it reads a prop or a fragment that has an issue, since that one is already reported:
+
+```txt
+stage "Marmot Ridge", pace: the block has no such prop. Remove it, or use one of from, to.
+stage "Marmot Ridge", to: Write a `to` above 12.
+```
+
+`::stage{from="12"}` gives the missing `to` alone. A check that destructures its argument reads every key it names, so write `(stage) => …` when a check can answer from the first key.
 
 Every check runs, so a check that depends on an earlier one must test for it itself. The result of `m.pipe` is still a block: `safeParse`, `write`, `library` and the renderers take it.
 

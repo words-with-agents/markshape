@@ -1,5 +1,5 @@
 // Builds every message: the block the way a reader finds it, where in it, what is wrong, the fix.
-import { plainText } from "./nodes.ts";
+import { plainText, tagOf } from "./nodes.ts";
 import type { Issue, IssueCode, Node } from "./types.ts";
 
 /** What one `safeParse` call knows about the block it reads. */
@@ -38,6 +38,7 @@ export function issue(
   problem: string,
   fix?: string,
   received?: unknown,
+  more: Pick<Issue, "rule" | "node"> = {},
 ): Issue {
   const label = context.label === undefined ? "" : ` ${quoted(context.label)}`;
   const where = place.words === "" ? "" : `, ${place.words}`;
@@ -53,6 +54,8 @@ export function issue(
     problem,
     ...(fix === undefined ? {} : { fix }),
     ...(received === undefined ? {} : { received }),
+    ...(more.rule === undefined ? {} : { rule: more.rule }),
+    ...(more.node === undefined ? {} : { node: more.node }),
     ...(context.file === undefined ? {} : { file: context.file }),
     ...(line === undefined ? {} : { line }),
   };
@@ -134,6 +137,12 @@ const NODE_NAMES = new Map([
   ["html", "HTML"],
   ["block", "block"],
 ]);
+
+/** What an issue keeps of a node, so a consumer names it in its own words. */
+export function nodePart(node: Node): NonNullable<Issue["node"]> {
+  const tag = tagOf(node);
+  return { type: node.type, ...(tag === undefined ? {} : { tag }) };
+}
 
 /** `the paragraph "Download the map before…"`, short enough to find in the file. */
 export function describeNode(node: Node): string {

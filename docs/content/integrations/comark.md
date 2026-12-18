@@ -136,14 +136,18 @@ console.log(result.output, result.issues.map((issue) => issue.message));
 
 ### Highlighted code
 
-A highlighter such as `@comark/plugin-shiki` replaces the text of a code block with one span per line. `from` still reads the source, so [`m.code()`](/guide/atoms#fragments) returns the same `value`, with `filename` and `highlights` from the node. To draw the highlighted lines, `sourceOf(node)` gives back the Comark element a `code` or nested block node was read from:
+A highlighter such as `@comark/plugin-shiki` replaces the text of a code block with one span per line. `from` still reads the source, so [`m.code()`](/guide/atoms#fragments) returns the same `value`, with `filename` and `highlights` from the node. To draw the highlighted lines, `m.nodesOf(output, key)` gives the nodes a fragment claimed and `sourceOf(node)` gives back the Comark element a node was read from:
 
 ```ts
+import * as m from "markshape";
 import { sourceOf } from "markshape/comark";
 
-const block = comark().from(node);
-const pre = sourceOf(block.children[0]); // the `pre` element, with Shiki's spans
+const { output } = m.safeParse(Snippet, comark().from(node));
+const [code] = m.nodesOf(output, "code");
+const pre = sourceOf(code); // the `pre` element, with Shiki's spans
 ```
+
+`nodesOf` takes the output `safeParse` returned, or a nested block inside it. A copy of the output has no nodes.
 
 ## Streaming
 

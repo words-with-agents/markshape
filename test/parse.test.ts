@@ -118,7 +118,7 @@ const Range = m.pipe(
   m.custom((range) => range.steps.length <= range.to, "Write fewer steps than `to`."),
 );
 
-test("checks a whole block once every prop and fragment is valid", () => {
+test("checks a whole block on its output and places each issue", () => {
   const range = (props: Record<string, unknown>, ...steps: string[]): m.Block => ({
     name: "range",
     props,
@@ -159,11 +159,91 @@ test("checks a whole block once every prop and fragment is valid", () => {
   // The values are valid one by one, so the page still has them.
   expect(output).toEqual({ from: 5, to: 2, steps: ["One", "TODO", "Three"] });
 
-  // A block that is not valid yet is not checked: the check would read a key that is not there.
+  // A check that reads a key with an issue is left out: `to` is already reported.
   expect(
     m.safeParse(Range, range({ from: 5 }, "TODO")).issues.map((issue) => issue.message),
-  ).toEqual(["range, to: the prop is missing. Add it to the block."]);
+  ).toEqual([
+    "range, to: the prop is missing. Add it to the block.",
+    "range, steps item 1: Replace TODO with the step.",
+  ]);
   expect(m.safeParse(Range, range({ from: 5 }, "TODO"), { partial: true }).issues).toEqual([]);
+});
+
+test("a block check runs beside an issue on a key it does not read", () => {
+  const range = (props: Record<string, unknown>, ...children: m.Node[]): m.Block => ({
+    name: "range",
+    props,
+    children,
+  });
+  const told = (block: m.Block): string[] =>
+    m.safeParse(Range, block).issues.map((issue) => issue.message);
+
+  expect(told(range({ from: 5, to: 2, tone: "calm" }, list("TODO")))).toEqual([
+    "range, tone: the block has no such prop. Remove it, or use one of from, to.",
+    "range, to: Write a `to` above 5.",
+    "range, steps item 1: Replace TODO with the step.",
+  ]);
+  // The list is missing, so only the check of the two props runs.
+  expect(told(range({ from: 5, to: 2 }))).toEqual([
+    "range, steps: the list is missing. Add a list.",
+    "range, to: Write a `to` above 5.",
+  ]);
+  // A key that failed its own check is not read either, whatever is left of it in the output.
+  expect(told(range({ from: "five", to: 2 }, list("TODO")))).toEqual([
+    'range, from: "five" is not a number. Write a number such as 8.',
+    "range, steps item 1: Replace TODO with the step.",
+  ]);
+  // A check that throws for its own reasons is not hidden.
+  const Broken = m.pipe(
+    m.block("broken", { props: { size: m.optional(m.number()) } }),
+    m.custom(() => {
+      throw new RangeError("mine");
+    }, "Never."),
+  );
+  expect(() => m.safeParse(Broken, { name: "broken", props: {}, children: [] })).toThrow("mine");
+});
+
+test("gives the nodes each fragment of an output claimed", () => {
+  const Tab = m.block("tab", { fragments: { label: m.heading(), body: m.rest() } });
+  const Tabs = m.block("tabs", {
+    props: { tone: m.optional(m.string()) },
+    fragments: {
+      title: m.heading(),
+      code: m.optional(m.code()),
+      tabs: m.children(Tab),
+      notes: m.rest(),
+    },
+  });
+  const tab = (label: string): m.Node => ({
+    type: "block",
+    attrs: { name: "tab", props: {} },
+    children: [heading(label), paragraph("Body.")],
+  });
+  const children = [paragraph("First."), tab("One"), heading("Routes"), tab("Two"), list("Last")];
+  const { output } = m.safeParse(Tabs, { name: "tabs", props: {}, children });
+
+  // The adapter's own objects, so what it keyed by them is still found.
+  expect(m.nodesOf(output, "title")[0]).toBe(children[2]);
+  expect(m.nodesOf(output, "tabs")).toEqual([children[1], children[3]]);
+  expect(m.nodesOf(output, "notes")).toEqual([children[0], children[4]]);
+  expect(output.notes?.[1]).toBe(children[4]);
+  // A nested block is an output too.
+  const second = output.tabs?.[1];
+  expect(second && m.nodesOf(second, "label")[0]).toBe(children[3]?.children?.[0]);
+  // A prop, a fragment with no node and a copy of the output have none.
+  expect(m.nodesOf(output, "tone")).toEqual([]);
+  expect(m.nodesOf(output, "code")).toEqual([]);
+  expect(m.nodesOf({ ...output }, "title")).toEqual([]);
+  // The output is still the plain data `write` takes.
+  expect(Object.keys(output)).toEqual(["title", "tabs", "notes"]);
+  expect(JSON.parse(JSON.stringify(output))).toEqual(output);
+
+  // A node with a field of the wrong type is read as a copy without it, and that copy is the node.
+  const loose = { type: "heading", line: "3", children: [{ type: "text", value: "Loose" }] };
+  const read = m.safeParse(Tabs, { name: "tabs", props: {}, children: [loose as never] });
+  expect(m.nodesOf(read.output, "title")).toEqual([
+    { type: "heading", children: [{ type: "text", value: "Loose" }] },
+  ]);
 });
 
 test("a block with checks is still a schema every tool reads", () => {
@@ -172,6 +252,9 @@ test("a block with checks is still a schema every tool reads", () => {
     '::range{:from="1" :to="2"}\n- One\n::',
   );
   expect(Range["~standard"].validate({ name: "range", props: { from: 5, to: 2 } })).toEqual({
-    issues: [{ message: "range, steps: the list is missing. Add a list.", path: ["steps"] }],
+    issues: [
+      { message: "range, steps: the list is missing. Add a list.", path: ["steps"] },
+      { message: "range, to: Write a `to` above 5.", path: ["to"] },
+    ],
   });
 });

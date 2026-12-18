@@ -43,7 +43,7 @@ export type {
   Shape,
   Variant,
 } from "./model.ts";
-export { safeParse } from "./parse.ts";
+export { nodesOf, safeParse } from "./parse.ts";
 export { library, type Library } from "./prompt.ts";
 export type { StandardSchemaV1 } from "./standard.ts";
 export { stringify } from "./stringify.ts";
