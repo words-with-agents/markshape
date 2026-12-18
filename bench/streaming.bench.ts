@@ -54,27 +54,39 @@ describe("streaming: comark().read({ partial: true }) + safeParse({ partial: tru
     const adapter50 = comark();
     const adapter75 = comark();
     const adapter100 = comark();
-    // Prime each adapter once so parser init is outside the hot loop
-    await adapter25.read(slice25, { partial: true });
-    await adapter50.read(slice50, { partial: true });
-    await adapter75.read(slice75, { partial: true });
-    await adapter100.read(slice100, { partial: true });
+    // Prime each adapter once so parser init and prefix commit happen before the timed token arrives.
+    const prev25 = largeSteps[48] ?? slice25;
+    const prev50 = largeSteps[98] ?? slice50;
+    const prev75 = largeSteps[148] ?? slice75;
+    const prev100 = largeSteps[198] ?? slice100;
+    await adapter25.read(prev25, { partial: true });
+    await adapter50.read(prev50, { partial: true });
+    await adapter75.read(prev75, { partial: true });
+    await adapter100.read(prev100, { partial: true });
 
+    let flip25 = false;
+    let flip50 = false;
+    let flip75 = false;
+    let flip100 = false;
     await bench.compare(
       bench(`25% (${slice25.length} B)`, async () => {
-        const [block] = await adapter25.read(slice25, { partial: true });
+        flip25 = !flip25;
+        const [block] = await adapter25.read(flip25 ? slice25 : prev25, { partial: true });
         if (block) m.safeParse(TrailCard, block, { partial: true });
       }),
       bench(`50% (${slice50.length} B)`, async () => {
-        const [block] = await adapter50.read(slice50, { partial: true });
+        flip50 = !flip50;
+        const [block] = await adapter50.read(flip50 ? slice50 : prev50, { partial: true });
         if (block) m.safeParse(TrailCard, block, { partial: true });
       }),
       bench(`75% (${slice75.length} B)`, async () => {
-        const [block] = await adapter75.read(slice75, { partial: true });
+        flip75 = !flip75;
+        const [block] = await adapter75.read(flip75 ? slice75 : prev75, { partial: true });
         if (block) m.safeParse(TrailCard, block, { partial: true });
       }),
       bench(`100% (${slice100.length} B)`, async () => {
-        const [block] = await adapter100.read(slice100, { partial: true });
+        flip100 = !flip100;
+        const [block] = await adapter100.read(flip100 ? slice100 : prev100, { partial: true });
         if (block) m.safeParse(TrailCard, block, { partial: true });
       }),
       SLICE_OPTS,

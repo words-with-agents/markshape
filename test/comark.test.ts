@@ -620,3 +620,75 @@ test("a prop that must be bound reads a binding and refuses a value, and `write`
     output: { author: "Ada", role: "Guide" },
   });
 });
+
+test("incremental streaming matches a fresh parse on every increment", async () => {
+  const lines = [
+    '::trail-card{variant="outline" href="/routes/marmot-ridge"}',
+    "## Marmot Ridge",
+    "",
+    "- Distance: **8** km",
+    "- Climb: 320 m",
+    "",
+  ];
+  for (let i = 0; i < 16; i++) {
+    lines.push(
+      `Waypoint ${i + 1}: Follow the cairns past **Ridge ${i + 1}** and check [the map](/maps/${i + 1}.pdf).`,
+    );
+    if (i % 3 === 2) lines.push("");
+  }
+  lines.push(
+    "",
+    "```ts",
+    "const x = 1;",
+    "",
+    "const y = 2;",
+    "```",
+    "",
+    ':::note{label="Water"}',
+    "Refill at the stream.",
+    ":::",
+    "",
+    "Final descent to the trailhead.",
+    "::",
+    "",
+    "::after-block",
+    "Outside text.",
+    "::",
+  );
+  const full = lines.join("\n");
+  const incremental = comark();
+  const steps = 60;
+  for (let i = 1; i <= steps; i++) {
+    const slice = full.slice(0, Math.round((full.length * i) / steps));
+    const got = await incremental.read(slice, { partial: true });
+    const expected = await comark().read(slice, { partial: true });
+    expect(got, `step ${i}`).toEqual(expected);
+  }
+
+  // `sourceOf` still resolves on cached children from the committed prefix.
+  const finalBlocks = await incremental.read(full, { partial: true });
+  expect(sourceOf(finalBlocks[0]!.children[0]!)?.[0]).toBe("h2");
+
+  // A reference link definition arriving late falls back cleanly without stale output.
+  const withRef = [
+    "::trail-card",
+    "## Ridge",
+    "",
+    "Paragraph one with [the map][m] and enough text to trigger the prefix cache.",
+    "",
+    "Paragraph two with more prose about the alpine pass and trail conditions.",
+    "",
+    "Paragraph three with even more prose about the climb to the summit ridge.",
+    "",
+    "Paragraph four before the link reference.",
+    "",
+    "[m]: /maps/ridge.pdf",
+    "::",
+  ].join("\n");
+  const refAdapter = comark();
+  const prefixBeforeRef = withRef.slice(0, withRef.indexOf("[m]:"));
+  await refAdapter.read(prefixBeforeRef, { partial: true });
+  expect(await refAdapter.read(withRef, { partial: true })).toEqual(
+    await comark().read(withRef, { partial: true }),
+  );
+});

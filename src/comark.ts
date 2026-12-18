@@ -65,40 +65,273 @@ function note(children: readonly ComarkChild[]): void {
 // `autoUnwrap` would drop the paragraph around a block's only line, and a block inside that line
 // could then not be told from a nested one. `headingIds` would add an `id` nobody wrote.
 const PARSER = { autoUnwrap: false, headingIds: false, plugins: [noteBindings()] };
+const CLOSER_LINE = /^\s*:{2,}\s*$/;
+const FENCE_OPENER = /^(:{2,})([A-Za-z][\w-]*)(?:\{[^\n]*\})?[ \t]*\r?\n/;
+const FENCE_ANY_OPEN = /^[ \t]*(:{2,})[A-Za-z][\w-]*/;
+const CODE_FENCE_OPEN = /^[ \t]*(`{3,}|~{3,})/;
+const SAFE_BLOCK_START = /^(?:#{1,6}[ \t]+\S|[A-Za-z])/;
+// Commit a newly completed prefix chunk once the uncached tail grows past this many characters.
+const STREAM_COMMIT_THRESHOLD = 384;
+
+interface StreamCache {
+  opener: string;
+  openerColons: number;
+  committedPrefix: string;
+  data: Data | undefined;
+  file: string | undefined;
+  children: Node[];
+  comarkChildren: ComarkChild[];
+}
+
+/**
+ * Finds the last safe split offset inside an open top-level fence body, keeping at least one
+ * blank-line-separated block in the tail so a later token cannot alter committed blocks.
+ * Returns -1 if no safe split exists or if syntax makes splitting unsafe (HTML blocks, YAML props).
+ */
+function findSafeSplit(source: string, start: number, openerColons: number): number {
+  let pos = start;
+  let codeChar = "";
+  let codeLen = 0;
+  let nestedDepth = 0;
+  let sawBlank = false;
+  let prevCandidate = -1;
+  let lastCandidate = -1;
+  let firstLine = true;
+
+  while (pos < source.length) {
+    const nl = source.indexOf("\n", pos);
+    const end = nl < 0 ? source.length : nl;
+    const line = source.slice(pos, end);
+    const trimmed = line.trim();
+
+    if (firstLine) {
+      firstLine = false;
+      // Frontmatter-style YAML props inside a fence (`::block\n---\n...`) cannot be split away.
+      if (trimmed === "---") return -1;
+    }
+
+    if (codeLen > 0) {
+      const closeFence = CODE_FENCE_OPEN.exec(line);
+      if (
+        closeFence?.[1] &&
+        closeFence[1][0] === codeChar &&
+        closeFence[1].length >= codeLen &&
+        line.slice(closeFence[0].length).trim() === ""
+      ) {
+        codeChar = "";
+        codeLen = 0;
+      }
+      sawBlank = false;
+    } else if (trimmed === "") {
+      sawBlank = true;
+    } else {
+      if (sawBlank && nestedDepth === 0 && SAFE_BLOCK_START.test(line)) {
+        prevCandidate = lastCandidate;
+        lastCandidate = pos;
+      }
+      sawBlank = false;
+
+      if (trimmed.startsWith("<")) return -1;
+      const codeOpen = CODE_FENCE_OPEN.exec(line);
+      if (codeOpen?.[1]) {
+        codeChar = codeOpen[1][0] ?? "";
+        codeLen = codeOpen[1].length;
+      } else if (FENCE_ANY_OPEN.test(line)) {
+        nestedDepth++;
+      } else if (CLOSER_LINE.test(line)) {
+        if (nestedDepth > 0) nestedDepth--;
+        else if (trimmed.length >= openerColons) break;
+      }
+    }
+
+    if (nl < 0) break;
+    pos = nl + 1;
+  }
+
+  return prevCandidate;
+}
 
 /** Reads every `::name{attrs}` fence of a Comark source as a block, nested ones included. */
 export function comark(): ComarkAdapter {
   // Made on the first read, so `from` and `write` build no parser.
   let whole: ComarkParseFn | undefined;
   let streamed: ComarkParseFn | undefined;
+  let cache: StreamCache | undefined;
+
+  async function readFresh(
+    source: string,
+    file: string | undefined,
+    partial: boolean,
+    data: Data | undefined,
+  ): Promise<Block[]> {
+    // A finished file is read as written. Only a block a model is still writing gets Comark's
+    // auto-close, which also ends the half-typed bold or link at its tail.
+    let document;
+    if (partial) {
+      streamed ??= createSerializedMarkdownParser(PARSER);
+      document = await streamed(source, { streaming: true });
+    } else {
+      whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
+      document = await whole(source);
+    }
+    const nodes = flow(document.nodes, {
+      frontmatter: document.frontmatter,
+      meta: document.meta,
+      ...data,
+    });
+    const blocks: Block[] = [];
+    collect(nodes, file, blocks);
+    if (partial) {
+      // Auto-close appends one closer per open fence, and the open fences are the outermost
+      // blocks on the way down to the last node.
+      let open = closers(autoCloseMarkdown(source)) - closers(source);
+      for (let node = nodes.at(-1); node && open > 0; node = node.children?.at(-1)) {
+        const block = blockOf.get(node);
+        if (!block) continue;
+        block.open = true;
+        open--;
+      }
+    }
+    return blocks;
+  }
+
+  async function readWithCache(
+    active: StreamCache,
+    source: string,
+    file: string | undefined,
+    data: Data | undefined,
+  ): Promise<Block[] | undefined> {
+    const tailSource = active.opener + source.slice(active.committedPrefix.length);
+    streamed ??= createSerializedMarkdownParser(PARSER);
+    const tailDoc = await streamed(tailSource, { streaming: true });
+    const tailRoot = tailDoc.nodes[0];
+    const tailNodes = flow(tailDoc.nodes, {
+      frontmatter: tailDoc.frontmatter,
+      meta: tailDoc.meta,
+      ...data,
+    });
+    const outerNode = tailNodes[0];
+    const outerBlock = outerNode && blockOf.get(outerNode);
+    if (!outerNode || !outerBlock || !tailRoot || !isElement(tailRoot)) return undefined;
+    const combinedChildren = [...active.children, ...(outerNode.children ?? [])];
+    outerNode.children = combinedChildren;
+    outerBlock.children = combinedChildren;
+    sources.set(outerNode, [
+      tailRoot[0],
+      tailRoot[1],
+      ...active.comarkChildren,
+      ...childrenOf(tailRoot),
+    ]);
+    const blocks: Block[] = [];
+    collect(tailNodes, file, blocks);
+    let open = closers(autoCloseMarkdown(tailSource)) - closers(tailSource);
+    for (let node = tailNodes.at(-1); node && open > 0; node = node.children?.at(-1)) {
+      const block = blockOf.get(node);
+      if (!block) continue;
+      block.open = true;
+      open--;
+    }
+    return blocks;
+  }
+
+  async function commitChunk(
+    opener: string,
+    openerColons: number,
+    chunk: string,
+    data: Data | undefined,
+  ): Promise<{ children: Node[]; comarkChildren: ComarkChild[] } | undefined> {
+    const close = ":".repeat(openerColons);
+    whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
+    const chunkDoc = await whole(`${opener}${chunk}\n${close}\n`);
+    const chunkRoot = chunkDoc.nodes[0];
+    if (!chunkRoot || !isElement(chunkRoot) || chunkDoc.nodes.length !== 1) return undefined;
+    const chunkNodes = flow(chunkDoc.nodes, {
+      frontmatter: chunkDoc.frontmatter,
+      meta: chunkDoc.meta,
+      ...data,
+    });
+    const chunkBlockNode = chunkNodes[0];
+    if (!chunkBlockNode || !blockOf.has(chunkBlockNode)) return undefined;
+    return { children: chunkBlockNode.children ?? [], comarkChildren: childrenOf(chunkRoot) };
+  }
+
   return {
     name: "comark",
     async read(source, options) {
       const { file, partial, data } = options ?? {};
-      // A finished file is read as written. Only a block a model is still writing gets Comark's
-      // auto-close, which also ends the half-typed bold or link at its tail.
-      whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
-      streamed ??= createSerializedMarkdownParser(PARSER);
-      const document = partial ? await streamed(source, { streaming: true }) : await whole(source);
-      const nodes = flow(document.nodes, {
-        frontmatter: document.frontmatter,
-        meta: document.meta,
-        ...data,
-      });
-      const blocks: Block[] = [];
-      collect(nodes, file, blocks);
-      if (partial) {
-        // Auto-close appends one closer per open fence, and the open fences are the outermost
-        // blocks on the way down to the last node.
-        let open = closers(autoCloseMarkdown(source)) - closers(source);
-        for (let node = nodes.at(-1); node && open > 0; node = node.children?.at(-1)) {
-          const block = blockOf.get(node);
-          if (!block) continue;
-          block.open = true;
-          open--;
-        }
+      if (!partial) {
+        cache = undefined;
+        return readFresh(source, file, false, data);
       }
-      return blocks;
+
+      // Incremental reuse of completed blocks inside a single streaming top-level fence.
+      // Reference link definitions (`]:`) anywhere in the document can affect earlier text.
+      if (!source.includes("]:")) {
+        if (
+          cache &&
+          cache.data === data &&
+          cache.file === file &&
+          source.startsWith(cache.committedPrefix)
+        ) {
+          if (source.length - cache.committedPrefix.length >= STREAM_COMMIT_THRESHOLD) {
+            const nextSplit = findSafeSplit(
+              source,
+              cache.committedPrefix.length,
+              cache.openerColons,
+            );
+            if (nextSplit > cache.committedPrefix.length) {
+              const part = await commitChunk(
+                cache.opener,
+                cache.openerColons,
+                source.slice(cache.committedPrefix.length, nextSplit),
+                data,
+              );
+              if (part) {
+                cache.children = [...cache.children, ...part.children];
+                cache.comarkChildren = [...cache.comarkChildren, ...part.comarkChildren];
+                cache.committedPrefix = source.slice(0, nextSplit);
+              }
+            }
+          }
+          const blocks = await readWithCache(cache, source, file, data);
+          if (blocks) return blocks;
+          cache = undefined;
+        } else {
+          cache = undefined;
+          const openMatch = FENCE_OPENER.exec(source);
+          if (openMatch?.[1] && source.length - openMatch[0].length >= STREAM_COMMIT_THRESHOLD) {
+            const opener = openMatch[0];
+            const openerColons = openMatch[1].length;
+            const split = findSafeSplit(source, opener.length, openerColons);
+            if (split > opener.length) {
+              const part = await commitChunk(
+                opener,
+                openerColons,
+                source.slice(opener.length, split),
+                data,
+              );
+              if (part) {
+                cache = {
+                  opener,
+                  openerColons,
+                  committedPrefix: source.slice(0, split),
+                  data,
+                  file,
+                  children: part.children,
+                  comarkChildren: part.comarkChildren,
+                };
+                const blocks = await readWithCache(cache, source, file, data);
+                if (blocks) return blocks;
+                cache = undefined;
+              }
+            }
+          }
+        }
+      } else {
+        cache = undefined;
+      }
+
+      return readFresh(source, file, true, data);
     },
     write(block) {
       return stringify([toNode(block)]);
@@ -153,10 +386,19 @@ function childrenOf([, , ...children]: ElementNode): ComarkChild[] {
 
 // The fence closers at the end of a source: lines of colons alone, blank lines aside.
 function closers(source: string): number {
+  let end = source.length;
+  while (end > 0) {
+    const ch = source.charCodeAt(end - 1);
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) end--;
+    else break;
+  }
   let count = 0;
-  for (const line of source.trimEnd().split("\n").reverse()) {
-    if (/^\s*:{2,}\s*$/.test(line)) count++;
+  while (end > 0) {
+    const nl = source.lastIndexOf("\n", end - 1);
+    const line = source.slice(nl + 1, end);
+    if (CLOSER_LINE.test(line)) count++;
     else if (line.trim() !== "") break;
+    end = nl;
   }
   return count;
 }
