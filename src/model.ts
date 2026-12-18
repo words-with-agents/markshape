@@ -65,7 +65,7 @@ export interface BlockSchema<N extends string = string, Output = unknown> extend
   readonly example?: unknown;
   /** Set when the shape depends on a prop. `props` and `fragments` are then empty. */
   readonly variant?: Variant;
-  /** Checks on the whole output, set by `pipe`. They run when everything else is valid. */
+  /** Checks on the whole output, set by `pipe`. One is left out when it reads a key that has an issue. */
   readonly pipe?: readonly Action<never>[];
   readonly "~standard": StandardProps<Block, Output>;
 }
@@ -147,6 +147,8 @@ export interface ActionView extends Action<never> {
   readonly regex?: RegExp;
   readonly fix?: string | ((value: never) => string);
   readonly check?: (value: never) => boolean;
+  /** The `rule` of the issue a `pattern` or `custom` raises. */
+  readonly id?: string;
   readonly path?: readonly (string | number)[] | ((value: never) => readonly (string | number)[]);
 }
 

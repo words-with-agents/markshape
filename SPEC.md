@@ -81,11 +81,12 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 21. **Vue props.** In a single-file component `defineProps(propsOf(TrailCard))` declares `href`, `variant`, `title` and `stats` with their types, `variant` with its fallback as the default, and leaves `body` to the default slot. `defineProps<Trail>()` does not compile there: Vue's compiler stops at `InferOutput` with `Unresolvable type: TSConditionalType`. `test/vue.test.ts` compiles both, `test/docs.test.ts` renders the component, `test/props.test-d.ts`
 22. **Bound props.** `read(source, { data })` and `from(node, { data })` resolve `:prop="path"`; an unresolved path is `Block.unbound` and one `prop-unbound` issue. `test/comark.test.ts`
 23. **Highlighted code.** `code()` reads the text inside Shiki's line spans, gives `filename` and `highlights` from the info string, and `sourceOf(node)` returns the Comark `pre`. `test/comark.test.ts`
-24. **Structured issues and hints.** An issue carries `label`, `where`, `problem`, `fix` and `received`, and `message` is built from them. A typo within two edits gets ``Did you mean `title`?``, a `fix` function gets the value that failed, and `fragment-missing` says what to add and beside which fragment. `test/issues.test.ts`
-25. **Block checks.** `pipe(block(…), custom(check, fix, { path }))` runs once every prop and fragment is valid, and `path` places the issue: `["steps", 1]` reads `steps item 2`. `test/parse.test.ts`
+24. **Structured issues and hints.** An issue carries `label`, `where`, `problem`, `fix` and `received`, and `message` is built from them. A typo within two edits gets ``Did you mean `title`?``, a `fix` function gets the value that failed, and `fragment-missing` says what to add and beside which fragment. A `pattern` or `custom` with an `id` gives it as `rule`, at any depth, and `content-unexpected` has the `node` with its type and the Comark tag. `test/issues.test.ts`, `test/comark.test.ts`
+25. **Block checks.** `pipe(block(…), custom(check, fix, { path }))` runs beside an unknown prop or a missing fragment, is left out when it reads a key that has an issue, and `path` places the issue: `["steps", 1]` reads `steps item 2`. `test/parse.test.ts`
 26. **Free tables.** `table(columns, { rest: part })` gives `{ headers, rows }`, each row with the unnamed columns under `rest` by header; two free columns with one header, or one with none, are `fragment-invalid`. `test/table.test.ts`
 27. **Nested blocks.** `child` and `children` read, count, hold back while streaming, write back one fence deeper, appear in the prompt and under `$defs`, and reach a Vue, React or Svelte component as an object or a list. `test/nested.test.ts`, `test/props.test-d.ts`
-28. **The first consumers.** Schemas for `comark-ui`'s `diff`, `chart` and `screenshot` read a fence from each package's docs and name its typical mistakes in one sentence. `test/consumers.test.ts`
+28. **The first consumers.** Schemas for `comark-ui`'s `diff`, `chart` and `screenshot` read a fence from each package's docs and name its typical mistakes in one sentence. The diff maps `rule` to its own code, reaches the `pre` of a code block and names a list that does not belong. `test/consumers.test.ts`
+29. **Back to the nodes.** `nodesOf(output, key)` gives the nodes a fragment claimed, as the adapter's own objects, for a nested block too; `sourceOf` then gives the Comark element of each. `test/parse.test.ts`, `test/comark.test.ts`
 
 ## Shape
 
@@ -121,13 +122,13 @@ rest(): Fragment<Rest>
 
 optional<S>(schema: S): /* S with output */ InferOutput<S> | undefined
 optional<S>(schema: S, fallback: InferOutput<S>): S
-pipe<S>(schema: S, ...actions: Action<InferOutput<S>>[]): S // on a block the actions see the whole output, once it is valid
+pipe<S>(schema: S, ...actions: Action<InferOutput<S>>[]): S // on a block the actions see the whole output; see Block checks below
 minLength(n: number): Action<string | readonly unknown[]> // characters or items
 maxLength(n: number): Action<string | readonly unknown[]>
 maxWords(n: number): Action<string | Nodes>
-pattern(regex: RegExp, fix: string | ((value: string) => string)): Action<string> // `fix` ends the message
+pattern(regex: RegExp, fix: string | ((value: string) => string), options?: { id?: string }): Action<string> // `fix` ends the message; `id` is the issue's `rule`
 url(): Action<string> // http, https, mailto, or a path; never `javascript:`
-custom<I>(check: (value: I) => boolean, fix: string | ((value: I) => string), options?: { path?: Path | ((value: I) => Path) }): Action<I> // `path` is where in the value the problem is, as an issue path
+custom<I>(check: (value: I) => boolean, fix: string | ((value: I) => string), options?: { id?: string, path?: Path | ((value: I) => Path) }): Action<I> // `id` is the issue's `rule`; `path` is where in the value the problem is, as an issue path
 variant<K extends string>(key: K, shapes: readonly Shape[]): Variant // each shape's props[key] is a picklist, else a `TypeError`; a shape carries its own description and example
 
 interface Shape { description?: string, props?: Record<string, Scalar<unknown> | StandardSchemaV1>, fragments?: Record<string, Fragment<unknown>>, example?: unknown }
@@ -138,9 +139,11 @@ type InferOutput<S> // of any schema above, or of a Standard Schema
 type InferInput<S> // what `write` takes: InferOutput<S>, with `Nodes` where it has `Rest` at any depth, so `body: []` built by hand fits
 
 safeParse<S>(schema: S, block: Block, options?: { partial?: boolean }): Result<InferOutput<S>>
+nodesOf<O extends object>(output: O, key: keyof O & string): Nodes // the top-level nodes a fragment claimed, in document order; `[]` for a prop, a fragment with no node, or a copy of the output
 type Result<O> = { success: true, output: O, issues: [], pending: [] } | { success: false, output: Partial<O>, issues: Issue[], pending: string[] }
-interface Issue { code: IssueCode, message: string, path: (string | number)[], block: string, label?: string, where: string, problem: string, fix?: string, received?: unknown, file?: string, line?: number }
+interface Issue { code: IssueCode, message: string, path: (string | number)[], block: string, label?: string, where: string, problem: string, fix?: string, received?: unknown, rule?: string, node?: { type: NodeType, tag?: string }, file?: string, line?: number }
 // message is `block "label", where: problem fix`; `where` is the path in words and is empty for the block itself
+// rule: the `id` of the `pattern` or `custom` that raised it. node: on `content-unexpected`, the node and the adapter's tag for it, as in { type: "list", tag: "ul" }
 type IssueCode = "prop-missing" | "prop-invalid" | "prop-unknown" | "prop-unbound" | "fragment-missing" | "fragment-invalid" | "content-unexpected"
   | "entry-separator" | "too-short" | "too-long" | "too-many-words" | "pattern" | "url" | "custom" | "variant-unknown"
 
@@ -169,7 +172,7 @@ interface Adapter { name: string, read(source: string, options?: { file?: string
 
 // markshape/comark — peer: comark
 comark(): ComarkAdapter // Adapter & { read(…): Promise<Block[]>, from(node: ComarkNode, options?: { data? }): Block }; Comark parses asynchronously, and `from` takes a node a renderer already holds
-sourceOf(node: Node): ComarkNode | undefined // the Comark element a `code` or `block` node was read from, with Shiki's lines and the theme's `class` and `style`
+sourceOf(node: Node): ComarkNode | undefined // the Comark element a node was read from: any node at the top level of a block, an item or a quote, with Shiki's lines and the theme's `class` and `style` on a `pre`
 // markshape/markdown
 markdown(options: { name: string, split?: "h2" }): MarkdownAdapter // Adapter & { read(…): Block[] }
 
@@ -195,7 +198,8 @@ interface Report { schema: typeof REPORT_SCHEMA, files: number, blocks: number, 
 - **The Comark adapter** reads a finished file as written and runs Comark's auto-close only with `partial`. A fence named like an HTML tag (`::a`, `::code`) reads as that tag, because Comark's tree does not tell them apart.
 - **An issue's line** is the line of the list item or table row it is in, else of the fragment's node, else of the block. The Markdown adapter gives every node a line and the Comark adapter gives none. The CLI has the file's text, so it gives a fence the line of its opening `::name`: it pairs the blocks and the openers of one name in order, and leaves the line off when their counts differ.
 - **Messages** are built by the core: block name, its label (the first heading, else a `title` prop), the path in words, what is wrong, the fix. `pattern` and `custom` supply their own fix. The same parts are fields of the issue, so a consumer that names its blocks another way builds its own sentence from `where`, `problem` and `fix`.
-- **Block checks** all run, each on the valid output, so a check that depends on another passes when that one fails. With `partial` they wait until nothing is pending.
+- **Block checks** all run, whatever else the block got wrong. The output a check reads refuses a key that has an issue: a missing or invalid prop or fragment, and a list that dropped an item. A check that reads one is left out, with its fix and its path, because that key is already reported; one that reads only sound keys runs. An unknown prop and unexpected content stop no check. The keys are fixed before the first check, so a check that depends on another must test for it itself. With `partial` they wait until nothing is pending.
+- **`nodesOf`** reads a map kept beside the output, so the output stays the plain data `write` takes. `safeParse` keeps a sound node as the adapter's own object, which is how `sourceOf` finds it from the output; a node with a field of the wrong type is read as a copy.
 - **Bound props** resolve as Comark's renderers do: JSON first, else a path into `{ frontmatter, meta, ...data }`. `write` keeps `unbound` on a nested block's node, so a block read from it reports the same issue.
 - **`propsOf`** reads the schema as data. A prop or fragment is `required` unless it is optional or the block has variants; a fallback is the Vue `default`; a Standard Schema prop is `{ type: null }`; the `rest()` key is left out. The runtime `type` is `String`, `Number`, `Boolean`, `Array` or `Object`, by what the atom outputs. In the types a prop with a fallback is `required`, because the output type does not tell it from a required one.
 - **The renderers** share `src/draw.ts`, which turns nodes into tags as plain data, so each binding only creates elements. A block with no entry in `components` renders its content. `markshape/svelte` ships `Nodes.svelte` as source, which the app compiles with its own Svelte.

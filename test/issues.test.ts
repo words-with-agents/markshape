@@ -111,8 +111,42 @@ test("reports content that no fragment takes", () => {
       where: "",
       problem: 'the paragraph "Bring water." fits no fragment.',
       fix: "Remove it.",
+      node: { type: "paragraph" },
     },
   ]);
+});
+
+test("an issue names the check that raised it, at any depth", () => {
+  const Stop = m.pipe(
+    m.block("stop", {
+      props: {
+        code: m.pipe(m.string(), m.pattern(/^[A-Z]{3}$/, "Write three capitals.", { id: "code" })),
+        km: m.pipe(
+          m.number(),
+          m.custom((km) => km > 0, "Write a distance above zero."),
+        ),
+      },
+    }),
+    m.custom((stop) => stop.code !== "XXX", "Name a real stop.", { id: "real", path: ["code"] }),
+  );
+  const Route = m.block("route", { fragments: { stops: m.children(Stop) } });
+  const stop = (code: string, km: number): m.Node => ({
+    type: "block",
+    attrs: { name: "stop", props: { code, km } },
+  });
+  const { issues } = m.safeParse(
+    Route,
+    block("route", {}, stop("abc", 0), stop("XXX", 2), list("Loose")),
+  );
+
+  expect(issues.map(({ code, rule, path, node }) => ({ code, rule, path, node }))).toEqual([
+    { code: "pattern", rule: "code", path: ["stops", 0, "code"] },
+    // A check with no id has no rule.
+    { code: "custom", path: ["stops", 0, "km"] },
+    { code: "custom", rule: "real", path: ["stops", 1, "code"] },
+    { code: "content-unexpected", path: [], node: { type: "list" } },
+  ]);
+  expect(Object.hasOwn(issues[1] ?? {}, "rule")).toBe(false);
 });
 
 test.each([

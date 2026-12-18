@@ -3,7 +3,7 @@
 // docs to the data the reader takes from it, and names two mistakes its authors make.
 import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
-import { comark } from "../src/comark.ts";
+import { comark, sourceOf } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import { paragraph, strong, text } from "./fixtures/trail-card.ts";
 
@@ -40,25 +40,29 @@ const Diff = m.pipe(
     },
     fragments: { before: m.code(), after: m.code() },
   }),
+  // No destructuring: `after` is read only when `before` is not a unified diff, so a lone ```diff
+  // block is still named.
   m.custom(
-    ({ before, after }) => ![before.lang, after.lang].some((lang) => lang === "diff"),
+    (diff) => diff.before.lang !== "diff" && diff.after.lang !== "diff",
     "A ```diff block is a unified diff, and the block draws the diff itself. Write the old lines in the first block and the new lines in the second, each in the file's language.",
+    { id: "unified-diff" },
   ),
   m.custom(
     (diff) => (diff.file ?? diff.before.filename ?? diff.after.filename) !== undefined,
     ({ before }) =>
       `Name the file in the first block, as in \`\`\`${before.lang ?? "ts"} [src/a.ts], or with file="src/a.ts".`,
-    { path: ["file"] },
+    { id: "missing-file", path: ["file"] },
   ),
   m.custom(
     ({ before, after }) => before.lang === after.lang,
     ({ before, after }) =>
       `The before block is ${before.lang ?? "plain"} and the after block is ${after.lang ?? "plain"}. Give both the same language.`,
-    { path: ["after"] },
+    { id: "language-mismatch", path: ["after"] },
   ),
   m.custom(
     ({ before, after }) => before.value !== after.value,
     "Before and after are the same, so there is no change to show. Edit the after block, or remove the diff.",
+    { id: "no-change" },
   ),
 );
 
@@ -111,6 +115,8 @@ test("diff: names a missing second block, a file nobody named and a change that 
     ),
   ).toEqual([
     "diff, line: Write the file's line number for the first line, a whole number from 1.",
+    'diff, file: Name the file in the first block, as in ```ts [src/a.ts], or with file="src/a.ts".',
+    "diff: Before and after are the same, so there is no change to show. Edit the after block, or remove the diff.",
   ]);
   expect(
     messages(await parse(Diff, "::diff", "```ts", "a();", "```", "```js", "a();", "```", "::")),
@@ -119,6 +125,55 @@ test("diff: names a missing second block, a file nobody named and a change that 
     "diff, after: The before block is ts and the after block is js. Give both the same language.",
     "diff: Before and after are the same, so there is no change to show. Edit the after block, or remove the diff.",
   ]);
+});
+
+test("diff: checks the blocks beside a prop it does not have, and each issue names its rule", async () => {
+  const same = ["```ts [src/a.ts]", "a();", "```", "```ts", "a();", "```"];
+  const told = await parse(Diff, '::diff{title="Close"}', ...same, "::");
+
+  expect(told.issues.map((issue) => [issue.code, issue.rule])).toEqual([
+    ["prop-unknown", undefined],
+    ["custom", "no-change"],
+  ]);
+  // The reader's own rule code, without reading the sentence.
+  expect(told.issues.map((issue) => `comark/diff/${issue.rule ?? issue.code}`)).toEqual([
+    "comark/diff/prop-unknown",
+    "comark/diff/no-change",
+  ]);
+
+  // One block: the missing one is named, and so is what the block that is there gets wrong.
+  const lone = await parse(Diff, "::diff{line=0}", "```diff", "-a();", "+b();", "```", "::");
+  expect(lone.issues.map((issue) => [issue.code, issue.rule, issue.path])).toEqual([
+    ["custom", undefined, ["line"]],
+    ["fragment-missing", undefined, ["after"]],
+    ["custom", "unified-diff", []],
+  ]);
+});
+
+test("diff: leads from a code block to its Comark element, and names the node that does not belong", async () => {
+  const { output, issues } = await parse(
+    Diff,
+    "::diff",
+    ...diff.slice(1, -1),
+    "",
+    "- Guard the back step.",
+    "::",
+  );
+
+  // The `pre` holds the highlighter's lines, which the renderer draws.
+  expect(m.nodesOf(output, "before").map((node) => sourceOf(node)?.[0])).toEqual(["pre"]);
+  expect(m.nodesOf(output, "after")).toHaveLength(1);
+  expect(m.write(Diff, { ...output, before: output.before!, after: output.after! })).toContain(
+    "```ts [packages/zoom/src/client.ts]",
+  );
+  // The reader's own sentence, with the node in its own words.
+  expect(
+    issues.map(
+      (issue) =>
+        `only two code blocks can go inside a diff (found \`${issue.node?.tag ?? issue.node?.type}\`).`,
+    ),
+  ).toEqual(["only two code blocks can go inside a diff (found `ul`)."]);
+  expect(issues[0]?.node).toEqual({ type: "list", tag: "ul" });
 });
 
 // comark-charts: a table, the props that say how to draw it, and the annotations that mark a row.
@@ -302,9 +357,11 @@ test("chart: names a cell that is not a number, a column that is not there and a
   ]);
   expect(messages(await wrong("labels}", 'x="day" typ="line"}'))).toEqual([
     `${title}, typ: the block has no such prop. Did you mean \`type\`?`,
+    `${title}, x: The table has no column "day". Write one of weekday, pigeons (average), crows.`,
   ]);
   expect(messages(await wrong("labels}", 'x="day" type="lines"}'))).toEqual([
     `${title}, type: "lines" is not an option. Did you mean "line"?`,
+    `${title}, x: The table has no column "day". Write one of weekday, pigeons (average), crows.`,
   ]);
   expect(messages(await wrong("labels}", 'x="day"}'))).toEqual([
     `${title}, x: The table has no column "day". Write one of weekday, pigeons (average), crows.`,

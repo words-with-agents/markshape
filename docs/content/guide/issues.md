@@ -47,6 +47,8 @@ This is the issue for `- Climb 320 m` in a Markdown file, with every field:
 | `problem` | what is wrong, as one sentence |
 | `fix` | what to write, when markshape knows |
 | `received` | the text that was read, when there was one |
+| `rule` | the `id` given to the `m.pattern` or `m.custom` that raised it |
+| `node` | on `content-unexpected`, the node that fits no fragment: its `type`, and its `tag` when the adapter has one, as in `{ type: "list", tag: "ul" }` from a Comark fence |
 | `file` | the file, when the adapter was given one |
 | `line` | the line in the file, when the adapter knows it. The Markdown adapter does and the Comark adapter does not |
 

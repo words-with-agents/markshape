@@ -4,6 +4,7 @@ import { autoCloseMarkdown, createMarkdownParser, createSerializedMarkdownParser
 import type { ComarkParseFn, ElementNode, Node as ComarkChild } from "comark";
 import { escapeHtml, get, isHtmlVoidElement } from "comark/utils";
 import { defined } from "./attrs.ts";
+import { tagNode } from "./nodes.ts";
 import { stringify } from "./stringify.ts";
 import type { Adapter, Block, Node } from "./types.ts";
 
@@ -144,7 +145,11 @@ function flow(children: readonly ComarkChild[], data: Data): Node[] {
       continue;
     }
     flush();
-    nodes.push(...element(child, false, data));
+    for (const read of element(child, false, data)) {
+      tagNode(read, child[0]);
+      sources.set(read, child);
+      nodes.push(read);
+    }
   }
   flush();
   return nodes;
@@ -293,11 +298,14 @@ function code(node: ElementNode): Node {
   return read;
 }
 
-// A neutral node has no token spans, so the element a `code` or `block` node was read from stays
-// reachable: that is where a renderer finds Shiki's lines and the theme's `class` and `style`.
+// A neutral node has no token spans, so the element a node was read from stays reachable: that is
+// where a renderer finds Shiki's lines and the theme's `class` and `style`.
 const sources = new WeakMap<Node, ElementNode>();
 
-/** The Comark element a `code` or `block` node was read from, with its highlighted lines if it has them. */
+/**
+ * The Comark element a node was read from: any node at the top level of a block, an item or a
+ * quote, and a block inside a sentence. A code block has its highlighted lines if it has them.
+ */
 export function sourceOf(node: Node): ComarkNode | undefined {
   return sources.get(node);
 }

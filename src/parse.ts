@@ -4,6 +4,7 @@ import {
   at,
   describeNode,
   issue,
+  nodePart,
   labelOf,
   nearest,
   oneOf,
@@ -25,7 +26,7 @@ import {
 import { isRecord } from "./attrs.ts";
 import { countWords, inlineOf, plainText, soundNodes, tidyInline } from "./nodes.ts";
 import { isPromiseLike, isStandardSchema } from "./standard.ts";
-import type { Block, Issue, IssueCode, Node, Rest, Result } from "./types.ts";
+import type { Block, Issue, IssueCode, Node, Nodes, Rest, Result } from "./types.ts";
 
 type Emit = (
   code: IssueCode,
@@ -33,6 +34,7 @@ type Emit = (
   problem: string,
   fix?: string,
   received?: unknown,
+  more?: Pick<Issue, "rule" | "node">,
 ) => void;
 
 // A fence carries these for the page, not for the component.
@@ -88,10 +90,8 @@ export function readBlock(
     if (schema.type === "block") {
       readFragments(shape, children, output, partial, pending, context, issues);
     }
-    // A check on the whole block reads every key, so it waits until each one is there and valid.
-    if (issues.length === 0 && pending.length === 0) {
-      runPipe(schema, output, { path: [], words: "" }, emit);
-    }
+    // While a model is still writing, the key a check reads may be a token away.
+    if (pending.length === 0) runChecks(schema, output, issues, emit);
   }
   return { output, issues, pending };
 }
@@ -317,21 +317,64 @@ function readEntry(atom: AtomView, nodes: readonly Node[], place: Place, emit: E
   return valid ? out : undefined;
 }
 
-function runPipe(atom: AtomView | BlockSchema, value: unknown, place: Place, emit: Emit): boolean {
+function runPipe(atom: AtomView, value: unknown, place: Place, emit: Emit): boolean {
   let passed = true;
   const actions: readonly ActionView[] = atom.pipe ?? [];
   for (const action of actions) {
-    const problem = check(action, value);
-    if (!problem) continue;
-    // SAFETY: `pipe` types a path function for the value of its atom.
-    const path = typeof action.path === "function" ? action.path(value as never) : action.path;
-    const where: Place = path
-      ? { ...place, path: [...place.path, ...path], words: below(atom, place.words, path) }
-      : place;
-    emit(problem[0], where, problem[1], problem[2], problem[3]);
-    passed = false;
+    if (!act(atom, action, value, place, emit)) passed = false;
   }
   return passed;
+}
+
+/** One action on one value. False when it raised an issue. */
+function act(
+  owner: AtomView | BlockSchema,
+  action: ActionView,
+  value: unknown,
+  place: Place,
+  emit: Emit,
+): boolean {
+  const problem = check(action, value);
+  if (!problem) return true;
+  // SAFETY: `pipe` types a path function for the value of its atom.
+  const path = typeof action.path === "function" ? action.path(value as never) : action.path;
+  const where: Place = path
+    ? { ...place, path: [...place.path, ...path], words: below(owner, place.words, path) }
+    : place;
+  emit(problem[0], where, problem[1], problem[2], problem[3], { rule: action.id });
+  return false;
+}
+
+// What the output of a block throws when a check reads a key that did not parse.
+const UNREAD = new Error("A block check read a key that has an issue.");
+
+/**
+ * The checks of a whole block. Each one runs unless it reads a prop or a fragment that has an
+ * issue: that key is already reported, and a check of the other keys still has something to say.
+ */
+function runChecks(
+  schema: BlockSchema,
+  output: Record<string, unknown>,
+  issues: readonly Issue[],
+  emit: Emit,
+): void {
+  // Taken before the first check, so every check runs whatever the others found.
+  const failed = new Set(issues.map((found) => found.path[0]));
+  const guarded = new Proxy(output, {
+    get(target, key, receiver): unknown {
+      if (typeof key === "string" && failed.has(key)) throw UNREAD;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const actions: readonly ActionView[] = schema.pipe ?? [];
+  for (const action of actions) {
+    try {
+      act(schema, action, guarded, { path: [], words: "" }, emit);
+    } catch (error) {
+      // Reading a key with an issue ends the check, its fix and its path alike.
+      if (error !== UNREAD) throw error;
+    }
+  }
 }
 
 /**
@@ -616,6 +659,7 @@ function readNested(
         found.problem,
         found.fix,
         found.received,
+        found,
       );
     }
     pending ||= inner.pending.length > 0;
@@ -748,6 +792,15 @@ function readFragments(
 
   const last = children.at(-1);
   const left = children.filter((child) => !taken.has(child));
+  claims.set(
+    output,
+    new Map(
+      fragments.map(([name, atom]) => {
+        const one = claimed.get(name);
+        return [name, atom.type === "rest" ? left : (nested.get(name) ?? (one ? [one] : []))];
+      }),
+    ),
+  );
   for (const [index, [name, atom]] of fragments.entries()) {
     const blocks = nested.get(name) ?? [];
     const node = atom.type === "children" ? blocks.at(-1) : claimed.get(name);
@@ -822,9 +875,25 @@ function readFragments(
         { path: [], words: "", node },
         `${describeNode(node)} fits no fragment.`,
         "Remove it.",
+        undefined,
+        { node: nodePart(node) },
       ),
     );
   }
+}
+
+// The nodes each fragment of an output claimed. Beside the output, which stays the plain data `write` takes.
+const claims = new WeakMap<object, ReadonlyMap<string, readonly Node[]>>();
+
+type KeyOf<O> = O extends unknown ? keyof O & string : never;
+
+/**
+ * The top-level nodes a fragment of `output` claimed, in document order: one for most fragments,
+ * every nested block for `children`, what is left for `rest`. A prop, or a fragment with no node, is
+ * `[]`. The output must be the object `safeParse` returned, or a nested block's inside it.
+ */
+export function nodesOf<O extends object>(output: O, key: KeyOf<O>): Nodes {
+  return claims.get(output)?.get(key) ?? [];
 }
 
 function brand(nodes: Node[]): Rest {
