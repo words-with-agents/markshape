@@ -283,3 +283,171 @@ test("keeps a nested block that has an issue, and a parent check reads the keys 
   const One = m.block("chart", { fragments: { mark: Mark } });
   expect(read(One, mark({ at: "x", bogus: "1" })).output).toEqual({ mark: { at: "x", note: [] } });
 });
+
+const Hero = m.block("hero", {
+  description: "The opening of a page.",
+  fragments: { title: m.heading(), lead: m.optional(m.paragraph(m.text())) },
+});
+const Logos = m.block("logos", {
+  props: { label: m.string() },
+  fragments: { names: m.list(m.text()) },
+});
+const Cta = m.block("cta", {
+  props: { to: m.string() },
+  fragments: { label: m.paragraph(m.text()) },
+});
+const Page = m.block("page", {
+  fragments: {
+    title: m.heading(),
+    sections: m.pipe(m.array([Hero, Logos, Cta]), m.minLength(1)),
+  },
+  example: {
+    title: "Marmot Ridge",
+    sections: [
+      { block: "hero", title: "A day on the ridge" },
+      { block: "cta", to: "/routes", label: "See the routes" },
+    ],
+  },
+});
+const page = [
+  "::page",
+  "## Marmot Ridge",
+  "",
+  ":::hero",
+  "## A day on the ridge",
+  "",
+  "Start at the hut.",
+  ":::",
+  "",
+  ':::logos{label="Maps by"}',
+  "- Hut Atlas",
+  "- Ridge Survey",
+  ":::",
+  "",
+  ":::hero",
+  "## And a night",
+  ":::",
+  "",
+  ':::cta{to="/routes"}',
+  "See the routes",
+  ":::",
+  "::",
+].join("\n");
+const sections: m.InferOutput<typeof Page> = {
+  title: "Marmot Ridge",
+  sections: [
+    { block: "hero", title: "A day on the ridge", lead: "Start at the hut." },
+    { block: "logos", label: "Maps by", names: ["Hut Atlas", "Ridge Survey"] },
+    { block: "hero", title: "And a night" },
+    { block: "cta", to: "/routes", label: "See the routes" },
+  ],
+};
+
+async function readPage(markdown: string) {
+  const [block] = await adapter.read(markdown);
+  return m.safeParse(Page, block ?? { name: "page", props: {}, children: [] });
+}
+
+test("array of several schemas reads every block of their names in order, each tagged with its name", async () => {
+  const result = await readPage(page);
+
+  expect(result).toMatchObject({ success: true, output: sections, issues: [] });
+  expect(m.nodesOf(result.output, "sections").map((node) => node.attrs?.name)).toEqual([
+    "hero",
+    "logos",
+    "hero",
+    "cta",
+  ]);
+  expect(m.write(Page, sections)).toBe(page);
+  expect((await readPage(m.write(Page, sections))).output).toEqual(sections);
+});
+
+test("array of several schemas tells an issue by the item's index and the name of its block", async () => {
+  const wrong = await readPage(page.replace(':::cta{to="/routes"}', ":::cta"));
+
+  expect(wrong.output.sections?.[3]).toEqual({ block: "cta", label: "See the routes" });
+  expect(wrong.issues.map(({ code, path, message }) => [code, path, message])).toEqual([
+    [
+      "prop-missing",
+      ["sections", 3, "to"],
+      'page "Marmot Ridge", sections item 4 (cta), to: the prop is missing. Add it to the block.',
+    ],
+  ]);
+
+  const other = await readPage("::page\n## Marmot Ridge\n\n:::route\nTwo hours.\n:::\n::");
+  expect(other.output).toEqual({ title: "Marmot Ridge" });
+  expect(other.issues.map(({ code, path }) => [code, path])).toEqual([
+    ["too-short", ["sections"]],
+    ["content-unexpected", []],
+  ]);
+});
+
+test("array of several schemas refuses a schema that uses the key `block`, and an item of another block", () => {
+  expect(() =>
+    m.array([Hero, m.block("card", { props: { block: m.string() }, fragments: {} })]),
+  ).toThrow(
+    new TypeError(
+      'card has a prop named "block", which is where `array([…])` puts the name of each block. Rename the prop.',
+    ),
+  );
+  expect(() => m.array([m.block("card", { fragments: { block: m.code() } })])).toThrow(
+    'card has a fragment named "block"',
+  );
+  expect(() =>
+    m.write(Page, {
+      title: "Marmot Ridge",
+      // @ts-expect-error `route` is not one of the blocks
+      sections: [{ block: "route", title: "A day" }],
+    }),
+  ).toThrow(
+    new TypeError(
+      'An item has the block "route", and its array takes hero, logos, cta. Set `block` to one of them.',
+    ),
+  );
+});
+
+test("describes each block of an array of several schemas, and lists their props under `$defs`", () => {
+  expect(m.prompt([Page])).toBe(
+    [
+      "### `::page`",
+      "Fragments, in this order: heading (`title`), at least 1 nested `hero`, `logos` or `cta` blocks, in any order (`sections`).",
+      "Inside it, each `::hero`:",
+      "The opening of a page.",
+      "Fragments, in this order: heading (`title`), optional paragraph (`lead`).",
+      "Inside it, each `::logos`:",
+      "Props: `label` (text).",
+      "Fragments: bullet items (`names`).",
+      "Inside it, each `::cta`:",
+      "Props: `to` (text).",
+      "Fragments: paragraph (`label`).",
+      "```md",
+      "::page",
+      "## Marmot Ridge",
+      "",
+      ":::hero",
+      "## A day on the ridge",
+      ":::",
+      "",
+      ':::cta{to="/routes"}',
+      "See the routes",
+      ":::",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+  expect(Object.keys(m.toJsonSchema(Page).$defs ?? {})).toEqual(["hero", "logos", "cta"]);
+});
+
+test("a check on the parent reads the items of several schemas by their `block`", async () => {
+  const Checked = m.pipe(
+    Page,
+    m.check(({ sections }) => sections[0]?.block === "hero", "Open the page with a hero."),
+  );
+  const [first] = await adapter.read(page.replace(/:::hero\n## A day[^]*?:::\n\n/, ""));
+
+  expect(
+    m
+      .safeParse(Checked, first ?? { name: "page", props: {}, children: [] })
+      .issues.map(({ fix }) => fix),
+  ).toEqual(["Open the page with a hero."]);
+});

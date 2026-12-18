@@ -90,6 +90,36 @@ m.safeParse(Banner, block).output;
 
 Without `blocks` the adapter leaves the string as it is, and the output is one text node that holds it. [`markdown()`](/integrations/markdown) takes the same option for a key of the front matter.
 
+### A list in a prop
+
+`m.array(scalar)` is a list. Each item is read by the scalar, with its limits, and `m.minLength` and `m.maxLength` on the array count the items.
+
+```ts [post.ts]
+export const Post = m.block("post", {
+  props: { tags: m.pipe(m.array(m.string()), m.minLength(1)) },
+  fragments: {},
+});
+```
+
+A plain attribute is text, so a fence holds a list in Comark's `:key` form, which is JSON, or in the YAML props under its opening line. Front matter holds it as YAML.
+
+```md
+::post{:tags='["hut", "pass"]'}
+::
+```
+
+```txt [Output]
+{ tags: [ 'hut', 'pass' ] }
+```
+
+An item the scalar refuses is an issue at its place, and the prop is left out of the output:
+
+```txt
+post, tags item 2: 7 is not text. Put it in quotes.
+```
+
+A list that is not written reads as `[]`, never as `prop-missing`, so `m.minLength(1)` is what asks for an item. [`m.write`](/guide/writing#props-that-are-not-strings) prints the list in the YAML props. An object or a list of objects is still a [Standard Schema](/guide/standard-schema) prop.
+
 ## Fragments
 
 A fragment is one top-level Markdown node inside the block: a heading, a paragraph, a list, a table, a code block, an image, a link or a quote. Most fragment atoms take a part, which says how to read the inline content: `m.text()` gives a string with the marks dropped, and `m.richText()` gives nodes so bold and links reach the component. [Atoms](/guide/atoms) lists them all.
@@ -146,6 +176,44 @@ snippet "Title", steps: the list has bullets. Number its items, as in 1. and 2.
 ```
 
 A node no fragment claims, in a schema with no `m.richText()`, is a `content-unexpected` issue. `m.richText()` takes any nested block unless it [names the ones it takes](/guide/atoms#fragments).
+
+### Every node of one kind
+
+`m.array(fragment)` claims every node its fragment can claim and gives one value per node, in the order they are written. With none it gives `[]`, and `m.minLength` and `m.maxLength` on the array count the nodes.
+
+```ts [install.ts]
+const Install = m.block("install", {
+  fragments: {
+    title: m.heading(),
+    files: m.pipe(m.array(m.code()), m.minLength(2)),
+    actions: m.array(m.link()),
+  },
+});
+```
+
+````md [install.md]
+::install
+## Install
+
+```sh [pnpm]
+pnpm add markshape
+```
+
+```sh [npm]
+npm install markshape
+```
+
+[Read the guide](/guide)
+::
+````
+
+`files` has two objects, `filename` is `"pnpm"` and `"npm"`, and `actions` has one link. With one code block the issue counts them:
+
+```txt
+install "Install", files: it has 1 item and needs at least 2. Add 1 more.
+```
+
+The array claims as its fragment does: `m.array(m.code({ lang: "ts" }))` takes only the `ts` blocks, and `m.array(m.link())` takes a paragraph that holds one link before any `m.paragraph()`. An issue in one node is at its index, as in `files item 2`. `m.array(m.richText())` and an array inside an array throw when the schema is built, since `m.richText()` already takes every node.
 
 ## Variants
 
@@ -260,6 +328,56 @@ hero "Marmot Ridge", lead: the route block is missing. Add a nested route block 
 ```
 
 The instructions, the JSON Schema and the props of the three renderers follow the nesting. Nested blocks come from the [Comark adapter](/integrations/comark); a plain Markdown file has none.
+
+### Blocks of several names
+
+`m.array([A, B])` takes a list of schemas and reads every nested block with the name of one of them, in the order they are written. Each output has the name of its block as `block`, so a component draws the list with one `switch`.
+
+```ts [page.ts]
+const Hero = m.block("hero", { fragments: { title: m.heading() } });
+const Cta = m.block("cta", {
+  props: { to: m.string() },
+  fragments: { label: m.paragraph(m.text()) },
+});
+
+export const Page = m.block("page", {
+  fragments: { sections: m.pipe(m.array([Hero, Cta]), m.minLength(1)) },
+});
+```
+
+```md [page.md]
+::page
+:::hero
+## A day on the ridge
+:::
+
+:::cta{to="/routes"}
+See the routes
+:::
+
+:::hero
+## And a night
+:::
+::
+```
+
+```json
+{
+  "sections": [
+    { "block": "hero", "title": "A day on the ridge" },
+    { "block": "cta", "to": "/routes", "label": "See the routes" },
+    { "block": "hero", "title": "And a night" }
+  ]
+}
+```
+
+`m.write` takes the same items and prints each as the block its `block` names. An issue counts the item and names its block:
+
+```txt
+page, sections item 2 (cta), to: the prop is missing. Add it to the block.
+```
+
+A schema in the list cannot have a prop or a fragment named `block`: `m.array` throws when the schema is built.
 
 ## Block checks
 

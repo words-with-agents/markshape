@@ -65,6 +65,9 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
       const value = propOf(record, name);
       // A value equal to the default is left out, so the Markdown says only what the writer chose.
       if (value === undefined || (!isStandardSchema(prop) && value === prop.fallback)) continue;
+      // An `array` prop with no item reads back from nothing.
+      if (!isStandardSchema(prop) && prop.type === "array" && !prop.optional && isEmpty(value))
+        continue;
       // A rich text prop is written as its line of Markdown.
       const rich = !isStandardSchema(prop) && prop.type === "richText" && Array.isArray(value);
       props[name] = rich ? stringify(tidyInline(soundNodes(value))) : value;
@@ -134,6 +137,10 @@ function propOf(record: Record<string, unknown> | undefined, key: string): unkno
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
+function isEmpty(value: unknown): boolean {
+  return Array.isArray(value) && value.length === 0;
+}
+
 function items(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
@@ -144,6 +151,7 @@ function textNode(value: unknown): Node {
 
 function partNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "richText") return soundNodes(value);
+  if (atom.type === "image" || atom.type === "link") return [figureNode(atom.type, value)];
   if (atom.type !== "entry") return [textNode(value)];
   const record = isRecord(value) ? value : undefined;
   const nodes: Node[] = [];
@@ -181,6 +189,21 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
     }));
     return [{ type: "list", attrs: { ordered: atom.ordered === true }, children }];
   }
+  if (atom.type === "array" && atom.item) {
+    const item = view(atom.item);
+    return items(value).flatMap((one) => fragmentNodes(item, one));
+  }
+  if (atom.type === "array" && atom.schemas) {
+    const { schemas } = atom;
+    return items(value).map((item) => {
+      const name = propOf(isRecord(item) ? item : undefined, "block");
+      const schema = schemas.find((one) => one.name === name);
+      if (schema) return blockNode(toBlock(schema, item));
+      throw new TypeError(
+        `An item has the block ${JSON.stringify(name)}, and its array takes ${schemas.map((one) => one.name).join(", ")}. Set \`block\` to one of them.`,
+      );
+    });
+  }
   if (atom.type === "array" && atom.schema) {
     const schema = atom.schema;
     return items(value).map((item) => blockNode(toBlock(schema, item)));
@@ -201,15 +224,22 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
       const rec = isRecord(record) ? record : undefined;
       const cells: Node[][] = [];
       for (const [key, column] of columns) {
-        cells.push(partNodes(column, propOf(rec, key) ?? ""));
+        const cell = propOf(rec, key);
+        cells.push(cell === undefined ? [] : partNodes(column, cell));
       }
       rows.push(tableRow(cells));
     }
     return [{ type: "table", children: rows }];
   }
-  const record = isRecord(value) ? value : undefined;
-  const source = propOf(record, "value");
-  const text = propOf(record, "text");
+  if (atom.type === "code") {
+    const record = isRecord(value) ? value : undefined;
+    return [{ type: "code", value: String(propOf(record, "value")), attrs: attrsOf(record) }];
+  }
+  return [{ type: "paragraph", children: [figureNode(atom.type, value)] }];
+}
+
+/** The fields of a code block, an image or a link that are attributes of its node. */
+function attrsOf(record: Record<string, unknown> | undefined): Record<string, unknown> {
   const attrs: Record<string, unknown> = {};
   if (record) {
     for (const key in record) {
@@ -219,10 +249,14 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
       attrs[key] = record[key];
     }
   }
-  if (atom.type === "code") return [{ type: "code", value: String(source), attrs }];
-  const inner: Node =
-    atom.type === "image"
-      ? { type: "image", attrs }
-      : { type: "link", attrs, children: [textNode(text)] };
-  return [{ type: "paragraph", children: [inner] }];
+  return attrs;
+}
+
+/** The inline node of `image()` or `link()`, which is alone in its paragraph, item or cell. */
+function figureNode(type: string, value: unknown): Node {
+  const record = isRecord(value) ? value : undefined;
+  const attrs = attrsOf(record);
+  return type === "image"
+    ? { type: "image", attrs }
+    : { type: "link", attrs, children: [textNode(propOf(record, "text"))] };
 }

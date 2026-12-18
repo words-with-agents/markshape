@@ -50,6 +50,64 @@ test("each atom infers its output", () => {
   expectTypeOf(m.bound(m.number())).toEqualTypeOf<m.Scalar<number>>();
   expectTypeOf(m.bound()).toEqualTypeOf<m.Scalar<unknown>>();
   expectTypeOf(m.richText({ blocks: ["note"] })).toEqualTypeOf<m.Atom<"richText", m.Nodes>>();
+  // `array` of a fragment is a list of what the fragment gives.
+  expectTypeOf(m.array(m.link())).toEqualTypeOf<
+    m.Fragment<{ href: string; text: string; title?: string }[]>
+  >();
+  expectTypeOf(m.pipe(m.array(m.heading()), m.minLength(1))).toExtend<m.Fragment<string[]>>();
+  expectTypeOf<
+    m.InferOutput<
+      ReturnType<
+        typeof m.block<
+          "install",
+          { fragments: { files: ReturnType<typeof m.array<{ value: string }, { value: string }>> } }
+        >
+      >
+    >
+  >().toEqualTypeOf<{ files: { value: string }[] }>();
+  // @ts-expect-error a scalar item makes a prop, which is no fragment
+  m.block("install", { fragments: { tags: m.array(m.string()) } });
+  // `array` of several schemas is a union told apart by `block`.
+  const Hero = m.block("hero", {
+    fragments: { title: m.heading(), lead: m.optional(m.paragraph(m.text())) },
+  });
+  const Cta = m.block("cta", { props: { to: m.string() }, fragments: {} });
+  const Page = m.block("page", { fragments: { sections: m.array([Hero, Cta]) } });
+  expectTypeOf<m.InferOutput<typeof Page>>().toEqualTypeOf<{
+    sections: ({ block: "hero"; title: string; lead?: string } | { block: "cta"; to: string })[];
+  }>();
+  expectTypeOf<m.InferFailed<typeof Page>>().toEqualTypeOf<{
+    sections?: ({ block: "hero"; title?: string; lead?: string } | { block: "cta"; to?: string })[];
+  }>();
+  // `image` and `link` are a fragment and a part.
+  expectTypeOf(m.link()).toExtend<m.Fragment<{ href: string; text: string; title?: string }>>();
+  expectTypeOf(m.image()).toExtend<m.Part<{ src: string; alt: string; title?: string }>>();
+  expectTypeOf(m.list(m.link())).toEqualTypeOf<
+    m.Fragment<{ href: string; text: string; title?: string }[]>
+  >();
+  expectTypeOf(
+    m.table({ hut: m.text(), photo: m.optional(m.image()), to: m.entry({ page: m.link() }) }),
+  ).toEqualTypeOf<
+    m.Fragment<
+      {
+        hut: string;
+        photo?: { src: string; alt: string; title?: string };
+        to: { page: { href: string; text: string; title?: string } };
+      }[]
+    >
+  >();
+  expectTypeOf(m.array(m.string())).toEqualTypeOf<m.Scalar<string[]>>();
+  expectTypeOf(m.array(m.picklist(["easy", "hard"]))).toEqualTypeOf<
+    m.Scalar<("easy" | "hard")[]>
+  >();
+  const Tagged = m.block("post", {
+    props: {
+      tags: m.pipe(m.array(m.string()), m.minLength(1)),
+      days: m.optional(m.array(m.number())),
+    },
+    fragments: {},
+  });
+  expectTypeOf<m.InferOutput<typeof Tagged>>().toEqualTypeOf<{ tags: string[]; days?: number[] }>();
   // `missing` fits any pipe, and a check gets the text its value was read from.
   expectTypeOf(m.pipe(m.code(), m.missing("Add the code."))).toEqualTypeOf(m.code());
   m.pipe(

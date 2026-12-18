@@ -633,3 +633,220 @@ test("a check on a prop or on text says what it received, unless its entry does"
     "received",
   );
 });
+
+test("array reads a list in a prop, each item by its scalar", () => {
+  const tags = m.pipe(m.array(m.pipe(m.string(), m.maxLength(6))), m.minLength(1), m.maxLength(3));
+
+  expect(prop(tags, ["hut", "pass"])).toMatchObject({ value: ["hut", "pass"], codes: [] });
+  expect(prop(m.array(m.number()), ["8", 320]).value).toEqual([8, 320]);
+  expect(prop(m.array(m.picklist(["easy", "hard"])), ["easy"]).value).toEqual(["easy"]);
+  // An item with an issue is named by its place, and the prop is left out.
+  expect(
+    prop(tags, ["hut", 7, "glacier"]).issues.map(({ code, path, message }) => [
+      code,
+      path,
+      message,
+    ]),
+  ).toEqual([
+    ["prop-invalid", ["value", 1], "demo, value item 2: 7 is not text. Put it in quotes."],
+    [
+      "too-long",
+      ["value", 2],
+      "demo, value item 3: it has 7 characters and the limit is 6. Remove 1.",
+    ],
+  ]);
+  expect(prop(tags, ["hut", 7]).value).toBeUndefined();
+  expect(prop(tags, ["a", "b", "c", "d"]).issues[0]?.message).toBe(
+    "demo, value: it has 4 items and the limit is 3. Remove 1.",
+  );
+});
+
+test("array takes no item as an empty list, and says how to write one", () => {
+  const read = (scalar: m.Scalar<unknown>, props: Record<string, unknown> = {}) =>
+    m.safeParse(m.block("demo", { props: { value: scalar } }), block("demo", props));
+
+  expect(read(m.array(m.string()))).toMatchObject({ success: true, output: { value: [] } });
+  expect(read(m.optional(m.array(m.string()))).output).toEqual({ body: [] });
+  expect(read(m.pipe(m.array(m.string()), m.minLength(1))).issues[0]?.message).toBe(
+    "demo, value: it has 0 items and needs at least 1. Add 1 more.",
+  );
+  expect(prop(m.array(m.string()), "hut").issues[0]).toMatchObject({
+    code: "prop-invalid",
+    message:
+      'demo, value: "hut" is not a list. Write a list: :value=\'["a", "b"]\' on a fence, or a YAML list under value.',
+    received: "hut",
+  });
+  expect(prop(m.array(m.string()), true).issues[0]?.problem).toBe("it has no value.");
+  // A check on the list places its issue by item.
+  const unique = m.check<string[]>(
+    (list) =>
+      list.flatMap((tag, index) => (list.indexOf(tag) === index ? [] : [{ path: [index] }])),
+    "Write each tag once.",
+  );
+  expect(prop(m.pipe(m.array(m.string()), unique), ["hut", "hut"]).issues[0]).toMatchObject({
+    path: ["value", 1],
+    message: "demo, value item 2: Write each tag once.",
+  });
+});
+
+test("image and link read a list item, a table cell and an entry's piece", () => {
+  const item = (...children: m.Node[]): m.Node => ({
+    type: "item",
+    children: [{ type: "paragraph", children }],
+  });
+  const items = (...all: m.Node[]): m.Node => ({ type: "list", children: all });
+  const map = { href: "/maps/marmot.pdf", text: "the map" };
+  const ridge = { src: "/ridge.jpg", alt: "The ridge at dawn" };
+
+  expect(read(m.list(m.link()), items(item(link("the map", map.href)))).value).toEqual([map]);
+  expect(read(m.list(m.image()), items(item(image), item(text(" "), image))).value).toEqual([
+    ridge,
+    ridge,
+  ]);
+  expect(
+    read(
+      m.list(m.entry({ label: m.text(), to: m.link() })),
+      items(item(text("Map: "), link("the map", map.href))),
+    ).value,
+  ).toEqual([{ label: "Map", to: map }]);
+
+  const cells = (...all: m.Node[][]): m.Node => ({
+    type: "row",
+    children: all.map((children) => ({ type: "cell", children })),
+  });
+  const grid: m.Node = {
+    type: "table",
+    children: [
+      cells([text("Photo")], [text("Route")]),
+      cells([image], [link("the map", map.href)]),
+      cells([{ type: "image", attrs: { src: "/hut.jpg" } }], [link("the map", map.href)]),
+    ],
+  };
+  expect(read(m.table({ photo: m.optional(m.image()), route: m.link() }), grid).value).toEqual([
+    { photo: ridge, route: map },
+    { photo: { src: "/hut.jpg", alt: "" }, route: map },
+  ]);
+});
+
+test("an item that is not exactly one link or image is an issue at its index", () => {
+  const item = (...children: m.Node[]): m.Node => ({
+    type: "item",
+    children: [{ type: "paragraph", children }],
+  });
+  const first = link("the map", "/maps/marmot.pdf");
+  const links = read(m.list(m.link()), {
+    type: "list",
+    children: [item(first), item(text("Read "), first), item(first, text(" "), first)],
+  });
+
+  expect(links.value).toEqual([{ href: "/maps/marmot.pdf", text: "the map" }]);
+  expect(
+    links.issues.map(({ code, path, message, received }) => [code, path, message, received]),
+  ).toEqual([
+    [
+      "fragment-invalid",
+      ["value", 1],
+      'demo, value item 2: "Read the map" is not one link. Write one link and nothing else, as in [the map](/map.pdf).',
+      "Read the map",
+    ],
+    [
+      "fragment-invalid",
+      ["value", 2],
+      'demo, value item 3: "the map the map" is not one link. Write one link and nothing else, as in [the map](/map.pdf).',
+      "the map the map",
+    ],
+  ]);
+  expect(
+    read(m.list(m.image()), { type: "list", children: [item(text("The ridge"))] }).issues[0]?.fix,
+  ).toBe("Write one image and nothing else, as in ![The ridge](/ridge.jpg).");
+});
+
+function codeBlock(lang: string, value: string): m.Node {
+  return { type: "code", value, attrs: { lang } };
+}
+
+test("array reads every node its fragment can claim, in document order", () => {
+  const pnpm = codeBlock("sh", "pnpm add markshape");
+  const npm = codeBlock("sh", "npm install markshape");
+  const config = codeBlock("ts", "export default {};");
+
+  expect(read(m.array(m.code()), pnpm, paragraph("or"), npm).value).toEqual([
+    { lang: "sh", value: "pnpm add markshape" },
+    { lang: "sh", value: "npm install markshape" },
+  ]);
+  expect(read(m.array(m.code()))).toMatchObject({ value: [], codes: [] });
+  expect(read(m.array(m.heading()), heading("Day one"), heading("Day two")).value).toEqual([
+    "Day one",
+    "Day two",
+  ]);
+
+  // Its options pick the nodes: a code block in another language is not one of its items.
+  const typed = read(m.array(m.code({ lang: "ts" })), pnpm, config);
+  expect(typed.value).toEqual([{ lang: "ts", value: "export default {};" }]);
+  expect(typed.issues).toMatchObject([{ code: "content-unexpected", path: [] }]);
+
+  const short = read(m.pipe(m.array(m.code()), m.minLength(2)), pnpm);
+  expect(short.value).toBeUndefined();
+  expect(short.issues.map(({ code, path, message }) => [code, path, message])).toEqual([
+    ["too-short", ["value"], "demo, value: it has 1 item and needs at least 2. Add 1 more."],
+  ]);
+});
+
+test("array reads each item with its fragment's part and limits, and tells an issue by its index", () => {
+  const days = read(
+    m.array(m.pipe(m.heading(m.text()), m.maxWords(2))),
+    heading("Day one"),
+    heading("The second day"),
+    heading("Day three"),
+  );
+  expect(days.value).toEqual(["Day one", "Day three"]);
+  expect(days.issues.map(({ code, path, where }) => [code, path, where])).toEqual([
+    ["too-many-words", ["value", 1], "value item 2"],
+  ]);
+
+  const stages = read(m.array(m.list(m.number())), list("8", "far"), list("12"));
+  expect(stages.value).toEqual([[8], [12]]);
+  expect(stages.issues.map(({ code, path }) => [code, path])).toEqual([
+    ["fragment-invalid", ["value", 0, 1]],
+  ]);
+});
+
+test("array claims as its fragment does: a link's paragraph, and its side of the others", () => {
+  const Actions = m.block("demo", {
+    fragments: {
+      intro: m.paragraph(m.text()),
+      actions: m.array(m.link()),
+      outro: m.optional(m.paragraph(m.text())),
+    },
+  });
+  const map = paragraph(link("the map", "/map.pdf"));
+  const track = paragraph(link("the track", "/track.gpx"));
+  const actions = [
+    { href: "/map.pdf", text: "the map" },
+    { href: "/track.gpx", text: "the track" },
+  ];
+
+  expect(
+    m.safeParse(Actions, block("demo", {}, paragraph("Start early."), map, track)).output,
+  ).toEqual({ intro: "Start early.", actions });
+  const both = m.safeParse(
+    Actions,
+    block("demo", {}, paragraph("Start early."), map, track, paragraph("Bring water.")),
+  );
+  expect(both.output).toEqual({ intro: "Start early.", actions, outro: "Bring water." });
+  expect(m.nodesOf(both.output, "actions")).toEqual([map, track]);
+});
+
+test("array refuses rich text and another array when the schema is built", () => {
+  expect(() => m.array(m.richText())).toThrow(
+    new TypeError(
+      "`array` takes no `richText()`, which claims every node at once. Write `richText()` alone, or `array(paragraph())` for one item per paragraph.",
+    ),
+  );
+  expect(() => m.array(m.array(m.code()))).toThrow(
+    new TypeError(
+      "`array` takes no `array`: Markdown has no list of lists. Write `array(…)` once, or `array(list(…))` for one item per list.",
+    ),
+  );
+  expect(() => m.array(m.array(m.string()))).toThrow(TypeError);
+});

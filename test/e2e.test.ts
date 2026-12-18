@@ -614,3 +614,188 @@ test("a fragment keeps its side of the heading, and a link its paragraph, in bot
     }
   }
 });
+
+test("a list in a prop reads from a JSON attribute, the YAML props and front matter, and is written back", async () => {
+  const Post = m.block("post", {
+    props: {
+      tags: m.pipe(m.array(m.string()), m.minLength(1)),
+      days: m.array(m.pipe(m.number(), m.integer())),
+      levels: m.optional(m.array(m.picklist(["easy", "hard"]))),
+    },
+    fragments: {},
+  });
+  const data: m.InferOutput<typeof Post> = {
+    tags: ["hut", "pass"],
+    days: [1, 2],
+    levels: ["easy"],
+  };
+  const expected = { success: true, output: data, issues: [], pending: [] };
+  const attribute = `::post{:tags='["hut","pass"]' :days='[1,2]' :levels='["easy"]'}\n::`;
+  const yaml = ["---", "tags:", "  - hut", "  - pass", "days: [1, 2]", "levels: [easy]", "---"];
+  const files = markdown({ name: "post" });
+
+  expect(m.safeParse(Post, first(await comark().read(attribute)))).toEqual(expected);
+  expect(
+    m.safeParse(Post, first(await comark().read(["::post", ...yaml, "::"].join("\n")))),
+  ).toEqual(expected);
+  expect(m.safeParse(Post, first(files.read([...yaml, ""].join("\n"))))).toEqual(expected);
+
+  const written = m.write(Post, data);
+  expect(written).toBe(
+    [
+      "::post",
+      "---",
+      "tags:",
+      "  - hut",
+      "  - pass",
+      "days:",
+      "  - 1",
+      "  - 2",
+      "levels:",
+      "  - easy",
+      "---",
+      "::",
+    ].join("\n"),
+  );
+  expect(m.safeParse(Post, first(await comark().read(written)))).toEqual(expected);
+  expect(m.safeParse(Post, first(files.read(m.write(Post, data, { adapter: files }))))).toEqual(
+    expected,
+  );
+  // A list with no item is left out, and reads back as one.
+  const bare = m.write(Post, { tags: ["hut"], days: [] });
+  expect(bare).not.toContain("days");
+  expect(m.safeParse(Post, first(await comark().read(bare))).output).toEqual({
+    tags: ["hut"],
+    days: [],
+  });
+
+  const wrong = [`::post{tags="hut" :days='[1,2.5]'}`, "::"].join("\n");
+  const bad = ["---", "tags: hut", "days: [1, 2.5]", "---", ""].join("\n");
+  const issues = [
+    {
+      code: "prop-invalid",
+      path: ["tags"],
+      message:
+        'post, tags: "hut" is not a list. Write a list: :tags=\'["a", "b"]\' on a fence, or a YAML list under tags.',
+    },
+    {
+      code: "not-integer",
+      path: ["days", 1],
+      message: "post, days item 2: 2.5 is not a whole number. Write it without a fraction.",
+    },
+  ];
+  expect(m.safeParse(Post, first(await comark().read(wrong))).issues).toMatchObject(issues);
+  expect(m.safeParse(Post, first(files.read(bad))).issues).toMatchObject(issues);
+});
+
+test("a link or an image fills a list item, a table cell and an entry's piece in both adapters", async () => {
+  const Gallery = m.block("gallery", {
+    fragments: {
+      title: m.heading(),
+      photos: m.pipe(m.list(m.image()), m.minLength(1)),
+      links: m.list(m.entry({ label: m.text(), to: m.link() })),
+      huts: m.table({ hut: m.text(), photo: m.optional(m.image()), page: m.link() }),
+    },
+  });
+  const body = [
+    "## Marmot Ridge",
+    "",
+    "- ![The ridge at dawn](/img/ridge.jpg)",
+    '- ![The hut](/img/hut.jpg "In June")',
+    "",
+    "1. Map: [the map](/maps/marmot.pdf)",
+    "2. Track: [the GPX file](/maps/marmot.gpx)",
+    "",
+    "| Hut | Photo | Page |",
+    "| --- | --- | --- |",
+    "| Marmot | ![The hut](/img/hut.jpg) | [Marmot hut](/huts/marmot) |",
+    "| Pass |  | [Pass hut](/huts/pass) |",
+  ];
+  const data: m.InferOutput<typeof Gallery> = {
+    title: "Marmot Ridge",
+    photos: [
+      { src: "/img/ridge.jpg", alt: "The ridge at dawn" },
+      { src: "/img/hut.jpg", alt: "The hut", title: "In June" },
+    ],
+    links: [
+      { label: "Map", to: { href: "/maps/marmot.pdf", text: "the map" } },
+      { label: "Track", to: { href: "/maps/marmot.gpx", text: "the GPX file" } },
+    ],
+    huts: [
+      {
+        hut: "Marmot",
+        photo: { src: "/img/hut.jpg", alt: "The hut" },
+        page: { href: "/huts/marmot", text: "Marmot hut" },
+      },
+      { hut: "Pass", page: { href: "/huts/pass", text: "Pass hut" } },
+    ],
+  };
+  const expected = { success: true, output: data, issues: [], pending: [] };
+  const files = markdown({ name: "gallery" });
+  const fenced = async (source: string) => m.safeParse(Gallery, first(await comark().read(source)));
+  const filed = (source: string) => unlined(m.safeParse(Gallery, first(files.read(source))));
+
+  expect(await fenced(["::gallery", ...body, "::"].join("\n"))).toEqual(expected);
+  expect(filed([...body, ""].join("\n"))).toEqual(expected);
+  expect(await fenced(m.write(Gallery, data))).toEqual(expected);
+  expect(filed(m.write(Gallery, data, { adapter: files }))).toEqual(expected);
+
+  const wrong = body.map((line) =>
+    line.startsWith("- ![The hut]") ? "- The hut, ![in June](/img/hut.jpg)" : line,
+  );
+  const issue = {
+    code: "fragment-invalid",
+    path: ["photos", 1],
+    message:
+      'gallery "Marmot Ridge", photos item 2: "The hut, in June" is not one image. Write one image and nothing else, as in ![The ridge](/ridge.jpg).',
+  };
+  expect((await fenced(["::gallery", ...wrong, "::"].join("\n"))).issues).toMatchObject([issue]);
+  expect(m.safeParse(Gallery, first(files.read(wrong.join("\n")))).issues).toMatchObject([
+    { ...issue, line: 4 },
+  ]);
+});
+
+test("array of a fragment reads a code group and a row of links in both adapters", async () => {
+  const Install = m.block("install", {
+    fragments: {
+      title: m.heading(),
+      files: m.pipe(m.array(m.code()), m.minLength(2)),
+      actions: m.array(m.link()),
+    },
+  });
+  const pnpm = ["```sh [pnpm]", "pnpm add markshape", "```"];
+  const npm = ["```sh [npm]", "npm install markshape", "```"];
+  const links = ["[Read the guide](/guide)", "", "[See the source](/source)"];
+  const body = ["## Install", "", ...pnpm, "", ...npm, "", ...links];
+  const data: m.InferOutput<typeof Install> = {
+    title: "Install",
+    files: [
+      { lang: "sh", meta: "[pnpm]", filename: "pnpm", value: "pnpm add markshape" },
+      { lang: "sh", meta: "[npm]", filename: "npm", value: "npm install markshape" },
+    ],
+    actions: [
+      { href: "/guide", text: "Read the guide" },
+      { href: "/source", text: "See the source" },
+    ],
+  };
+  const expected = { success: true, output: data, issues: [], pending: [] };
+  const files = markdown({ name: "install" });
+  const fenced = async (source: string) => m.safeParse(Install, first(await comark().read(source)));
+  const filed = (source: string) => unlined(m.safeParse(Install, first(files.read(source))));
+
+  expect(await fenced(["::install", ...body, "::"].join("\n"))).toEqual(expected);
+  expect(filed([...body, ""].join("\n"))).toEqual(expected);
+  expect(await fenced(m.write(Install, data))).toEqual(expected);
+  expect(filed(m.write(Install, data, { adapter: files }))).toEqual(expected);
+
+  const one = ["## Install", "", ...pnpm];
+  const issue = {
+    code: "too-short",
+    path: ["files"],
+    message: 'install "Install", files: it has 1 item and needs at least 2. Add 1 more.',
+  };
+  const short = await fenced(["::install", ...one, "::"].join("\n"));
+  expect(short.output).toEqual({ title: "Install", actions: [] });
+  expect(short.issues).toMatchObject([issue]);
+  expect(m.safeParse(Install, first(files.read(one.join("\n")))).issues).toMatchObject([issue]);
+});

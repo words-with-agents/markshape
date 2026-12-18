@@ -1243,6 +1243,110 @@ test("schemas: a rich text prop is one line of Markdown, parsed by an adapter th
   expect(m.safeParse(Banner, file!).output).toEqual({ title });
 });
 
+test("schemas: a list in a prop is read item by item", async () => {
+  const Post = m.block("post", {
+    props: { tags: m.pipe(m.array(m.string()), m.minLength(1)) },
+    fragments: {},
+  });
+
+  expect(m.safeParse(Post, await one(`::post{:tags='["hut", "pass"]'}\n::`)).output).toEqual({
+    tags: ["hut", "pass"],
+  });
+  expect(m.safeParse(Post, await one(`::post{:tags='["hut", 7]'}\n::`)).issues[0]?.message).toBe(
+    "post, tags item 2: 7 is not text. Put it in quotes.",
+  );
+  expect(m.safeParse(Post, await one("::post\n::")).issues[0]?.code).toBe("too-short");
+  expect(m.write(Post, { tags: ["hut", "pass"] })).toBe(
+    "::post\n---\ntags:\n  - hut\n  - pass\n---\n::",
+  );
+});
+
+test("atoms: a link or an image fills a list item", async () => {
+  const Gallery = m.block("gallery", {
+    fragments: {
+      photos: m.list(m.image()),
+      links: m.list(m.entry({ label: m.text(), to: m.link() })),
+    },
+  });
+  const read = async (photo: string) =>
+    m.safeParse(
+      Gallery,
+      await one(`::gallery\n${photo}\n\n1. Map: [the map](/maps/marmot.pdf)\n::`),
+    );
+
+  expect((await read("- ![The ridge at dawn](/img/ridge.jpg)")).output).toEqual({
+    photos: [{ src: "/img/ridge.jpg", alt: "The ridge at dawn" }],
+    links: [{ label: "Map", to: { href: "/maps/marmot.pdf", text: "the map" } }],
+  });
+  expect((await read("- The ridge: ![at dawn](/img/ridge.jpg)")).issues).toMatchObject([
+    { code: "fragment-invalid", path: ["photos", 0] },
+  ]);
+});
+
+test("schemas: an array of a fragment reads every node of one kind", async () => {
+  const Install = m.block("install", {
+    fragments: {
+      title: m.heading(),
+      files: m.pipe(m.array(m.code()), m.minLength(2)),
+      actions: m.array(m.link()),
+    },
+  });
+  const pnpm = "```sh [pnpm]\npnpm add markshape\n```";
+  const npm = "```sh [npm]\nnpm install markshape\n```";
+  const whole = m.safeParse(
+    Install,
+    await one(`::install\n## Install\n\n${pnpm}\n\n${npm}\n\n[Read the guide](/guide)\n::`),
+  );
+
+  expect(whole.issues).toEqual([]);
+  expect(whole.output.files?.map((file) => file.filename)).toEqual(["pnpm", "npm"]);
+  expect(whole.output.actions).toEqual([{ href: "/guide", text: "Read the guide" }]);
+  expect(
+    m.safeParse(Install, await one(`::install\n## Install\n\n${pnpm}\n::`)).issues[0]?.message,
+  ).toBe('install "Install", files: it has 1 item and needs at least 2. Add 1 more.');
+  expect(() => m.array(m.richText())).toThrow(TypeError);
+});
+
+test("schemas: an array of several schemas tags each block with its name", async () => {
+  const Hero = m.block("hero", { fragments: { title: m.heading() } });
+  const Cta = m.block("cta", {
+    props: { to: m.string() },
+    fragments: { label: m.paragraph(m.text()) },
+  });
+  const Page = m.block("page", {
+    fragments: { sections: m.pipe(m.array([Hero, Cta]), m.minLength(1)) },
+  });
+  const hero = (title: string) => `:::hero\n## ${title}\n:::`;
+  const source = (cta: string) =>
+    [
+      "::page",
+      hero("A day on the ridge"),
+      "",
+      `${cta}\nSee the routes\n:::`,
+      "",
+      hero("And a night"),
+      "::",
+    ].join("\n");
+  const written = source(':::cta{to="/routes"}');
+  const output = {
+    sections: [
+      { block: "hero", title: "A day on the ridge" },
+      { block: "cta", to: "/routes", label: "See the routes" },
+      { block: "hero", title: "And a night" },
+    ],
+  };
+  const result = m.safeParse(Page, await one(written));
+
+  expect(result).toMatchObject({ success: true, output });
+  expect(m.write(Page, result.success ? result.output : { sections: [] })).toBe(written);
+  expect(m.safeParse(Page, await one(source(":::cta"))).issues[0]?.message).toBe(
+    "page, sections item 2 (cta), to: the prop is missing. Add it to the block.",
+  );
+  expect(() => m.array([m.block("card", { props: { block: m.string() }, fragments: {} })])).toThrow(
+    TypeError,
+  );
+});
+
 test("schemas: a check that throws is an issue that names it", () => {
   const Stage = m.pipe(
     m.block("stage", { fragments: { title: m.heading() } }),

@@ -16,8 +16,10 @@ import type {
   Scalar,
   Shape,
   ShapeOutput,
+  Tagged,
+  TaggedFailed,
 } from "./model.ts";
-import { view } from "./model.ts";
+import { shapesOf, view } from "./model.ts";
 import type { Nodes } from "./types.ts";
 
 const STRING: Scalar<string> = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "string" });
@@ -56,11 +58,10 @@ const CODE_DEFAULT = /* @__PURE__ */ Object.freeze({
   type: "code" as const,
   lang: undefined,
 });
-const IMAGE: Fragment<{ src: string; alt: string; title?: string }> = /* @__PURE__ */ Object.freeze(
-  { kind: "fragment", type: "image" },
-);
-const LINK: Fragment<{ href: string; text: string; title?: string }> =
-  /* @__PURE__ */ Object.freeze({ kind: "fragment", type: "link" });
+const IMAGE: Atom<"inline", { src: string; alt: string; title?: string }> =
+  /* @__PURE__ */ Object.freeze({ kind: "inline", type: "image" });
+const LINK: Atom<"inline", { href: string; text: string; title?: string }> =
+  /* @__PURE__ */ Object.freeze({ kind: "inline", type: "link" });
 const QUOTE: Fragment<Nodes> = /* @__PURE__ */ Object.freeze({ kind: "fragment", type: "quote" });
 const INTEGER: Action<number> = /* @__PURE__ */ Object.freeze({ kind: "action", type: "integer" });
 const URL_ACTION: Action<string> = /* @__PURE__ */ Object.freeze({ kind: "action", type: "url" });
@@ -197,11 +198,62 @@ export function table(
   });
 }
 
-/** Every nested block of the schema's name, in document order. None is an empty list. */
+function isList(value: unknown): value is readonly BlockSchema[] {
+  return Array.isArray(value);
+}
+
+/**
+ * Zero or more of one thing, as a list. Of a scalar it is a list in a prop, from YAML or from a
+ * `:key='["a","b"]'` attribute, each item read by the scalar. Of a block schema it is every nested
+ * block of the schema's name, of a fragment every node that fragment can claim, and of a list of
+ * block schemas every nested block of one of their names, each output with that name as `block`. All
+ * in document order. None is an empty list, so `minLength` asks for one.
+ */
+export function array<O>(item: Scalar<O>): Scalar<O[]>;
 export function array<S extends BlockSchema>(
   schema: S,
-): Fragment<InferOutput<S>[], InferFailed<S>[]> {
-  return Object.freeze({ kind: "fragment", type: "array", schema });
+): Fragment<InferOutput<S>[], InferFailed<S>[]>;
+export function array<O, F>(item: Fragment<O, F>): Fragment<O[], F[]>;
+export function array<const L extends readonly BlockSchema[]>(
+  schemas: L,
+): Fragment<Tagged<L[number]>[], TaggedFailed<L[number]>[]>;
+export function array(
+  item: Atom<Kind, unknown> | BlockSchema | readonly BlockSchema[],
+): Atom<Kind, unknown> {
+  // `Array.isArray` does not narrow a readonly list out of the union.
+  if (isList(item)) {
+    for (const schema of item) {
+      for (const { props, fragments } of shapesOf(schema)) {
+        const taken = Object.hasOwn(props ?? {}, "block")
+          ? "prop"
+          : Object.hasOwn(fragments ?? {}, "block")
+            ? "fragment"
+            : undefined;
+        if (taken === undefined) continue;
+        throw new TypeError(
+          `${schema.name} has a ${taken} named "block", which is where \`array([…])\` puts the name of each block. Rename the ${taken}.`,
+        );
+      }
+    }
+    return Object.freeze({ kind: "fragment", type: "array", schemas: Object.freeze([...item]) });
+  }
+  const one = view(item);
+  if (one.schema) return Object.freeze({ kind: "fragment", type: "array", schema: one.schema });
+  if (one.type === "array") {
+    throw new TypeError(
+      "`array` takes no `array`: Markdown has no list of lists. Write `array(…)` once, or `array(list(…))` for one item per list.",
+    );
+  }
+  if (one.type === "richText") {
+    throw new TypeError(
+      "`array` takes no `richText()`, which claims every node at once. Write `richText()` alone, or `array(paragraph())` for one item per paragraph.",
+    );
+  }
+  return Object.freeze({
+    kind: one.kind === "scalar" ? "scalar" : "fragment",
+    type: "array",
+    item,
+  });
 }
 
 export function code(options?: { lang?: string | readonly string[] }): Fragment<{
@@ -223,13 +275,16 @@ export function code(options?: { lang?: string | readonly string[] }): Fragment<
   });
 }
 
-/** A paragraph holding one image. */
-export function image(): Fragment<{ src: string; alt: string; title?: string }> {
+/**
+ * One image. As a fragment it claims a paragraph that holds nothing else; as a part it is the whole
+ * of a list item, a table cell or an entry's piece.
+ */
+export function image(): Atom<"inline", { src: string; alt: string; title?: string }> {
   return IMAGE;
 }
 
-/** A paragraph holding one link. */
-export function link(): Fragment<{ href: string; text: string; title?: string }> {
+/** One link, as a fragment or as a part: see `image`. */
+export function link(): Atom<"inline", { href: string; text: string; title?: string }> {
   return LINK;
 }
 

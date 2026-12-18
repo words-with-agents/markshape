@@ -20,6 +20,7 @@ A scalar reads a prop. It also works as a part, inside `m.entry`, `m.table`, `m.
 | `m.bound(schema?)` | what `schema` reads from a prop written as a [binding](/integrations/comark#bound-props), as in `:guide="frontmatter.guide"`. A value written in its place, as in `guide="Ada"`, is a `prop-literal` issue | `guide: m.bound(m.string())` |
 | `m.boolean()` | `boolean`, from `true`, `"true"`, `false`, `"false"` or a bare attribute | `open: m.boolean()` |
 | `m.picklist(options)` | one of the options | `level: m.picklist(["easy", "hard"])` |
+| `m.array(scalar)` | a list with one value per item, from YAML or a `:key='[…]'` attribute. See [a list in a prop](/guide/schemas#a-list-in-a-prop) | `tags: m.array(m.string())` |
 
 ## Parts
 
@@ -30,6 +31,8 @@ A part reads the inline content of a heading, a paragraph, a list item or a tabl
 | `m.text()` | `string`, marks and HTML tags dropped | `m.heading(m.text())` |
 | `m.richText()` | nodes, so bold and links reach the component. It is a [fragment](#fragments) too, and a [prop](/guide/schemas#markdown-in-a-prop) | `m.paragraph(m.richText())` |
 | `m.entry(parts, options?)` | an object with one key per part | `m.entry({ label: m.text(), value: m.richText() })` |
+| `m.link()` | `{ href, text, title? }`, from content that is one link and nothing else. It is a [fragment](#fragments) too | `m.list(m.link())` |
+| `m.image()` | `{ src, alt, title? }`, from content that is one image and nothing else. It is a [fragment](#fragments) too | `m.table({ hut: m.text(), photo: m.image() })` |
 
 `m.entry` splits the content at a separator, `":"` by default. With n keys it splits at the first n-1 separators, so a value can hold a colon. `{ separator: ";" }` changes it. An optional part may be left off the end:
 
@@ -38,6 +41,19 @@ m.list(m.entry({ day: m.text(), hours: m.number(), note: m.optional(m.text()) },
 ```
 
 `- Monday; 6; over the pass` reads as `{ day: "Monday", hours: 6, note: "over the pass" }` and `- Tuesday; 4` as `{ day: "Tuesday", hours: 4 }`. An item with no separator is an `entry-separator` issue, and the other items stay in the output.
+
+`m.link()` and `m.image()` read a list of links or a gallery without a nested block for each:
+
+```ts
+const Gallery = m.block("gallery", {
+  fragments: {
+    photos: m.list(m.image()),
+    links: m.list(m.entry({ label: m.text(), to: m.link() })),
+  },
+});
+```
+
+`- ![The ridge at dawn](/img/ridge.jpg)` reads as `{ src: "/img/ridge.jpg", alt: "The ridge at dawn" }` and `1. Map: [the map](/maps/marmot.pdf)` as `{ label: "Map", to: { href: "/maps/marmot.pdf", text: "the map" } }`. An item with words beside its image is a `fragment-invalid` issue at that item, and the other items stay in the output.
 
 ## Fragments
 
@@ -55,6 +71,8 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 | `m.quote()` | a block quote | nodes | `tip: m.quote()` |
 | a block schema | the first nested block with the schema's name | the output of that schema | `lead: Route` |
 | `m.array(schema)` | every nested block with the schema's name | one output per block | `routes: m.array(Route)` |
+| `m.array([A, B])` | every nested block with the name of one of the schemas. See [blocks of several names](/guide/schemas#blocks-of-several-names) | one output per block, with its name as `block` | `sections: m.array([Hero, Cta])` |
+| `m.array(fragment)` | every node the fragment can claim. See [every node of one kind](/guide/schemas#every-node-of-one-kind) | one output per node | `files: m.array(m.code())` |
 | `m.richText(options?)` | every node no other fragment claimed | nodes, in document order | `body: m.richText()` |
 
 `m.richText({ blocks: ["tip"] })` says which nested blocks it may hold, beside those the other fragments claim. Any other is a [`block-unknown`](/guide/issues#codes) issue and is left out of the output. `m.richText({ blocks: [] })` takes prose only.

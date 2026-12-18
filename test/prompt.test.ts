@@ -3,6 +3,7 @@ import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
 import { z } from "zod";
 import * as m from "../src/index.ts";
+import { markdown } from "../src/markdown.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
 
 const Summary = m.block("summary", {
@@ -107,4 +108,92 @@ test("defineConfig returns the config it is given", () => {
   };
 
   expect(m.defineConfig(config)).toBe(config);
+});
+
+test("says how a list in a prop is written, in a fence and in a file", () => {
+  const Post = m.block("post", {
+    props: {
+      tags: m.pipe(m.array(m.string()), m.minLength(1), m.maxLength(5)),
+      levels: m.optional(m.array(m.picklist(["easy", "hard"]))),
+    },
+    fragments: {},
+    example: { tags: ["hut", "pass"] },
+  });
+
+  expect(m.prompt([Post])).toBe(
+    [
+      "### `::post`",
+      "Props: `tags` (list of 1 to 5, each text, written as `:tags='[…]'` or under `tags:` in the YAML props), `levels` (optional list, each `\"easy\"` | `\"hard\"`, written as `:levels='[…]'` or under `levels:` in the YAML props).",
+      "```md",
+      "::post",
+      "---",
+      "tags:",
+      "  - hut",
+      "  - pass",
+      "---",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+  expect(m.prompt([Post], { adapter: markdown({ name: "post" }) }).split("\n")[1]).toBe(
+    'Props: `tags` (list of 1 to 5, each text), `levels` (optional list, each `"easy"` | `"hard"`).',
+  );
+});
+
+test("says that an item is one link or one image", () => {
+  const Gallery = m.block("gallery", {
+    fragments: { photos: m.pipe(m.list(m.image()), m.minLength(1)), links: m.list(m.link()) },
+    example: {
+      photos: [{ src: "/img/ridge.jpg", alt: "The ridge at dawn" }],
+      links: [{ href: "/maps/marmot.pdf", text: "the map" }],
+    },
+  });
+
+  expect(m.prompt([Gallery])).toBe(
+    [
+      "### `::gallery`",
+      "Fragments, in this order: at least 1 bullet items as one image, `![alt](/path.jpg)` (`photos`), bullet items as one link, `[text](/path)` (`links`).",
+      "```md",
+      "::gallery",
+      "- ![The ridge at dawn](/img/ridge.jpg)",
+      "",
+      // Comark changes the marker so the second list does not join the first.
+      "* [the map](/maps/marmot.pdf)",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+});
+
+test("says how many of a fragment an array takes", () => {
+  const Install = m.block("install", {
+    fragments: {
+      files: m.pipe(m.array(m.code({ lang: "sh" })), m.minLength(2)),
+      actions: m.array(m.link()),
+    },
+  });
+
+  expect(m.prompt([Install])).toBe(
+    [
+      "### `::install`",
+      "Fragments, in this order: `sh` code block, at least 2 of them (`files`), link, any number of them (`actions`).",
+    ].join("\n"),
+  );
+});
+
+test("checks the examples of a schema once, and refuses a wrong one on every call", () => {
+  let runs = 0;
+  const Counted = m.pipe(
+    m.block("counted", { fragments: { title: m.heading() }, example: { title: "Marmot Ridge" } }),
+    m.check(() => {
+      runs++;
+      return true;
+    }, "Never."),
+  );
+  const Wrong = m.block("wrong", { fragments: { title: m.heading() }, example: {} });
+
+  expect(m.prompt([Counted])).toBe(m.prompt([Counted]));
+  expect(runs).toBe(1);
+  expect(() => m.prompt([Wrong])).toThrow("The example of wrong does not parse.");
+  expect(() => m.prompt([Wrong])).toThrow("The example of wrong does not parse.");
 });
