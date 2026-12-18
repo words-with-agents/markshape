@@ -1,0 +1,458 @@
+// `markshape/openui`: block schemas as an OpenUI library, and a program in the OpenUI language as
+// the blocks its Markdown would give. The library is the plain JSON OpenUI documents, and the
+// program is read here, so no package of OpenUI is loaded. Only what a program states is read: a
+// value, a component and a reference. What OpenUI computes when it renders is reported and left out.
+import { isRecord } from "./attrs.ts";
+import {
+  MARKDOWN,
+  MARKDOWN_DESCRIPTION,
+  MARKDOWN_PROPS,
+  describe,
+  fieldsOf,
+  libraryOf,
+  toBlocks,
+  toElement,
+  type AdapterError,
+  type Element,
+  type Field,
+} from "./genui.ts";
+import type { JsonSchema } from "./json-schema.ts";
+import type { BlockSchema } from "./model.ts";
+import type { Adapter, Block } from "./types.ts";
+import { propOf } from "./write.ts";
+
+export type { AdapterError } from "./genui.ts";
+export type { Adapter, Block } from "./types.ts";
+
+/** What a slot takes: one component, one of several, or a list of them. */
+export type ComponentRef =
+  | { $ref: string }
+  | { anyOf: ComponentRef[] }
+  | { type: "array"; items: ComponentRef };
+
+/** The arguments of a component: the order of `properties` is the order they are written in. */
+export interface ComponentSchema extends Omit<JsonSchema, "properties"> {
+  properties: Record<string, JsonSchema | ComponentRef>;
+}
+
+/** An OpenUI library as JSON: what its `toSpec()` gives, for its prompt and its parser. */
+export interface LibrarySpec {
+  root?: string;
+  components: Record<string, { signature: string; description?: string }>;
+  schema: {
+    $defs: Record<string, ComponentSchema>;
+    properties: Record<string, { $ref: string }>;
+  };
+}
+
+/** What `openui()` returns: an `Adapter` whose `read` answers at once. */
+export interface OpenUIAdapter extends Adapter {
+  /** With `partial`, a block that names a statement the program does not have yet is `open`. */
+  read(source: string, options?: { partial?: boolean }): Block[];
+  /** What `read` left out of `source`, and why. */
+  errors(source: string): AdapterError[];
+}
+
+type Expression =
+  | { kind: "value"; value: string | number | boolean | null }
+  | { kind: "array"; items: Expression[] }
+  | { kind: "object"; entries: [string, Expression][] }
+  | { kind: "call"; name: string; args: Expression[] }
+  | { kind: "reference"; name: string };
+
+const NAME = /^[A-Za-z_]\w*$/;
+const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" } satisfies Record<string, string>;
+
+/**
+ * The fields of a block in the order a call writes them: what must be written first, so the
+ * arguments a program leaves out are the last ones. Fragments come before props in each half.
+ */
+function paramsOf(schema: BlockSchema): Field[] {
+  const fields = fieldsOf(schema);
+  const ordered = [
+    ...fields.filter((one) => one.fragment),
+    ...fields.filter((one) => !one.fragment),
+  ];
+  return [...ordered.filter((one) => one.required), ...ordered.filter((one) => !one.required)];
+}
+
+/** One component per block and per block nested in them, and `Markdown` for the prose between them. */
+export function toLibrarySpec(
+  blocks: readonly BlockSchema[],
+  options?: { root?: string },
+): LibrarySpec {
+  const library = libraryOf(blocks);
+  const names = [...library.keys(), MARKDOWN];
+  const root = [...library].find(([, schema]) => schema.name === options?.root)?.[0];
+  if (options?.root !== undefined && root === undefined) {
+    throw new TypeError(
+      `The root ${JSON.stringify(options.root)} is not one of the blocks ${[...library.values()].map((one) => one.name).join(", ")}.`,
+    );
+  }
+  const spec: LibrarySpec = {
+    ...(root !== undefined && { root }),
+    components: {},
+    schema: { $defs: {}, properties: {} },
+  };
+  const add = (name: string, description: string | undefined, schema: ComponentSchema): void => {
+    const required = schema.required ?? [];
+    const params = Object.entries(schema.properties).map(
+      ([key, one]) => `${key}${required.includes(key) ? "" : "?"}: ${typeOf(one)}`,
+    );
+    spec.components[name] = {
+      signature: `${name}(${params.join(", ")})`,
+      ...(description !== undefined && { description }),
+    };
+    spec.schema.$defs[name] = { ...schema, ...(description !== undefined && { description }) };
+    spec.schema.properties[name] = { $ref: `#/$defs/${name}` };
+  };
+  for (const [name, schema] of library) {
+    const { description, props } = describe(schema);
+    const params = paramsOf(schema);
+    add(name, description, {
+      ...props,
+      properties: Object.fromEntries(
+        params.map(({ key, json, slot }) => {
+          if (!slot) return [key, json];
+          const refs = (slot.types ?? names).map((type) => ({ $ref: `#/$defs/${type}` }));
+          const [only] = refs;
+          const one: ComponentRef = only && refs.length === 1 ? only : { anyOf: refs };
+          return [key, slot.many ? { type: "array", items: one } : one];
+        }),
+      ),
+      required: params.filter((one) => one.required).map((one) => one.key),
+    });
+  }
+  // SAFETY: `MARKDOWN_PROPS` is an object schema, whose `properties` are set.
+  add(MARKDOWN, MARKDOWN_DESCRIPTION, MARKDOWN_PROPS as ComponentSchema);
+  return spec;
+}
+
+/** A JSON Schema, or a reference to a component, as one shape. */
+interface Typed extends JsonSchema {
+  $ref?: string;
+  anyOf?: Typed[];
+  items?: Typed;
+  properties?: Record<string, Typed>;
+}
+
+/** A JSON Schema as the type an OpenUI signature shows. */
+function typeOf(schema: Typed): string {
+  if (schema.$ref !== undefined) return schema.$ref.slice("#/$defs/".length);
+  if (schema.anyOf) return schema.anyOf.map(typeOf).join(" | ");
+  if (schema.type === "array") {
+    const item = schema.items ? typeOf(schema.items) : "any";
+    return item.includes(" | ") ? `(${item})[]` : `${item}[]`;
+  }
+  if (schema.type === "string") {
+    return schema.enum ? schema.enum.map((one) => JSON.stringify(one)).join(" | ") : "string";
+  }
+  if (schema.type === "number" || schema.type === "integer") return "number";
+  if (schema.type === "boolean") return "boolean";
+  if (schema.type !== "object") return "any";
+  const required = schema.required ?? [];
+  const fields = Object.entries(schema.properties ?? {}).map(
+    ([key, one]) => `${key}${required.includes(key) ? "" : "?"}: ${typeOf(one)}`,
+  );
+  return fields.length === 0 ? "object" : `{${fields.join(", ")}}`;
+}
+
+export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapter {
+  const library = libraryOf(options.blocks);
+  const names = [...library.keys(), MARKDOWN];
+
+  function load(source: string, partial = false): { blocks: Block[]; errors: AdapterError[] } {
+    const errors: AdapterError[] = [];
+    const statements = new Map<string, Expression>();
+    for (const [name, text] of statementsOf(source)) {
+      // A `$` name is state the user changes, which a Markdown file does not have.
+      const expression = name.startsWith("$") ? undefined : expressionOf(text);
+      // The later of two statements with one name wins.
+      if (expression) statements.set(name, expression);
+      else {
+        errors.push({
+          code: "expression",
+          message: `The statement "${name}" is more than values, components and references: OpenUI computes it when it renders. It is left out.`,
+          element: name,
+        });
+      }
+    }
+
+    /** What a reference leads to, with the name of the statement that holds it. */
+    const follow = (
+      expression: Expression,
+      path: readonly string[],
+      holder?: Element,
+    ): { found: Expression; id?: string; path: readonly string[] } | undefined => {
+      let found = expression;
+      let id: string | undefined;
+      const seen = [...path];
+      while (found.kind === "reference") {
+        const { name } = found;
+        const next = statements.get(name);
+        if (seen.includes(name)) {
+          errors.push({
+            code: "cycle",
+            message: `The statement "${seen.at(-1)}" refers to "${name}", which holds it. The reference is left out.`,
+            element: seen.at(-1),
+          });
+          return undefined;
+        }
+        if (!next) {
+          if (holder && partial) holder.open = true;
+          errors.push({
+            code: "missing-reference",
+            message: `The statement "${seen.at(-1)}" refers to "${name}", and the program has no such statement.`,
+            element: seen.at(-1),
+          });
+          return undefined;
+        }
+        seen.push(name);
+        id = name;
+        found = next;
+      }
+      return { found, ...(id !== undefined && { id }), path: seen };
+    };
+
+    const data = (expression: Expression, path: readonly string[]): unknown => {
+      const target = follow(expression, path);
+      if (!target) return undefined;
+      const { found } = target;
+      if (found.kind === "value") return found.value;
+      if (found.kind === "array") {
+        return found.items.flatMap((item) => {
+          const value = data(item, target.path);
+          return value === undefined ? [] : [value];
+        });
+      }
+      if (found.kind === "object") {
+        return Object.fromEntries(
+          found.entries.map(([key, value]) => [key, data(value, target.path)]),
+        );
+      }
+      errors.push({
+        code: "component-in-data",
+        message: `The statement "${target.path.at(-1)}" has the component ${found.name} where its block takes data. It is left out.`,
+        element: target.path.at(-1),
+      });
+      return undefined;
+    };
+
+    const component = (
+      expression: Expression,
+      path: readonly string[],
+      holder?: Element,
+      body = false,
+    ): Element | undefined => {
+      const target = follow(expression, path, holder);
+      if (!target) return undefined;
+      const { found, id } = target;
+      const own = { ...(id !== undefined && { id }), props: {}, slots: {} };
+      // A string among the children of a block is its prose.
+      if (body && found.kind === "value" && typeof found.value === "string") {
+        return { type: MARKDOWN, ...own, props: { content: found.value } };
+      }
+      if (found.kind !== "call" || !names.includes(found.name)) {
+        errors.push({
+          code: "unknown-component",
+          message: `The statement "${target.path.at(-1)}" has ${found.kind === "call" ? `the component ${found.name}` : "a value where its block takes a component"}, and the blocks give ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. It is left out.`,
+          element: target.path.at(-1),
+        });
+        return undefined;
+      }
+      const element: Element = { type: found.name, ...own };
+      const schema = library.get(found.name);
+      const params = schema ? paramsOf(schema) : [{ key: "content", slot: undefined }];
+      params.forEach(({ key, slot }, index) => {
+        const arg = found.args[index];
+        if (!arg || (arg.kind === "value" && arg.value === null)) return;
+        if (!slot) {
+          element.props[key] = data(arg, target.path);
+          return;
+        }
+        const list = follow(arg, target.path, element);
+        if (!list) return;
+        const items = list.found.kind === "array" ? list.found.items : [arg];
+        element.slots[key] = items.flatMap(
+          (item) =>
+            component(
+              item,
+              list.found.kind === "array" ? list.path : target.path,
+              element,
+              slot.body,
+            ) ?? [],
+        );
+      });
+      return element;
+    };
+
+    // Without a `root` statement, the first one that is a block stands for it.
+    const [name, entry] = statements.has("root")
+      ? ["root", statements.get("root")]
+      : ([...statements].find(([, one]) => one.kind === "call" && library.has(one.name)) ?? []);
+    if (name === undefined || !entry) {
+      const message = "The program has no root statement, and no statement that is a block.";
+      return { blocks: [], errors: [...errors, { code: "missing-root", message }] };
+    }
+    const tree = component(entry, [name]);
+    // Prose alone belongs to no block.
+    return { blocks: tree && library.has(tree.type) ? toBlocks(tree, library) : [], errors };
+  }
+
+  return {
+    name: "openui",
+    read: (source, options) => load(source, options?.partial).blocks,
+    errors: (source) => load(source).errors,
+    write(block) {
+      const statements: string[] = [];
+      const call = (element: Element): string => {
+        const schema = library.get(element.type);
+        const args = schema
+          ? paramsOf(schema).map(({ key, slot }) => {
+              if (!slot) return literal(element.props[key]);
+              const items = (element.slots[key] ?? []).map(place);
+              if (!slot.many) return items[0] ?? "null";
+              return items.length === 0 ? "null" : `[${items.join(", ")}]`;
+            })
+          : [literal(element.props.content)];
+        // An argument that is left out is `null`, and the last ones are not written at all.
+        while (args.at(-1) === "null") args.pop();
+        return `${element.type}(${args.join(", ")})`;
+      };
+      /** A component with an id is a statement of that name, written before the one that refers to it. */
+      const place = (element: Element): string => {
+        const text = call(element);
+        if (element.id === undefined) return text;
+        const name = element.id
+          .replaceAll(/\W/g, "_")
+          .replace(/^(?=[\dA-Z]|root$|true$|false$|null$)/, "_");
+        statements.push(`${name} = ${text}`);
+        return name;
+      };
+      // The entry is always `root`, so the id of the block itself has no place.
+      return [`root = ${call(toElement(block, library))}`, ...statements].join("\n");
+    },
+  };
+}
+
+function literal(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(literal).join(", ")}]`;
+  if (isRecord(value)) {
+    const entries = Object.entries(value).map(
+      ([key, one]) => `${NAME.test(key) ? key : JSON.stringify(key)}: ${literal(one)}`,
+    );
+    return `{${entries.join(", ")}}`;
+  }
+  return value === undefined ? "null" : JSON.stringify(value);
+}
+
+/**
+ * The `name = expression` statements of a program. A newline ends one outside brackets and
+ * strings, `//` and `#` start a comment, and a line of another shape is skipped, as OpenUI does.
+ * When the program sits in code fences, only what is inside them is read.
+ */
+function statementsOf(source: string): [string, string][] {
+  const lines = source.split("\n");
+  const fenced: string[] = [];
+  let inside = false;
+  for (const line of lines) {
+    if (line.trimStart().startsWith("```")) inside = !inside;
+    else if (inside) fenced.push(line);
+  }
+  const program = (fenced.length > 0 ? fenced : lines).join("\n");
+
+  const found: [string, string][] = [];
+  let text = "";
+  let depth = 0;
+  let quote = "";
+  const end = (): void => {
+    const statement = /^\s*([A-Za-z_$][\w$]*)\s*=(?!=)([\s\S]*)$/.exec(text);
+    if (statement?.[1] !== undefined) found.push([statement[1], statement[2] ?? ""]);
+    text = "";
+    depth = 0;
+  };
+  for (let at = 0; at < program.length; at++) {
+    const char = program.charAt(at);
+    if (quote) {
+      if (char === "\\") text += program.charAt(at++);
+      else if (char === quote) quote = "";
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === "#" || program.startsWith("//", at)) {
+      const newline = program.indexOf("\n", at);
+      at = (newline === -1 ? program.length : newline) - 1;
+      continue;
+    } else if ("([{".includes(char)) depth++;
+    else if (")]}".includes(char)) depth--;
+    else if (char === "\n" && depth <= 0) {
+      end();
+      continue;
+    }
+    text += program.charAt(at);
+  }
+  end();
+  return found;
+}
+
+/** The expression a statement holds, or nothing when it is more than values, components and references. */
+function expressionOf(text: string): Expression | undefined {
+  let at = 0;
+  const take = (pattern: RegExp): string | undefined => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(text)?.[0];
+    if (match !== undefined) at = pattern.lastIndex;
+    return match;
+  };
+  const string = (): string | undefined =>
+    take(/"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'/y)
+      ?.slice(1, -1)
+      .replaceAll(/\\(u[\dA-Fa-f]{4}|[\s\S])/g, (_, escaped: string) =>
+        escaped.length > 1
+          ? String.fromCharCode(Number.parseInt(escaped.slice(1), 16))
+          : (propOf(ESCAPES, escaped) ?? escaped),
+      );
+  /** Expressions up to `close`. A comma between two of them is optional. */
+  const list = (close: string): Expression[] | undefined => {
+    const items: Expression[] = [];
+    for (;;) {
+      take(/[\s,]*/y);
+      if (text.charAt(at) === close) {
+        at++;
+        return items;
+      }
+      const item = expression();
+      if (!item) return undefined;
+      items.push(item);
+    }
+  };
+  const expression = (): Expression | undefined => {
+    take(/\s*/y);
+    const quoted = string();
+    if (quoted !== undefined) return { kind: "value", value: quoted };
+    const number = take(/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y);
+    if (number !== undefined) return { kind: "value", value: Number(number) };
+    if (take(/\[/y)) {
+      const items = list("]");
+      return items && { kind: "array", items };
+    }
+    if (take(/\{/y)) {
+      const entries: [string, Expression][] = [];
+      for (;;) {
+        take(/[\s,]*/y);
+        if (take(/\}/y)) return { kind: "object", entries };
+        const key = take(/[A-Za-z_]\w*/y) ?? string();
+        const value = key !== undefined && take(/\s*:/y) ? expression() : undefined;
+        if (key === undefined || !value) return undefined;
+        entries.push([key, value]);
+      }
+    }
+    const name = take(/[A-Za-z_]\w*/y);
+    if (name === undefined) return undefined;
+    if (name === "true" || name === "false") return { kind: "value", value: name === "true" };
+    if (name === "null") return { kind: "value", value: null };
+    if (!take(/\(/y)) return { kind: "reference", name };
+    const args = list(")");
+    return args && { kind: "call", name, args };
+  };
+  const whole = expression();
+  return whole && take(/\s*$/y) !== undefined ? whole : undefined;
+}

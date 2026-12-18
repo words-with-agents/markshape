@@ -3,7 +3,9 @@
 import { createMarkdownParser, type ElementNode as ComarkElement } from "comark";
 import * as m from "markshape";
 import { comark, sourceOf, sourcesOf } from "markshape/comark";
+import { jsonRender, toCatalog } from "markshape/json-render";
 import { markdown } from "markshape/markdown";
+import { openui, toLibrarySpec } from "markshape/openui";
 import { Nodes as ReactNodes, type Props as ReactProps } from "markshape/react";
 import { Nodes as VueNodes } from "markshape/vue";
 import { createElement, type ReactNode } from "react";
@@ -1608,4 +1610,55 @@ test("atoms: a list of a block schema reads what each item holds", async () => {
     { path: ["steps", 1, "text"], where: "steps item 2, text" },
     { path: ["steps", 1] },
   ]);
+});
+
+test("generative UI: a json-render catalog and spec, an OpenUI library and program", () => {
+  const spec = JSON.stringify({
+    root: "card",
+    elements: {
+      card: {
+        type: "TrailCard",
+        props: {
+          title: "Marmot Ridge",
+          stats: [{ label: "Distance", value: "**8** km" }],
+        },
+        children: ["note"],
+      },
+      note: { type: "Markdown", props: { content: "Bring water." }, children: [] },
+    },
+  });
+  const program = [
+    'root = TrailCard("Marmot Ridge", [{label: "Distance", value: "**8** km"}], [note])',
+    'note = Markdown("Bring water.")',
+  ].join("\n");
+  const markdown = "::trail-card\n## Marmot Ridge\n\n- Distance: **8** km\n\nBring water.\n::";
+
+  const catalog = toCatalog([TrailCard]);
+  expect(Object.keys(catalog)).toEqual(["TrailCard", "Markdown"]);
+  expect(catalog.TrailCard?.slots).toEqual(["default"]);
+  expect(catalog.TrailCard?.props.required).toEqual(["title", "stats"]);
+
+  const library = toLibrarySpec([TrailCard], { root: "trail-card" });
+  expect(library.components.TrailCard?.signature).toBe(
+    'TrailCard(title: string, stats: {label: string, value: string}[], body?: (TrailCard | Markdown)[], href?: string, variant?: "plain" | "outline")',
+  );
+
+  for (const [adapter, source] of [
+    [jsonRender({ blocks: [TrailCard] }), spec],
+    [openui({ blocks: [TrailCard] }), program],
+  ] as const) {
+    const [block] = adapter.read(source);
+    const result = m.safeParse(TrailCard, block!);
+    expect(result.issues).toEqual([]);
+    expect(result.success && m.write(TrailCard, result.output)).toBe(markdown);
+    expect(adapter.errors(source)).toEqual([]);
+  }
+  expect(
+    JSON.parse(
+      jsonRender({ blocks: [TrailCard] }).write(jsonRender({ blocks: [TrailCard] }).read(spec)[0]!),
+    ),
+  ).toEqual(JSON.parse(spec));
+  expect(
+    openui({ blocks: [TrailCard] }).write(openui({ blocks: [TrailCard] }).read(program)[0]!),
+  ).toBe(program);
 });
