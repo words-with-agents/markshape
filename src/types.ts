@@ -29,7 +29,7 @@ export interface Node {
   value?: string;
   children?: Node[];
   /**
-   * heading `{ depth }`, list `{ ordered }`, item `{ checked }`, code `{ lang, meta }`,
+   * heading `{ depth, id }`, list `{ ordered }`, item `{ checked }`, code `{ lang, meta }`,
    * link `{ href, title }`, image `{ src, alt, title }`, cell `{ align }`, block `{ name, props }`.
    */
   attrs?: Record<string, unknown>;

@@ -54,7 +54,7 @@ Props and fragments are written in schema order, so the body now comes after the
 
 ## Props that are not strings
 
-A fence attribute is a string, so `write` uses Comark's `:key` form for numbers and JSON values, and a bare attribute for `true`.
+A fence attribute is a string, so `write` uses Comark's `:key` form for a number or `false`, and a bare attribute for `true`. A list or an object goes in the YAML props between `---` lines under the opening line.
 
 ```ts
 import * as v from "valibot";
@@ -72,7 +72,12 @@ m.write(Rated, { stars: 4, featured: true, tags: ["hut", "pass"], title: "Marmot
 ```
 
 ```md [Output]
-::rated{:stars="4" featured :tags='["hut","pass"]' title="Marmot Ridge"}
+::rated{:stars="4" featured title="Marmot Ridge"}
+---
+tags:
+  - hut
+  - pass
+---
 ::
 ```
 
