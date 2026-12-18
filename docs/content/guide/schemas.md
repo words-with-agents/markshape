@@ -86,7 +86,7 @@ A node no fragment claims, in a schema with no `m.rest()`, is a `content-unexpec
 
 ## Variants
 
-`m.variant(prop, shapes)` gives one block several shapes and picks one by the value of a prop.
+`m.variant(prop, shapes)` gives one block several shapes and picks one by the value of a prop. When the name is a fragment of one shape, the block is read by the first shape whose fragment of that name is there, and by the first shape without it otherwise.
 
 ```ts [notice.ts]
 import * as m from "markshape";
@@ -150,7 +150,7 @@ Six hours.
 ::
 ```
 
-The output has one object per route, and `m.write` gives the same fences back from it. An issue inside a nested block names the block and counts it, and its path leads into the output. For `labl="Long"`, the paths are `["routes", 1, "label"]` and `["routes", 1, "labl"]`:
+The output has one object per route, and `m.write` gives the same fences back from it. A route that has an issue stays in the list with every value that is valid. An issue inside a nested block names the block and counts it, and its path leads into the output. For `labl="Long"`, the paths are `["routes", 1, "label"]` and `["routes", 1, "labl"]`:
 
 ```txt
 routes "Routes", route 2, label: the prop is missing. Add it to the block.

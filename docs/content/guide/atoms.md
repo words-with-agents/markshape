@@ -15,7 +15,8 @@ A scalar reads a prop. It also works as a part, inside `m.entry`, `m.table`, `m.
 | Atom | Returns | Example |
 | --- | --- | --- |
 | `m.string()` | `string` | `name: m.string()` |
-| `m.number()` | `number`, from `8` or `"8"` | `beds: m.number()` |
+| `m.number()` | `number`, from `8` or `"8"`. Text is a number when it is decimal digits with an optional sign and fraction, so `0x10`, `1e3` and `1,200` are refused | `beds: m.number()` |
+| `m.flag(schema)` | `true` from a bare attribute, else what `schema` reads, as in `log` and `log="x"` | `log: m.flag(m.picklist(["x", "y"]))` |
 | `m.boolean()` | `boolean`, from `true`, `"true"`, `false`, `"false"` or a bare attribute | `open: m.boolean()` |
 | `m.picklist(options)` | one of the options | `level: m.picklist(["easy", "hard"])` |
 
@@ -153,11 +154,16 @@ Actions run on a value that is there, so an optional atom takes them too.
 | `m.minLength(n)` | characters of a string, or items of a list | `too-short` | `m.pipe(m.string(), m.minLength(3))` |
 | `m.maxLength(n)` | characters of a string, or items of a list | `too-long` | `m.pipe(m.list(), m.maxLength(4))` |
 | `m.maxWords(n)` | words of a string or of nodes | `too-many-words` | `m.pipe(m.paragraph(), m.maxWords(5))` |
+| `m.integer()` | a number with no fraction | `not-integer` | `m.pipe(m.number(), m.integer())` |
+| `m.minValue(n)` | a number of at least `n` | `too-small` | `m.pipe(m.number(), m.minValue(1))` |
+| `m.maxValue(n)` | a number of at most `n` | `too-large` | `m.pipe(m.number(), m.maxValue(100))` |
 | `m.pattern(regex, fix, options?)` | a string against a regular expression | `pattern` | `m.pattern(/^[A-Z]{3}$/, "Write three capital letters.")` |
 | `m.url()` | an `http`, `https` or `mailto` URL, or a path | `url` | `m.pipe(m.string(), m.url())` |
 | `m.custom(check, fix, options?)` | your own function | `custom` | `m.custom((items) => items.length % 2 === 0, "Write an even number of steps.")` |
 
 The `fix` of `m.pattern` ends the issue message and the `fix` of `m.custom` is the whole problem, so write it as what the author should do. Either `fix` can be a function of the value, for a sentence that quotes it. `m.custom` takes `{ path }` on a block, to say which prop or fragment the issue is about. Both take `{ id }`, which the issue carries as [`rule`](/guide/issues#an-issue).
+
+A check that finds several problems returns a list in place of `false`, one `{ path, fix, received }` per problem, and each becomes its own issue. An entry without a `fix` or a `path` takes the one `m.custom` was given, and an empty list passes.
 
 ## Next
 
