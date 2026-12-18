@@ -76,6 +76,8 @@ m.write(Rated, { stars: 4, featured: true, tags: ["hut", "pass"], title: "Marmot
 ::
 ```
 
+A prop declared with `m.bound` is written as a binding to its own name. `m.write(Signed, { guide: "Ada" })` gives `::signed{:guide="guide"}`, which reads back when the same object is passed as `data`.
+
 ## Write a file
 
 `write` returns a Comark fence by default, and you do not need to import the Comark adapter for it. Pass another adapter to change where the block goes. The [Markdown adapter](/integrations/markdown) writes the props as front matter and the fragments as the body.

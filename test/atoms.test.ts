@@ -343,7 +343,7 @@ test("a flag is bare or a value of its schema", () => {
   });
   const read = (props: Record<string, unknown>): m.Result<m.InferOutput<typeof Chart>> =>
     m.safeParse(Chart, { name: "chart", props, children: [] });
-  const typed: { log?: true | "x" | "y" | "both"; tag?: string | true } = read({}).output;
+  const typed: { log?: boolean | "x" | "y" | "both"; tag?: string | boolean } = read({}).output;
 
   expect(typed).toEqual({});
   expect(read({ log: true, tag: true }).output).toEqual({ log: true, tag: true });
@@ -356,8 +356,153 @@ test("a flag is bare or a value of its schema", () => {
     '`log` (optional bare, or `"x"` | `"y"` | `"both"`)',
   );
   expect(m.toJsonSchema(Chart).properties?.log).toEqual({
-    anyOf: [{ const: true }, { type: "string", enum: ["x", "y", "both"] }],
+    anyOf: [{ type: "boolean" }, { type: "string", enum: ["x", "y", "both"] }],
   });
+});
+
+test("a flag written as false is off, with no issue", () => {
+  const log = m.flag(m.picklist(["x", "y"]));
+
+  expect(prop(log, "false")).toMatchObject({ value: false, codes: [] });
+  expect(prop(log, false)).toMatchObject({ value: false, codes: [] });
+  expect(prop(log, "true")).toMatchObject({ value: true, codes: [] });
+  expect(prop(log, "x")).toMatchObject({ value: "x", codes: [] });
+  expect(prop(log, "off").codes).toEqual(["prop-invalid"]);
+});
+
+test("a check on a scalar gets the text it was read from", () => {
+  const unsigned = m.pipe(
+    m.number(),
+    m.custom(
+      (_, { raw }) => !raw?.trim().startsWith("+"),
+      "Write the number without a plus sign.",
+      {
+        id: "no-plus",
+      },
+    ),
+  );
+
+  expect(prop(unsigned, "5")).toMatchObject({ value: 5, codes: [] });
+  // A typed value, as YAML or a `:count="5"` gives, has no text.
+  expect(prop(unsigned, 5)).toMatchObject({ value: 5, codes: [] });
+  expect(prop(unsigned, "+5").issues).toMatchObject([
+    { code: "custom", rule: "no-plus", received: 5, fix: "Write the number without a plus sign." },
+  ]);
+  // `number()` itself reads it as before.
+  expect(prop(m.number(), "+5")).toMatchObject({ value: 5, codes: [] });
+
+  const seen: unknown[] = [];
+  const note = (value: unknown, source: { raw?: string }): boolean =>
+    seen.push([value, source]) > 0;
+  prop(m.flag(m.pipe(m.number(), m.custom(note, ""))), "+2");
+  read(
+    m.list(m.entry({ label: m.text(), km: m.pipe(m.number(), m.custom(note, "")) })),
+    list("Climb: +3 "),
+  );
+  read(m.pipe(m.list(m.text()), m.custom(note, "")), list("One"));
+  expect(seen).toEqual([
+    [2, { raw: "+2" }],
+    [3, { raw: "+3" }],
+    [["One"], {}],
+  ]);
+});
+
+test("a bound prop must be written as a binding", () => {
+  const Byline = m.block("byline", {
+    props: { author: m.bound(m.pipe(m.string(), m.minLength(2))), meta: m.optional(m.bound()) },
+  });
+  const parse = (block: Partial<m.Block>): m.Result<m.InferOutput<typeof Byline>> =>
+    m.safeParse(Byline, { name: "byline", props: {}, children: [], ...block });
+  const typed: { author?: string; meta?: unknown } = parse({}).output;
+  expect(typed).toEqual({});
+
+  const meta = { tags: ["a"] };
+  expect(
+    parse({
+      props: { author: "Ada", meta },
+      bound: { author: "frontmatter.author", meta: "data.meta" },
+    }),
+  ).toMatchObject({ success: true, output: { author: "Ada", meta } });
+
+  const literal = parse({ props: { author: "Ada" } });
+  expect(literal.output).toEqual({});
+  expect(literal.issues).toEqual([
+    {
+      code: "prop-literal",
+      message:
+        'byline, author: "Ada" is written as a value, and the prop takes a binding. Write :author="…" with a path into the data, such as frontmatter.author.',
+      path: ["author"],
+      block: "byline",
+      where: "author",
+      problem: '"Ada" is written as a value, and the prop takes a binding.',
+      fix: 'Write :author="…" with a path into the data, such as frontmatter.author.',
+      received: "Ada",
+    },
+  ]);
+
+  // The value the binding gives is read by the schema inside.
+  const short = parse({ props: { author: "A" }, bound: { author: "frontmatter.author" } });
+  expect(short.issues.map(({ code }) => code)).toEqual(["too-short"]);
+  expect(parse({ props: { author: 3 }, bound: { author: "data.n" } }).issues[0]?.code).toBe(
+    "prop-invalid",
+  );
+  expect(parse({}).issues.map(({ code }) => code)).toEqual(["prop-missing"]);
+
+  expect(m.library([Byline]).prompt()).toContain(
+    'Props: `author` (bound as `:author="…"`, text of at least 2 characters), `meta` (optional bound as `:meta="…"`).',
+  );
+  expect(m.toJsonSchema(Byline).properties).toEqual({
+    author: { type: "string", minLength: 2, format: "reference" },
+    meta: { format: "reference" },
+  });
+  expect(m.toJsonSchema(Byline).required).toEqual(["author"]);
+  // `write` has the value and no path, so it binds the prop to its own name in the reader's data.
+  expect(m.write(Byline, { author: "Ada" })).toBe('::byline{:author="author"}\n::');
+});
+
+test("a fragment or a prop says its own sentence when it is missing", () => {
+  const Demo = m.block("demo", {
+    props: { src: m.pipe(m.string(), m.required("Name the image file.", { id: "no-src" })) },
+    fragments: {
+      title: m.heading(),
+      sample: m.pipe(
+        m.code(),
+        m.required("Show the command in a code block.", { id: "no-sample" }),
+      ),
+      steps: m.pipe(m.list(m.text()), m.minLength(1), m.required("List the steps.")),
+    },
+  });
+  const result = m.safeParse(Demo, block("demo", {}, heading("T")));
+
+  expect(result.issues.map(({ code, message, fix, rule }) => [code, message, fix, rule])).toEqual([
+    [
+      "prop-missing",
+      'demo "T", src: the prop is missing. Name the image file.',
+      "Name the image file.",
+      "no-src",
+    ],
+    [
+      "fragment-missing",
+      'demo "T", sample: the code block is missing. Show the command in a code block.',
+      "Show the command in a code block.",
+      "no-sample",
+    ],
+    [
+      "fragment-missing",
+      'demo "T", steps: the list is missing. List the steps.',
+      "List the steps.",
+      undefined,
+    ],
+  ]);
+  // There, it changes nothing.
+  const whole = block(
+    "demo",
+    { src: "a.png" },
+    heading("T"),
+    { type: "code", value: "ls" },
+    list("One"),
+  );
+  expect(m.safeParse(Demo, whole).success).toBe(true);
 });
 
 test("an entry of a check names its own rule, else the check's, in the order the check gave", () => {

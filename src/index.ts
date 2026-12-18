@@ -1,6 +1,7 @@
 // `markshape`: the core. It reads `Block`s that an adapter made, so it imports no parser and no framework.
 export {
   boolean,
+  bound,
   child,
   children,
   code,
@@ -25,6 +26,7 @@ export {
   picklist,
   pipe,
   quote,
+  required,
   rest,
   string,
   table,

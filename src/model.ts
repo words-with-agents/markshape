@@ -165,8 +165,10 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly lang?: readonly string[];
   /** A table's part for the columns it does not name. */
   readonly rest?: Part<unknown>;
-  /** What a `flag` reads when it has a value. */
+  /** What a `flag` reads when it has a value, and what a `bound` reads from its binding. */
   readonly of?: Scalar<unknown>;
+  /** The names of the nested blocks a `rest` takes, when it limits them. */
+  readonly blocks?: readonly string[];
   /** The schema of the nested blocks `child` and `children` claim. */
   readonly schema?: BlockSchema;
 }
@@ -182,12 +184,18 @@ export interface CheckIssue {
   readonly id?: string;
 }
 
+/** What a `custom` check knows beside the value. */
+export interface CheckSource {
+  /** The text the value was read from. Left out when the adapter gave a typed value, as YAML does. */
+  readonly raw?: string;
+}
+
 export interface ActionView extends Action<never> {
   readonly value?: number;
   readonly regex?: RegExp;
   readonly fix?: string | ((value: never) => string);
-  readonly check?: (value: never) => boolean | readonly CheckIssue[];
-  /** The `rule` of the issue a `pattern` or `custom` raises. */
+  readonly check?: (value: never, source: CheckSource) => boolean | readonly CheckIssue[];
+  /** The `rule` of the issue a `pattern`, `custom` or `required` raises. */
   readonly id?: string;
   readonly path?: readonly (string | number)[] | ((value: never) => readonly (string | number)[]);
 }

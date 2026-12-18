@@ -207,10 +207,15 @@ function target(url: unknown, title: unknown): string {
 
 function attributes(node: Node): string {
   const props = node.attrs?.props;
+  const bound = node.attrs?.bound;
+  const paths = new Map(isRecord(bound) ? Object.entries(bound) : []);
   const parts: string[] = [];
   for (const [key, value] of Object.entries(isRecord(props) ? props : {})) {
+    const path = paths.get(key);
     if (value === undefined) continue;
-    if (value === true) parts.push(key);
+    // A prop bound to a path is written as the binding, which a reader resolves from its own data.
+    if (typeof path === "string" && !/["\n\\]/.test(path)) parts.push(`:${key}="${path}"`);
+    else if (value === true) parts.push(key);
     else if (typeof value === "string" && !/["\n\\]/.test(value)) parts.push(`${key}="${value}"`);
     else if (typeof value === "string" && !/['\n\\]/.test(value)) parts.push(`${key}='${value}'`);
     // A `:` attribute holds JSON, the one form that carries a number, `false`, a list or any string.

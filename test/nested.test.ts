@@ -81,14 +81,14 @@ test("tells a nested block's issue from its parent, with the path into the outpu
 
   expect(issues.map(({ code, path, message }) => [code, path, message])).toEqual([
     [
-      "prop-missing",
-      ["tabs", 1, "label"],
-      'tabs "Routes", route 2, label: the prop is missing. Add it to the block.',
-    ],
-    [
       "prop-unknown",
       ["tabs", 1, "labl"],
       'tabs "Routes", route 2, labl: the block has no such prop. Did you mean `label`?',
+    ],
+    [
+      "prop-missing",
+      ["tabs", 1, "label"],
+      'tabs "Routes", route 2, label: the prop is missing. Add it to the block.',
     ],
   ]);
   // The valid ones stay, and the limit waits for a list that is whole.

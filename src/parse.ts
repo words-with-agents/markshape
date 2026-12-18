@@ -88,10 +88,12 @@ export function readBlock(
   const emit: Emit = (...parts) => issues.push(issue(context, ...parts));
   const unbound = entriesOf(source.unbound);
   const unsafe = entriesOf(source.unsafe);
+  const bound = entriesOf(source.bound);
+  const written = Array.isArray(source.written) ? source.written.map(String) : undefined;
 
   const shape = pickShape(schema, props, children, partial, pending, emit);
   if (shape) {
-    readProps(shape, props, unbound, unsafe, output, partial, pending, emit);
+    readProps(shape, { props, unbound, unsafe, bound, written }, output, partial, pending, emit);
     if (schema.type === "block") {
       readFragments(shape, children, output, partial, pending, context, issues);
     }
@@ -147,23 +149,50 @@ function pickShape(
   return undefined;
 }
 
+/** The props of a block as its adapter gave them. */
+interface Written {
+  readonly props: ReadonlyMap<string, unknown>;
+  readonly unbound: ReadonlyMap<string, unknown>;
+  readonly unsafe: ReadonlyMap<string, unknown>;
+  /** The props written as a binding to a path. */
+  readonly bound: ReadonlyMap<string, unknown>;
+  /** The attribute names in source order, a bound one with its colon. */
+  readonly written: readonly string[] | undefined;
+}
+
+/** The `required` of a pipe: the sentence and the rule of the issue when the value is missing. */
+function ownMissing(atom: AtomView): { fix?: string; rule?: string } {
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  const own = actions.find((action) => action.type === "required");
+  return {
+    ...(typeof own?.fix === "string" ? { fix: own.fix } : {}),
+    ...(own?.id === undefined ? {} : { rule: own.id }),
+  };
+}
+
 function readProps(
   shape: Shape,
-  props: ReadonlyMap<string, unknown>,
-  unbound: ReadonlyMap<string, unknown>,
-  unsafe: ReadonlyMap<string, unknown>,
+  { props, unbound, unsafe, bound, written }: Written,
   output: Record<string, unknown>,
   partial: boolean,
   pending: string[],
-  emit: Emit,
+  report: Emit,
 ): void {
   const known = shape.props ?? {};
-  const missing = (key: string, place: Place): void => {
-    if (partial) pending.push(key);
-    else emit("prop-missing", place, "the prop is missing.", "Add it to the block.");
+  // Issues are told in the order the props are written, so each is kept with its prop until the end.
+  const found: [key: string, parts: Parameters<Emit>][] = [];
+  let current = "";
+  const emit: Emit = (...parts) => found.push([current, parts]);
+  const missing = (key: string, place: Place, atom?: AtomView): void => {
+    if (partial) return void pending.push(key);
+    const { fix, rule } = atom ? ownMissing(atom) : {};
+    emit("prop-missing", place, "the prop is missing.", fix ?? "Add it to the block.", undefined, {
+      rule,
+    });
   };
 
   for (const [key, path] of unbound) {
+    current = key;
     // A binding that names nothing would render as its own path, or as nothing at all.
     emit(
       "prop-unbound",
@@ -175,17 +204,21 @@ function readProps(
   }
 
   for (const [key, value] of unsafe) {
+    current = key;
+    // Without the adapter's note of how it was written, the value came from a binding.
+    const fixed = written?.includes(key) === true && !written.includes(`:${key}`);
     // The adapter left the value out, as a page would, so the prop reads what else was written.
     emit(
       "prop-unsafe",
       { path: [key], words: key },
-      `\`:${key}\` gives ${quoted(value)}, which Comark leaves out as unsafe.`,
-      "Bind an http or https URL, or a path.",
+      `\`${fixed ? "" : ":"}${key}\` ${fixed ? "is" : "gives"} ${quoted(value)}, which Comark leaves out as unsafe.`,
+      `${fixed ? "Write" : "Bind"} an http or https URL, or a path.`,
       value,
     );
   }
 
   for (const [key, prop] of Object.entries(known)) {
+    current = key;
     const place: Place = { path: [key], words: key };
     const raw = props.get(key);
     if (unbound.has(key)) continue;
@@ -230,16 +263,27 @@ function readProps(
     }
     const atom = view(prop);
     if (raw === undefined || raw === null) {
-      if (!atom.optional) missing(key, place);
+      if (!atom.optional) missing(key, place, atom);
       else if (atom.fallback !== undefined) output[key] = atom.fallback;
       continue;
     }
+    if (atom.type === "bound" && !bound.has(key)) {
+      emit(
+        "prop-literal",
+        place,
+        `${quoted(raw)} is written as a value, and the prop takes a binding.`,
+        `Write :${key}="…" with a path into the data, such as frontmatter.${key}.`,
+        raw,
+      );
+      continue;
+    }
     const value = readScalar(atom, raw, place, emit, "prop-invalid");
-    if (value !== undefined && runPipe(atom, value, place, emit)) output[key] = value;
+    if (value !== undefined && runPipe(atom, value, place, emit, textOf(raw))) output[key] = value;
   }
 
   const names = Object.keys(known);
   for (const key of props.keys()) {
+    current = key;
     if (Object.hasOwn(known, key) || PASS_THROUGH.test(key)) continue;
     const near = nearest(key, names);
     emit(
@@ -253,6 +297,24 @@ function readProps(
           : `Did you mean \`${near}\`?`,
     );
   }
+
+  // A prop that is not written, which can only be missing, comes after the written ones.
+  const order = written?.map((name) => name.replace(/^:/, "")) ?? [
+    ...props.keys(),
+    ...unbound.keys(),
+    ...unsafe.keys(),
+  ];
+  const rank = (key: string): number => {
+    const index = order.indexOf(key);
+    return index < 0 ? order.length : index;
+  };
+  // `sort` is stable, so the issues of one prop, and the missing props, keep the order they were found in.
+  for (const [, parts] of found.sort(([a], [b]) => rank(a) - rank(b))) report(...parts);
+}
+
+/** The text a value was read from, for a check that needs to tell `+5` from `5`. */
+function textOf(raw: unknown): string | undefined {
+  return typeof raw === "string" ? raw : undefined;
 }
 
 function validated(
@@ -285,11 +347,14 @@ function readScalar(
     return undefined;
   }
   if (atom.type === "flag" && atom.of) {
-    if (raw === true) return true;
-    const inner = view(atom.of);
-    const value = readScalar(inner, raw, place, emit, code);
-    return value !== undefined && runPipe(inner, value, place, emit) ? value : undefined;
+    if (raw === true || raw === "true") return true;
+    // Written off, as in `log="false"`, the flag is off.
+    if (raw === false || raw === "false") return false;
+    return readInner(view(atom.of), raw, place, emit, code);
   }
+  // Whether it was written as a binding is the block's to say; the value it gave is read here.
+  if (atom.type === "bound")
+    return atom.of ? readInner(view(atom.of), raw, place, emit, code) : raw;
   if (atom.type === "number") {
     const value =
       typeof raw === "number"
@@ -320,17 +385,32 @@ function readScalar(
   return undefined;
 }
 
+function readInner(
+  inner: AtomView,
+  raw: unknown,
+  place: Place,
+  emit: Emit,
+  code: "prop-invalid" | "fragment-invalid",
+): unknown {
+  const value = readScalar(inner, raw, place, emit, code);
+  return value !== undefined && runPipe(inner, value, place, emit, textOf(raw)) ? value : undefined;
+}
+
 // What a person writes for a number: digits, with a sign or a fraction. `Number()` would also read
 // `0x10`, `1e3` and `Infinity`, which a check after it could not tell from what was meant.
 const DECIMAL = /^\s*[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*$/;
 
 function readPart(atom: AtomView, nodes: readonly Node[], place: Place, emit: Emit): unknown {
   let value: unknown;
+  let raw: string | undefined;
   if (atom.type === "text") value = plainText(nodes).trim();
   else if (atom.type === "inline") value = tidyInline(nodes);
   else if (atom.type === "entry") value = readEntry(atom, nodes, place, emit);
-  else value = readScalar(atom, plainText(nodes).trim(), place, emit, "fragment-invalid");
-  return value !== undefined && runPipe(atom, value, place, emit) ? value : undefined;
+  else {
+    raw = plainText(nodes).trim();
+    value = readScalar(atom, raw, place, emit, "fragment-invalid");
+  }
+  return value !== undefined && runPipe(atom, value, place, emit, raw) ? value : undefined;
 }
 
 function readEntry(atom: AtomView, nodes: readonly Node[], place: Place, emit: Emit): unknown {
@@ -386,11 +466,11 @@ function readEntry(atom: AtomView, nodes: readonly Node[], place: Place, emit: E
   return valid ? out : undefined;
 }
 
-function runPipe(atom: AtomView, value: unknown, place: Place, emit: Emit): boolean {
+function runPipe(atom: AtomView, value: unknown, place: Place, emit: Emit, raw?: string): boolean {
   let passed = true;
   const actions: readonly ActionView[] = atom.pipe ?? [];
   for (const action of actions) {
-    if (!act(atom, action, value, place, emit)) passed = false;
+    if (!act(atom, action, value, place, emit, raw)) passed = false;
   }
   return passed;
 }
@@ -402,10 +482,11 @@ function act(
   value: unknown,
   place: Place,
   emit: Emit,
+  raw?: string,
 ): boolean {
   let problems: Problem[];
   try {
-    problems = check(action, value);
+    problems = check(action, value, raw);
   } catch (error) {
     // Reading a key with an issue ends the check, its fix and its path alike: that key is reported.
     if (error === UNREAD) return true;
@@ -511,13 +592,13 @@ type Problem = [
   rule?: string,
 ];
 
-function check(action: ActionView, value: unknown): Problem[] {
+function check(action: ActionView, value: unknown, raw: string | undefined): Problem[] {
   if (action.type !== "custom") {
     const problem = limitOf(action, value);
     return problem ? [problem] : [];
   }
   // SAFETY: `pipe` types the check, the fix and the path of a `custom` for the value of its atom.
-  const result = action.check?.(value as never);
+  const result = action.check?.(value as never, raw === undefined ? {} : { raw });
   const found = result === false ? [{}] : Array.isArray(result) ? result : [];
   if (found.length === 0) return [];
   // SAFETY: as above, `pipe` types the path function for the value of its atom.
@@ -605,6 +686,11 @@ function sole(node: Node, type: Node["type"]): Node | undefined {
     (child) => child.type !== "text" || (child.value ?? "").trim() !== "",
   );
   return first?.type === type && others.length === 0 ? first : undefined;
+}
+
+/** Whether a node may stay in a rest that takes only the named blocks. */
+function fits(node: Node, allowed: readonly string[]): boolean {
+  return node.type !== "block" || allowed.some((name) => name === node.attrs?.name);
 }
 
 /** Whether a fragment can claim a node. Not `exact` ignores the options, to report them instead. */
@@ -925,12 +1011,16 @@ function readFragments(
 
   const last = children.at(-1);
   const left = children.filter((child) => !taken.has(child));
+  // A rest that names its blocks keeps only those: any other block is reported and left out.
+  const allowed = fragments.find(([, atom]) => atom.type === "rest")?.[1].blocks;
+  const unknown = allowed ? left.filter((node) => !fits(node, allowed)) : [];
+  const kept = unknown.length === 0 ? left : left.filter((node) => !unknown.includes(node));
   claims.set(
     output,
     new Map(
       fragments.map(([name, atom]) => {
         const one = claimed.get(name);
-        return [name, atom.type === "rest" ? left : (nested.get(name) ?? (one ? [one] : []))];
+        return [name, atom.type === "rest" ? kept : (nested.get(name) ?? (one ? [one] : []))];
       }),
     ),
   );
@@ -943,7 +1033,27 @@ function readFragments(
 
     let read: Read | undefined;
     if (atom.type === "rest") {
-      read = { value: brand(left), whole: true };
+      const names = [
+        ...fragments.flatMap(([, other]) => (other.schema ? [other.schema.name] : [])),
+        ...(allowed ?? []),
+      ];
+      for (const one of unknown) {
+        const written = one.attrs?.name;
+        const near = nearest(written, names);
+        emit(
+          "block-unknown",
+          { ...place, node: one },
+          `${describeNode(one)} is not one this block takes.`,
+          near !== undefined
+            ? `Did you mean \`${near}\`?`
+            : names.length === 0
+              ? "Remove it: this block takes no nested block."
+              : `Remove it, or use ${names.length === 1 ? `the ${names[0] ?? ""} block` : `one of the blocks ${names.join(", ")}`}.`,
+          written,
+          { node: nodePart(one) },
+        );
+      }
+      read = { value: brand(kept), whole: true };
     } else if (atom.type === "children" || (atom.type === "child" && node)) {
       const inner = readNested(
         atom,
@@ -977,13 +1087,16 @@ function readFragments(
           beside && kindName(beside[1]) === kindName(atom)
             ? wanted(atom).replace(/^an? /, "another ")
             : wanted(atom);
+        const { fix, rule } = ownMissing(atom);
         issues.push(
           issue(
             context,
             "fragment-missing",
             place,
             `the ${kindName(atom)} is missing.`,
-            `Add ${what}${where}.`,
+            fix ?? `Add ${what}${where}.`,
+            undefined,
+            { rule },
           ),
         );
       }

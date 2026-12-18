@@ -297,3 +297,165 @@ test("a block with checks is still a schema every tool reads", () => {
     ],
   });
 });
+
+test("two fragments of one atom bind the first and the second node, in source order", () => {
+  const Pair = m.block("pair", {
+    fragments: {
+      title: m.heading(m.text(), { depth: 2 }),
+      intro: m.optional(m.paragraph(m.text())),
+      aside: m.heading(m.text(), { depth: 2 }),
+      body: m.rest(),
+    },
+  });
+  const read = (...children: m.Node[]) => m.safeParse(Pair, { name: "pair", props: {}, children });
+
+  const both = read(heading("One"), paragraph("Intro."), heading("Two"), paragraph("More."));
+  expect(both.success).toBe(true);
+  expect(both.output).toMatchObject({ title: "One", intro: "Intro.", aside: "Two" });
+  expect(m.nodesOf(both.output, "aside")).toEqual([heading("Two")]);
+  // A third heading is nobody's, so it stays in the rest.
+  expect(read(heading("One"), heading("Two"), heading("Three")).output.body).toEqual([
+    heading("Three"),
+  ]);
+
+  // With one heading the first fragment has it, and the second is the one that is missing.
+  const one = read(heading("One"));
+  expect(one.output).toMatchObject({ title: "One" });
+  expect(one.issues.map(({ code, path, fix }) => [code, path, fix])).toEqual([
+    ["fragment-missing", ["aside"], "Add another level 2 heading after the heading."],
+  ]);
+
+  // An optional fragment comes first when it is first in the schema, so a lone node is its own.
+  const Loose = m.block("loose", {
+    fragments: { kicker: m.optional(m.heading()), title: m.heading() },
+  });
+  const lone = m.safeParse(Loose, { name: "loose", props: {}, children: [heading("One")] });
+  expect(lone.output).toEqual({ kicker: "One" });
+  expect(lone.issues.map(({ code, path }) => [code, path])).toEqual([
+    ["fragment-missing", ["title"]],
+  ]);
+  // Required first, optional second: the lone node is the required one.
+  const Tight = m.block("tight", {
+    fragments: { title: m.heading(), sub: m.optional(m.heading()) },
+  });
+  expect(
+    m.safeParse(Tight, { name: "tight", props: {}, children: [heading("One")] }),
+  ).toMatchObject({ success: true, output: { title: "One" } });
+});
+
+test("a rest that names its blocks refuses any other, and keeps it out of the output", () => {
+  const Note = m.block("note", { fragments: { body: m.rest() } });
+  const nested = (name: string): m.Node => ({
+    type: "block",
+    attrs: { name, props: {} },
+    children: [paragraph("Inside.")],
+  });
+  const Card = (blocks?: readonly string[]) =>
+    m.block("card", {
+      fragments: {
+        title: m.heading(),
+        notes: m.children(Note),
+        body: m.rest(blocks === undefined ? undefined : { blocks }),
+      },
+    });
+  const children = [
+    heading("T"),
+    nested("note"),
+    paragraph("Text."),
+    nested("other"),
+    nested("tip"),
+  ];
+  const read = (blocks?: readonly string[], partial = false) =>
+    m.safeParse(Card(blocks), { name: "card", props: {}, children }, { partial });
+
+  // Without the option the rest takes any block, as before.
+  expect(read().success).toBe(true);
+  expect(read().output.body).toEqual([paragraph("Text."), nested("other"), nested("tip")]);
+
+  const none = read([]);
+  expect(none.output.body).toEqual([paragraph("Text.")]);
+  expect(m.nodesOf(none.output, "body")).toEqual([paragraph("Text.")]);
+  expect(none.output.notes).toHaveLength(1);
+  expect(none.issues).toEqual([
+    {
+      code: "block-unknown",
+      message:
+        'card "T", body: the other block is not one this block takes. Remove it, or use the note block.',
+      path: ["body"],
+      block: "card",
+      label: "T",
+      where: "body",
+      problem: "the other block is not one this block takes.",
+      fix: "Remove it, or use the note block.",
+      received: "other",
+      node: { type: "block" },
+    },
+    expect.objectContaining({ code: "block-unknown", received: "tip" }),
+  ]);
+
+  const some = read(["tip", "aside"]);
+  expect(some.output.body).toEqual([paragraph("Text."), nested("tip")]);
+  expect(some.issues.map(({ code, fix }) => [code, fix])).toEqual([
+    ["block-unknown", "Remove it, or use one of the blocks note, tip, aside."],
+  ]);
+
+  // With no block to name, the fix is to remove it; a name a letter away gets a hint.
+  const Plain = m.block("plain", { fragments: { body: m.rest({ blocks: [] }) } });
+  const Hint = m.block("hint", { fragments: { body: m.rest({ blocks: ["tip"] }) } });
+  const bare = { name: "x", props: {}, children: [nested("tipp")] };
+  expect(m.safeParse(Plain, bare).issues[0]?.fix).toBe(
+    "Remove it: this block takes no nested block.",
+  );
+  expect(m.safeParse(Hint, bare).issues[0]?.fix).toBe("Did you mean `tip`?");
+
+  // While a model is still writing, the last node is held back.
+  const streamed = read(["other"], true);
+  expect(streamed.issues).toEqual([]);
+  expect(streamed.pending).toEqual(["body"]);
+
+  expect(m.library([Card([]), Card(["tip", "aside"]), Card()]).prompt()).toContain(
+    "optional body with no nested block (`body`)",
+  );
+  expect(m.library([Card(["tip", "aside"])]).prompt()).toContain(
+    "optional body with only `tip` or `aside` blocks nested (`body`)",
+  );
+});
+
+test("prop issues come in the order the props are written, then the missing ones", () => {
+  const Shot = m.block("shot", {
+    props: {
+      src: m.string(),
+      alt: m.string(),
+      width: m.number(),
+      href: m.optional(m.string()),
+      title: m.optional(m.string()),
+    },
+    fragments: { caption: m.paragraph() },
+  });
+  const order = (block: m.Block) =>
+    m.safeParse(Shot, block).issues.map(({ code, path }) => `${code} ${path.join(".")}`);
+
+  expect(order({ name: "shot", props: { colour: "red", width: "wide" }, children: [] })).toEqual([
+    "prop-unknown colour",
+    "prop-invalid width",
+    "prop-missing src",
+    "prop-missing alt",
+    "fragment-missing caption",
+  ]);
+  // An adapter says where the props it left out of `props` were written.
+  expect(
+    order({
+      name: "shot",
+      props: { colour: "red", width: "wide", src: "a.png", alt: "A" },
+      unbound: { title: "frontmatter.name" },
+      unsafe: { href: "javascript:alert(1)" },
+      written: [":title", "colour", ":href", "width", "src", "alt"],
+      children: [paragraph("A caption.")],
+    }),
+  ).toEqual([
+    "prop-unbound title",
+    "prop-unknown colour",
+    "prop-unsafe href",
+    "prop-invalid width",
+  ]);
+});

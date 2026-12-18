@@ -85,7 +85,9 @@ card, title: `:title` points at frontmatter.name, which is not in the data. Fix 
 
 A value that is JSON, such as `:count="3"`, needs no data.
 
-Comark leaves out a bound value that is unsafe where it lands, such as a `javascript:` link in `href`. The block records it in `unsafe`, and `safeParse` reports it as `prop-unsafe`:
+A prop declared with [`m.bound`](/guide/atoms#scalars) must be written this way. The block names each prop bound to a path in `bound`, as in `bound: { title: "frontmatter.title", count: "stats.count" }`, and `safeParse` reports a value written in its place as `prop-literal`.
+
+Comark leaves out a value that is unsafe where it lands, such as a `javascript:` link in `href`. The block records it in `unsafe`, and `safeParse` reports it as `prop-unsafe`:
 
 ```md
 ::screenshot{src="a.png" alt="A" href="https://safe.example" :href='"javascript:alert(1)"'}
@@ -98,11 +100,19 @@ screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out a
 
 The block has `unsafe: { href: "javascript:alert(1)" }`, and the issue has that value as `received`. The unsafe value never reaches `output`. Here `output.href` is `"https://safe.example"`, the value written beside it. With no other value the prop is left out, and `prop-unsafe` is its only issue.
 
+A value written without a binding is reported the same way:
+
+```txt
+trail-card "T", href: `href` is "javascript:alert(1)", which Comark leaves out as unsafe. Write an http or https URL, or a path.
+```
+
+A block with a prop in `unbound` or `unsafe` also has `written`, the name of every attribute in source order, so the issues keep that order.
+
 ## What the adapter does not know
 
 - **Lines.** Comark's tree has no positions, so a block has no `line` and an issue has none either. The [Markdown adapter](/integrations/markdown) gives lines for whole files.
 - **Fences named like an HTML tag.** `::a` or `::code` reads as that tag and not as a block, because Comark's tree does not tell them apart. Give a block a name that is not an HTML tag.
-- **Unsafe links that are not bound.** Comark removes `href="javascript:…"` before markshape reads the block, so [`m.url()`](/guide/atoms#actions) has nothing to report for it. A [bound prop](#bound-props) is reported, because `read` notes each binding before Comark removes it. `from` reads a node another parser made, so it reports only a binding that node still has.
+- **Unsafe links in a node from another parser.** Comark removes `href="javascript:…"` from its tree. `read` notes each attribute before that, so it reports the link as [`prop-unsafe`](#bound-props). `from` reads a node another parser made, so it reports only a binding that node still has.
 
 ## A node you already hold
 

@@ -26,7 +26,7 @@ export interface JsonSchema {
   minimum?: number;
   maximum?: number;
   const?: unknown;
-  /** A `flag`: `true`, or what its schema reads. */
+  /** A `flag`: `true` or `false`, or what its schema reads. */
   anyOf?: JsonSchema[];
   /** One schema per variant. */
   oneOf?: JsonSchema[];
@@ -84,7 +84,15 @@ function propSchema(prop: Prop): JsonSchema {
   const atom = view(prop);
   if (atom.type === "flag" && atom.of) {
     return {
-      anyOf: [{ const: true }, propSchema(atom.of)],
+      anyOf: [{ type: "boolean" }, propSchema(atom.of)],
+      ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
+    };
+  }
+  if (atom.type === "bound") {
+    // What the binding gives, and `reference` for how it is written: as a path into the data.
+    return {
+      ...(atom.of ? propSchema(atom.of) : {}),
+      format: "reference",
       ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
     };
   }

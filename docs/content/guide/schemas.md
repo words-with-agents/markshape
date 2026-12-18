@@ -72,7 +72,7 @@ card uses "title" for a prop and a fragment. Rename one: both land in the same o
 
 Fragments claim nodes by type, never by position. In schema order, each fragment takes the first unclaimed node it can read. `m.rest()` takes what is left, in document order. So a blank line, a moved paragraph, or the list written before the heading changes nothing.
 
-Two fragments of the same type claim in schema order: with `intro: m.paragraph()` and `lead: m.paragraph(m.text())`, the first paragraph is `intro` and the second is `lead`.
+Two fragments of the same type claim in schema order: with `intro: m.paragraph()` and `lead: m.paragraph(m.text())`, the first paragraph is `intro` and the second is `lead`. With one paragraph, `lead` is the fragment that is missing.
 
 A required fragment whose options fit no node claims the first unclaimed node of its type and reports `fragment-invalid`. Here the schema asks for a level 3 heading, a `ts` or `js` code block and a numbered list, and the block has a level 2 heading, a `py` block and bullets:
 
@@ -82,7 +82,7 @@ snippet "Title", source: the code block is "py". Open it with ```ts.
 snippet "Title", steps: the list has bullets. Number its items, as in 1. and 2.
 ```
 
-A node no fragment claims, in a schema with no `m.rest()`, is a `content-unexpected` issue.
+A node no fragment claims, in a schema with no `m.rest()`, is a `content-unexpected` issue. A rest takes any nested block unless it [names the ones it takes](/guide/atoms#fragments).
 
 ## Variants
 

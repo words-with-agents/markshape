@@ -81,7 +81,7 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
 
 function shapeLines(shape: Shape): string[] {
   const props = Object.entries(shape.props ?? {}).map(
-    ([name, prop]) => `\`${name}\` (${describeProp(prop)})`,
+    ([name, prop]) => `\`${name}\` (${describeProp(name, prop)})`,
   );
   const fragments = Object.entries(shape.fragments ?? {}).map(
     ([name, fragment]) => `${describeFragment(view(fragment))} (\`${name}\`)`,
@@ -123,13 +123,19 @@ function size(atom: AtomView): string {
   return all.length === 0 ? "" : ` of ${all.join(" and ")}`;
 }
 
-function describeProp(prop: Prop): string {
+function describeProp(name: string, prop: Prop): string {
   if (isStandardSchema(prop)) return "value";
   const atom = view(prop);
-  const actions: readonly ActionView[] = atom.pipe ?? [];
+  // The limits of a bound prop are those of the schema that reads what the binding gives.
+  const read = atom.type === "bound" && atom.of ? view(atom.of) : atom;
+  const actions: readonly ActionView[] = read.pipe ?? [];
   const regex = actions.find((action) => action.type === "pattern")?.regex;
+  const kind =
+    atom.type === "bound"
+      ? [`bound as \`:${name}="…"\``, ...(atom.of ? [describeScalar(read)] : [])].join(", ")
+      : describeScalar(atom);
   return [
-    `${atom.optional && atom.fallback === undefined ? "optional " : ""}${describeScalar(atom)}`,
+    `${atom.optional && atom.fallback === undefined ? "optional " : ""}${kind}`,
     ...(regex ? [`matching \`${String(regex)}\``] : []),
     ...(atom.fallback === undefined ? [] : [`default ${literal(atom.fallback)}`]),
   ].join(", ");
@@ -196,9 +202,13 @@ function describeFragment(atom: AtomView): string {
       return `${count === "" ? "any number of" : count} nested \`${atom.schema?.name ?? ""}\` blocks`;
     case "code":
       return `${optional}${atom.lang ? `${atom.lang.map((lang) => `\`${lang}\``).join(" or ")} ` : ""}code block`;
-    case "rest":
+    case "rest": {
       // Nothing has to be left over for the rest, unless a limit asks for it.
-      return (limit(atom, "minLength") ?? 0) > 0 ? "body" : "optional body";
+      const body = (limit(atom, "minLength") ?? 0) > 0 ? "body" : "optional body";
+      if (!atom.blocks) return body;
+      const names = atom.blocks.map((name) => `\`${name}\``).join(" or ");
+      return `${body} with ${names === "" ? "no nested block" : `only ${names} blocks nested`}`;
+    }
     default:
       return `${optional}${atom.type}`;
   }

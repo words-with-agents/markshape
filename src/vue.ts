@@ -36,7 +36,9 @@ export type PropOptions<T> = {
 };
 
 /** The constructor Vue checks a value against in development. */
-function runtimeType(atom: AtomView): PropType<unknown> {
+function runtimeType(atom: AtomView): PropType<unknown> | null {
+  // A bound prop is what its schema reads, and any value without one.
+  if (atom.type === "bound") return atom.of ? runtimeType(view(atom.of)) : null;
   if (atom.part && (atom.type === "heading" || atom.type === "paragraph")) {
     return runtimeType(view(atom.part));
   }
