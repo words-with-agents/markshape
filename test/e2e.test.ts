@@ -121,7 +121,7 @@ test("reads each `##` section of a file as one block", () => {
   const Question = m.block("question", {
     fragments: {
       title: m.heading(m.text(), { depth: 2 }),
-      answer: m.pipe(m.rest(), m.minLength(1)),
+      answer: m.pipe(m.richText(), m.minLength(1)),
     },
   });
   const blocks = markdown({ name: "question", split: "h2" }).read(fixture("faq.md"), {
@@ -149,7 +149,7 @@ test("reads each `##` section of a file as one block", () => {
 
 test("checks the front matter of a skill file and ignores its body", () => {
   const Skill = m.frontmatter({
-    name: m.pipe(m.string(), m.pattern(/^[a-z-]+$/, "Use lowercase words joined by hyphens.")),
+    name: m.pipe(m.string(), m.regex(/^[a-z-]+$/, "Use lowercase words joined by hyphens.")),
     description: m.pipe(m.string(), m.maxWords(40)),
     tags: v.optional(v.array(v.string())),
     draft: m.optional(m.boolean(), false),
@@ -174,7 +174,7 @@ test("checks the front matter of a skill file and ignores its body", () => {
     .replace(/^description.*\n/m, "");
   const result = m.safeParse(Skill, first(adapter.read(broken, { file: "SKILL.md" })));
   expect(result.issues.map(({ code, path, file: where }) => ({ code, path, where }))).toEqual([
-    { code: "pattern", path: ["name"], where: "SKILL.md" },
+    { code: "regex", path: ["name"], where: "SKILL.md" },
     { code: "prop-missing", path: ["description"], where: "SKILL.md" },
   ]);
 });
@@ -233,7 +233,7 @@ test("a prop that is not text survives a Comark round trip", async () => {
       note: m.optional(m.string()),
     },
     fragments: {
-      legs: m.table({ leg: m.inline(), km: m.number() }),
+      legs: m.table({ leg: m.richText(), km: m.number() }),
       steps: m.list(m.text(), { ordered: true }),
     },
   });
@@ -292,7 +292,10 @@ test("an empty cell of an optional column reads as a column left out, in both ad
 
 test("a tag inside a heading or a cell stays in its inline value", () => {
   const Legs = m.block("legs", {
-    fragments: { title: m.heading(m.inline()), legs: m.table({ leg: m.inline(), km: m.number() }) },
+    fragments: {
+      title: m.heading(m.richText()),
+      legs: m.table({ leg: m.richText(), km: m.number() }),
+    },
   });
   const source = [
     "## Marmot<sup>2</sup>",
@@ -319,15 +322,15 @@ test("a file fills two fragments of one kind in order, and a missing one says th
     props: {
       days: m.pipe(
         m.number(),
-        m.custom((_, { raw }) => raw === undefined, "Write days as a number."),
+        m.check((_, { raw }) => raw === undefined, "Write days as a number."),
       ),
     },
     fragments: {
       title: m.heading(m.text(), { depth: 1 }),
       before: m.heading(m.text(), { depth: 2 }),
       after: m.heading(m.text(), { depth: 2 }),
-      track: m.pipe(m.code(), m.required("Add the GPX track in a code block.", { id: "no-track" })),
-      body: m.rest({ blocks: [] }),
+      track: m.pipe(m.code(), m.missing("Add the GPX track in a code block.", { id: "no-track" })),
+      body: m.richText({ blocks: [] }),
     },
   });
   const page =

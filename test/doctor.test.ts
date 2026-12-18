@@ -109,7 +109,7 @@ describe("markshape/doctor", () => {
             files: {
               "docs/faq.md": {
                 schema: m.block("question", {
-                  fragments: { title: m.heading(m.text(), { depth: 2 }), answer: m.rest() },
+                  fragments: { title: m.heading(m.text(), { depth: 2 }), answer: m.richText() },
                 }),
                 split: "h2",
               },
@@ -128,7 +128,7 @@ describe("markshape/doctor", () => {
       props: {
         code: m.pipe(
           m.string(),
-          m.pattern(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".', {
+          m.regex(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".', {
             id: "huts/code",
           }),
         ),

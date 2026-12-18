@@ -34,24 +34,24 @@ const Diff = m.pipe(
   }),
   // No destructuring: `after` is read only when `before` is not a unified diff, so a lone ```diff
   // block is still named.
-  m.custom(
+  m.check(
     (diff) => diff.before.lang !== "diff" && diff.after.lang !== "diff",
     "A ```diff block is a unified diff, and the block draws the diff itself. Write the old lines in the first block and the new lines in the second, each in the file's language.",
     { id: "unified-diff" },
   ),
-  m.custom(
+  m.check(
     (diff) => (diff.file ?? diff.before.filename ?? diff.after.filename) !== undefined,
     ({ before }) =>
       `Name the file in the first block, as in \`\`\`${before.lang ?? "ts"} [src/a.ts], or with file="src/a.ts".`,
     { id: "missing-file", path: ["file"] },
   ),
-  m.custom(
+  m.check(
     ({ before, after }) => before.lang === after.lang,
     ({ before, after }) =>
       `The before block is ${before.lang ?? "plain"} and the after block is ${after.lang ?? "plain"}. Give both the same language.`,
     { id: "language-mismatch", path: ["after"] },
   ),
-  m.custom(
+  m.check(
     ({ before, after }) => before.value !== after.value,
     "Before and after are the same, so there is no change to show. Edit the after block, or remove the diff.",
     { id: "no-change" },
@@ -125,7 +125,7 @@ test("diff: checks the blocks beside a prop it does not have, and each issue nam
 
   expect(told.issues.map((issue) => [issue.code, issue.rule])).toEqual([
     ["prop-unknown", undefined],
-    ["custom", "no-change"],
+    ["check", "no-change"],
   ]);
   // The reader's own rule code, without reading the sentence.
   expect(told.issues.map((issue) => `comark/diff/${issue.rule ?? issue.code}`)).toEqual([
@@ -138,7 +138,7 @@ test("diff: checks the blocks beside a prop it does not have, and each issue nam
   expect(lone.issues.map((issue) => [issue.code, issue.rule, issue.path])).toEqual([
     ["too-small", undefined, ["line"]],
     ["fragment-missing", undefined, ["after"]],
-    ["custom", "unified-diff", []],
+    ["check", "unified-diff", []],
   ]);
 });
 
@@ -187,7 +187,7 @@ const Mark = m.block("annotation", {
     series: m.optional(m.string()),
     mark: m.optional(m.picklist(["box", "circle", "underline", "highlight"]), "box"),
   },
-  fragments: { note: m.pipe(m.rest(), m.minLength(1)) },
+  fragments: { note: m.pipe(m.richText(), m.minLength(1)) },
 });
 type Table = { headers: string[]; rows: { rest: Record<string, string> }[] };
 const columnsOf = (chart: {
@@ -206,11 +206,11 @@ const named = (chart: { x?: string; y?: string; data: Table }): boolean => {
 };
 const data = m.pipe(
   m.table({}, { rest: m.text() }),
-  m.custom(
+  m.check(
     (table) => table.headers.length >= 2,
     "Write at least two columns, the x values first and then the numbers.",
   ),
-  m.custom((table) => table.rows.length > 0, "Add one row per point."),
+  m.check((table) => table.rows.length > 0, "Add one row per point."),
 );
 const isObject = (source: string): boolean => {
   try {
@@ -232,7 +232,7 @@ const Chart = m.block(
         props: { title: m.optional(m.string()), description: m.optional(m.string()) },
         fragments: { data, spec: m.code({ lang: "vega-lite" }) },
       },
-      m.custom(
+      m.check(
         ({ spec }) => isObject(spec.value),
         'Write the spec as one JSON object, such as {"mark": "bar"}, or remove the block to let the chart choose.',
         { id: "invalid-spec-json", path: ["spec"] },
@@ -255,22 +255,22 @@ const Chart = m.block(
           labels: m.optional(m.boolean()),
           horizontal: m.optional(m.boolean()),
         },
-        fragments: { data, marks: m.children(Mark) },
+        fragments: { data, marks: m.array(Mark) },
       },
-      m.custom(
+      m.check(
         (chart) => chart.data.headers.includes(columnsOf(chart).x),
         (chart) =>
           `The table has no column "${chart.x ?? ""}". Write one of ${chart.data.headers.join(", ")}.`,
         { path: ["x"] },
       ),
-      m.custom(
+      m.check(
         (chart) => columnsOf(chart).series.every((name) => chart.data.headers.includes(name)),
         (chart) =>
           `The table has ${chart.data.headers.join(", ")}. Name its columns, with a comma between two, as in y="before, after".`,
         { path: ["y"] },
       ),
       // `y` says which columns hold numbers, so the rule is the block's: one issue per cell.
-      m.custom((chart) => {
+      m.check((chart) => {
         if (!named(chart)) return true;
         return chart.data.rows.flatMap((row, index) =>
           columnsOf(chart)
@@ -283,7 +283,7 @@ const Chart = m.block(
         );
       }, "Write a number."),
       // A mark with an issue of its own is still here, so every `at` is checked against the rows.
-      m.custom(
+      m.check(
         (chart) => {
           if (!named(chart)) return true;
           const { x } = columnsOf(chart);
@@ -383,10 +383,10 @@ test("chart: names a cell that is not a number, a column that is not there and a
   expect(many.issues.map(({ code, path, received }) => [code, path, received])).toEqual([
     ["prop-unknown", ["marks", 1, "colour"], undefined],
     ["prop-unknown", ["marks", 2, "log"], undefined],
-    ["custom", ["data", 0, "pigeons (average)"], "n/a"],
-    ["custom", ["data", 1, "pigeons (average)"], "6.5 avg"],
-    ["custom", ["marks", 1, "at"], "Sunday"],
-    ["custom", ["marks", 2, "at"], "Someday"],
+    ["check", ["data", 0, "pigeons (average)"], "n/a"],
+    ["check", ["data", 1, "pigeons (average)"], "6.5 avg"],
+    ["check", ["marks", 1, "at"], "Sunday"],
+    ["check", ["marks", 2, "at"], "Someday"],
   ]);
   expect(drawn(many.output).marks).toHaveLength(3);
   expect(
@@ -465,14 +465,14 @@ test("chart: a `vega-lite` code block is the other shape, with its own props and
 const percent = m.pipe(m.number(), m.minValue(0), m.maxValue(100));
 const size = m.pipe(
   m.number(),
-  m.custom((value) => value > 0, "Write a width or a height above 0."),
+  m.check((value) => value > 0, "Write a width or a height above 0."),
   m.maxValue(100),
 );
 const COLOR = /^(?:red|amber|green|blue|violet|gray|#(?:[\da-f]{3}|[\da-f]{6}))$/i;
 const color = m.optional(
   m.pipe(
     m.string(),
-    m.pattern(
+    m.regex(
       COLOR,
       "Write red, amber, green, blue, violet or gray, or a hex color such as #e5484d.",
     ),
@@ -504,13 +504,13 @@ const Annotation = m.pipe(
       side: m.optional(m.picklist(["left", "right", "top", "bottom"])),
       at: m.optional(percent),
     },
-    fragments: { note: m.pipe(m.rest(), m.minLength(1)) },
+    fragments: { note: m.pipe(m.richText(), m.minLength(1)) },
   }),
-  m.custom(
+  m.check(
     (box) => box.x + box.w <= 100.5 && box.y + box.h <= 100.5,
     "The box runs past the image edge. Keep x + w and y + h within 100.",
   ),
-  m.custom(
+  m.check(
     (box) => box.mark !== "none" || box.side !== undefined,
     'mark="none" draws nothing. Add a side, as in side="top", or write a mark such as box.',
     { path: ["mark"] },
@@ -525,18 +525,18 @@ const Screenshot = m.block("screenshot", {
     href: m.optional(
       m.pipe(
         m.string(),
-        m.pattern(/^https?:\/\/[^/]/, "Link the page you captured, with http:// or https://."),
+        m.regex(/^https?:\/\/[^/]/, "Link the page you captured, with http:// or https://."),
       ),
     ),
     viewport: m.optional(
       m.pipe(
         m.string(),
-        m.pattern(/^\d+\s*[x×]\s*\d+$/i, "Write the capture size in pixels, as in 1440x900."),
+        m.regex(/^\d+\s*[x×]\s*\d+$/i, "Write the capture size in pixels, as in 1440x900."),
       ),
     ),
     ink: color,
   },
-  fragments: { annotations: m.children(Annotation), caption: m.rest() },
+  fragments: { annotations: m.array(Annotation), caption: m.richText() },
 });
 // A screenshot with an issue of its own is still in `shots`, so the pair is compared as written.
 const Compare = m.pipe(
@@ -547,14 +547,14 @@ const Compare = m.pipe(
       mode: m.optional(m.picklist(["columns", "slider"]), "columns"),
       ink: color,
     },
-    fragments: { shots: m.pipe(m.children(Screenshot), m.minLength(2), m.maxLength(2)) },
+    fragments: { shots: m.pipe(m.array(Screenshot), m.minLength(2), m.maxLength(2)) },
   }),
-  m.custom(
+  m.check(
     ({ shots: [before, after] }) => before?.src !== after?.src,
     "Both screenshots show the same image, so there is no change to see. Point the second one at the new capture.",
     { id: "compare-same-image", path: ["shots", 1, "src"] },
   ),
-  m.custom(
+  m.check(
     ({ shots: [before, after] }) =>
       before?.viewport?.replaceAll(" ", "") === after?.viewport?.replaceAll(" ", ""),
     ({ shots: [before, after] }) =>
@@ -713,9 +713,9 @@ test("annotate: refuses a number that is not written as one, and keeps the rest 
 // The reader of `::compare` told its two mistakes apart by rule, from one pass over the pair.
 const Pair = m.pipe(
   m.block("compare", {
-    fragments: { shots: m.pipe(m.children(Screenshot), m.minLength(2), m.maxLength(2)) },
+    fragments: { shots: m.pipe(m.array(Screenshot), m.minLength(2), m.maxLength(2)) },
   }),
-  m.custom(
+  m.check(
     ({ shots: [before, after] }) => [
       ...(before?.viewport === after?.viewport
         ? []
@@ -792,8 +792,8 @@ test("annotate: compares the pair beside an issue inside one of the two", async 
 
   expect(told.issues.map(({ code, rule, path }) => [code, rule, path])).toEqual([
     ["too-large", undefined, ["shots", 1, "annotations", 0, "x"]],
-    ["custom", "compare-same-image", ["shots", 1, "src"]],
-    ["custom", "compare-viewport-mismatch", ["shots", 1, "viewport"]],
+    ["check", "compare-same-image", ["shots", 1, "src"]],
+    ["check", "compare-viewport-mismatch", ["shots", 1, "viewport"]],
   ]);
   expect(told.issues[2]?.message).toBe(
     "compare, screenshot 2, viewport: The first was captured at 640x250 and the second at 1280x500. Capture both at the same size.",
@@ -801,18 +801,18 @@ test("annotate: compares the pair beside an issue inside one of the two", async 
 });
 
 // What the two ports still wrote by hand beside their schemas, each said in the schema here.
-const unsigned = m.custom<number>(
+const unsigned = m.check<number>(
   (_, { raw }) => !raw?.trim().startsWith("+"),
   "Write the number without a plus sign.",
   { id: "number-format" },
 );
 const Pin = m.block("annotation", {
   props: { x: m.pipe(m.number(), unsigned), y: m.pipe(m.number(), unsigned) },
-  fragments: { note: m.pipe(m.rest({ blocks: [] }), m.minLength(1)) },
+  fragments: { note: m.pipe(m.richText({ blocks: [] }), m.minLength(1)) },
 });
 const Shot = m.block("screenshot", {
   props: {
-    src: m.pipe(m.string(), m.url(), m.required('Name the image, as in src="/shot.png".')),
+    src: m.pipe(m.string(), m.url(), m.missing('Name the image, as in src="/shot.png".')),
     alt: m.string(),
     href: m.optional(m.string()),
     // comark-blocks: `":author": { format: "reference" }`.
@@ -820,11 +820,11 @@ const Shot = m.block("screenshot", {
     log: m.optional(m.flag(m.picklist(["x", "y"]))),
   },
   fragments: {
-    annotations: m.children(Pin),
+    annotations: m.array(Pin),
     title: m.optional(m.heading(m.text(), { depth: 2 })),
     credit: m.optional(m.heading(m.text(), { depth: 2 })),
     sample: m.optional(m.code()),
-    caption: m.rest({ blocks: ["badge"] }),
+    caption: m.richText({ blocks: ["badge"] }),
   },
 });
 const Recipe = m.block("recipe", {
@@ -832,7 +832,7 @@ const Recipe = m.block("recipe", {
     title: m.heading(),
     command: m.pipe(
       m.code({ lang: "sh" }),
-      m.required("Show the command to run in a ```sh block.", { id: "recipe-command" }),
+      m.missing("Show the command to run in a ```sh block.", { id: "recipe-command" }),
     ),
   },
 });
@@ -904,7 +904,7 @@ test("ports: the schema alone refuses what the hand-written readers refused", as
       'screenshot "The toolbar", alt: the prop is missing. Add it to the block.',
     ],
     [
-      "custom",
+      "check",
       "number-format",
       'screenshot "The toolbar", annotation 1, x: Write the number without a plus sign.',
     ],
@@ -941,7 +941,7 @@ test("ports: the schema alone refuses what the hand-written readers refused", as
 });
 
 test("the three schemas write the instructions their packages keep by hand", () => {
-  expect(m.library([Diff, Chart, Compare]).prompt({ only: ["diff"] })).toBe(
+  expect(m.prompt([Diff, Chart, Compare], { only: ["diff"] })).toBe(
     [
       "### `::diff`",
       "A change to one file: the old lines in the first code block and the new lines in the second, both in the file's language.",

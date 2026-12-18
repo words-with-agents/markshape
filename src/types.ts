@@ -39,9 +39,9 @@ export interface Node {
 
 export type Nodes = readonly Node[];
 
-/** What `rest()` gives. The brand lets a renderer's `Props<T>` find the key that becomes the slot. */
-export interface Rest extends ReadonlyArray<Node> {
-  readonly "~rest": true;
+/** What `richText()` gives as a fragment. The brand lets a renderer's `Props<T>` find the key that becomes the slot. */
+export interface RichText extends ReadonlyArray<Node> {
+  readonly "~richText": true;
 }
 
 /** One component in a file, as an adapter read it. */
@@ -95,9 +95,9 @@ export type IssueCode =
   | "not-integer"
   | "too-small"
   | "too-large"
-  | "pattern"
+  | "regex"
   | "url"
-  | "custom"
+  | "check"
   | "variant-unknown";
 
 export interface Issue {
@@ -116,7 +116,7 @@ export interface Issue {
   fix?: string;
   /** The value that was refused, when there is one. */
   received?: unknown;
-  /** The `id` of the `pattern`, `custom` or `required` that raised it, when it was given one. */
+  /** The `id` of the `regex`, `check` or `missing` that raised it, when it was given one. */
   rule?: string;
   /**
    * On `content-unexpected` and `block-unknown`, the node that does not belong: its type, and the

@@ -7,15 +7,15 @@ import type { Drawn } from "./draw.ts";
 import { shapesOf, view } from "./model.ts";
 import type { AtomView, BlockSchema, InferOutput } from "./model.ts";
 import { isStandardSchema, jsonSchemaOf } from "./standard.ts";
-import type { Nodes as NodeList, Rest } from "./types.ts";
+import type { Nodes as NodeList, RichText } from "./types.ts";
 
-export type { Node, Rest } from "./types.ts";
+export type { Node, RichText } from "./types.ts";
 /** A list of nodes, as in `markshape`. The component of the same name renders one. */
 export type Nodes = NodeList;
 
-/** The props of the component that renders a block: its output, without the key `rest()` filled, which is the default slot. */
+/** The props of the component that renders a block: its output, without the key a `richText()` fragment filled, which is the default slot. */
 export type Props<T> = {
-  [K in keyof T as [NonNullable<T[K]>] extends [Rest] ? never : K]: T[K];
+  [K in keyof T as [NonNullable<T[K]>] extends [RichText] ? never : K]: T[K];
 };
 
 // A block with variants has one output per shape, so a key is looked up in each.
@@ -27,10 +27,9 @@ type Value<T, K> = T extends unknown ? (K extends keyof T ? T[K] : undefined) : 
  * output type does not tell the two apart, and the component always gets a value for both.
  */
 export type PropOptions<T> = {
-  [K in Keys<T> as [NonNullable<Value<T, K>>] extends [Rest] ? never : K]: undefined extends Value<
-    T,
-    K
-  >
+  [
+    K in Keys<T> as [NonNullable<Value<T, K>>] extends [RichText] ? never : K
+  ]: undefined extends Value<T, K>
     ? { type: PropType<Exclude<Value<T, K>, undefined>>; required: false }
     : { type: PropType<Value<T, K>>; required: true };
 };
@@ -57,9 +56,9 @@ function runtimeType(atom: AtomView): PropType<unknown> | null {
     case "table":
       // With free columns a table is `{ headers, rows }`.
       return atom.rest ? Object : Array;
-    case "inline":
+    case "richText":
     case "list":
-    case "children":
+    case "array":
     case "quote":
       return Array;
     // An entry, a code block, an image and a link.
@@ -91,7 +90,7 @@ function describedType(described: Record<string, unknown> | undefined): PropType
  * The props of a block for `defineProps(propsOf(TrailCard))`, which is how a single-file component
  * gets them from the schema: its compiler cannot read `defineProps<Trail>()`, since it resolves no
  * inferred type. Every prop and fragment is a prop, with the fallback of an optional one as its
- * default. The key `rest()` fills is left out, because that content is the default slot.
+ * default. The key a `richText()` fragment fills is left out, because that content is the default slot.
  */
 export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutput<S>> {
   const shapes = shapesOf(schema);
@@ -101,12 +100,12 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
       // A validator from another library says what Vue can check only through its JSON Schema.
       if (isStandardSchema(prop))
         options[name] = { type: describedType(jsonSchemaOf(prop, "output")) };
-      else if (prop.type !== "rest") {
-        const { fallback } = prop;
+      else if (prop.type !== "richText") {
+        const { fallback, optional } = view(prop);
         options[name] = {
           type: runtimeType(view(prop)),
           // A key of one variant is not there in another.
-          required: !prop.optional && shapes.length === 1,
+          required: !optional && shapes.length === 1,
           // Vue takes a list or an object as a default only from a function.
           ...(fallback !== undefined && {
             default: typeof fallback === "object" ? () => fallback : fallback,
@@ -115,7 +114,7 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
       }
     }
   }
-  // SAFETY: one entry per key of the output but the rest, which is what `PropOptions` lists.
+  // SAFETY: one entry per key of the output but the rich text, which is what `PropOptions` lists.
   return options as PropOptions<InferOutput<S>>;
 }
 

@@ -97,7 +97,7 @@ test("writes and describes each shape", () => {
   expect(m.write(Notice, data)).toBe(
     '::notice{type="closed" until="2026-06-01"}\nRockfall.\n\n- Lake path\n::',
   );
-  expect(m.library([Notice]).prompt()).toBe(
+  expect(m.prompt([Notice])).toBe(
     [
       "### `::notice`",
       'When `type` is `"closed"`:',
@@ -148,8 +148,8 @@ test("a variant on a fragment reads the shape whose fragment is there", () => {
   ).toEqual(["fragment-missing"]);
   expect(m.write(Chart, { spec: { lang: "vega-lite", value: "{}" } })).toContain("```vega-lite");
   expect(m.write(Chart, { note: "Hi" })).toBe("::chart\nHi\n::");
-  expect(m.library([Chart]).prompt()).toContain("With a `vega-lite` code block (`spec`):\nProps");
-  expect(m.library([Chart]).prompt()).toContain("Without `spec`:\nProps");
+  expect(m.prompt([Chart])).toContain("With a `vega-lite` code block (`spec`):\nProps");
+  expect(m.prompt([Chart])).toContain("Without `spec`:\nProps");
 });
 
 test("a shape of a variant has checks of its own, which see that shape alone", () => {
@@ -159,14 +159,14 @@ test("a shape of a variant has checks of its own, which see that shape alone", (
       m.variant("spec", [
         m.pipe(
           { fragments: { spec: m.code({ lang: "vega-lite" }) } },
-          m.custom(({ spec }) => spec.value.startsWith("{"), "Write the spec as one JSON object.", {
+          m.check(({ spec }) => spec.value.startsWith("{"), "Write the spec as one JSON object.", {
             id: "spec-json",
             path: ["spec"],
           }),
         ),
         m.pipe(
           { fragments: { points: m.list(m.text()) } },
-          m.custom(
+          m.check(
             ({ points }) =>
               points.flatMap((point, index) => (point === "" ? [{ path: ["points", index] }] : [])),
             "Write the point.",
@@ -174,7 +174,7 @@ test("a shape of a variant has checks of its own, which see that shape alone", (
         ),
       ]),
     ),
-    m.custom((chart) => "spec" in chart || chart.points.length > 1, "Add a second point."),
+    m.check((chart) => "spec" in chart || chart.points.length > 1, "Add a second point."),
   );
   const told = (...children: m.Node[]): unknown[] =>
     m

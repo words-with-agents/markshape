@@ -19,13 +19,13 @@ Follow https://markshape.wordswithagents.com/guide/agents. Write a script that p
 
 ## Give the agent the instructions
 
-`m.library(blocks).prompt()` prints one section per block: its description, its props, its fragments with their limits, and its example when the schema has one.
+`m.prompt(blocks)` prints one section per block: its description, its props, its fragments with their limits, and its example when the schema has one.
 
 ```ts [prompt.ts]
 import * as m from "markshape";
 import { TrailCard } from "./trail-card.ts";
 
-console.log(m.library([TrailCard]).prompt());
+console.log(m.prompt([TrailCard]));
 ```
 
 ```txt [Output]

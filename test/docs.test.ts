@@ -26,11 +26,11 @@ export const TrailCard = m.block("trail-card", {
   fragments: {
     title: m.heading(),
     stats: m.pipe(
-      m.list(m.entry({ label: m.text(), value: m.inline() })),
+      m.list(m.entry({ label: m.text(), value: m.richText() })),
       m.minLength(1),
       m.maxLength(4),
     ),
-    body: m.rest(),
+    body: m.richText(),
   },
   example: {
     href: "/routes/marmot-ridge",
@@ -178,7 +178,7 @@ test("every issue code has one sentence", async () => {
       open: m.optional(m.boolean(), false),
       code: m.pipe(
         m.string(),
-        m.pattern(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".'),
+        m.regex(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".'),
       ),
       name: m.pipe(m.string(), m.minLength(3), m.maxLength(10)),
       site: m.optional(m.pipe(m.string(), m.url())),
@@ -188,7 +188,7 @@ test("every issue code has one sentence", async () => {
       intro: m.pipe(m.paragraph(), m.maxWords(5)),
       steps: m.pipe(
         m.list(m.text(), { ordered: true }),
-        m.custom((items) => items.length % 2 === 0, "Write an even number of steps."),
+        m.check((items) => items.length % 2 === 0, "Write an even number of steps."),
       ),
     },
   });
@@ -200,13 +200,13 @@ test("every issue code has one sentence", async () => {
     ),
   ).toEqual([
     'prop-invalid ["beds"] hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.',
-    'pattern ["code"] hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".',
+    'regex ["code"] hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".',
     'too-short ["name"] hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.',
     'url ["site"] hut "Marmot hut", site: "ftp://example.com/hut" is not a link a page can use. Write an http, https or mailto URL, or a path.',
     'prop-unknown ["colour"] hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.',
     'fragment-invalid ["title"] hut "Marmot hut", title: the heading is level 1. Write it with ##.',
     'too-many-words ["intro"] hut "Marmot hut", intro: it has 9 words and the limit is 5. Cut 4.',
-    'custom ["steps"] hut "Marmot hut", steps: Write an even number of steps.',
+    'check ["steps"] hut "Marmot hut", steps: Write an even number of steps.',
   ]);
   expect(
     await issuesOf(
@@ -289,7 +289,7 @@ test("every fragment atom reads its node", () => {
       photo: m.image(),
       map: m.link(),
       tip: m.quote(),
-      body: m.rest(),
+      body: m.richText(),
     },
   });
   const source = `---
@@ -407,10 +407,10 @@ test("a variant picks its shape by one prop", async () => {
   );
 });
 
-test("the library writes the instructions an agent reads", () => {
-  const library = m.library([TrailCard, Notice]);
+test("prompt writes the instructions an agent reads", () => {
+  const blocks = [TrailCard, Notice];
 
-  expect(library.prompt({ only: ["trail-card"] })).toBe(
+  expect(m.prompt(blocks, { only: ["trail-card"] })).toBe(
     [
       "### `::trail-card`",
       "Trail name, then one stat per line as Label: value.",
@@ -425,7 +425,7 @@ test("the library writes the instructions an agent reads", () => {
       "```",
     ].join("\n"),
   );
-  expect(library.prompt().split("\n\n").at(-1)).toBe(
+  expect(m.prompt(blocks).split("\n\n").at(-1)).toBe(
     [
       "### `::notice`",
       'When `type` is `"closed"`:',
@@ -439,11 +439,10 @@ test("the library writes the instructions an agent reads", () => {
     ].join("\n"),
   );
   expect(
-    library.prompt({ only: ["trail-card"], adapter: markdown({ name: "trail-card" }) }),
+    m.prompt(blocks, { only: ["trail-card"], adapter: markdown({ name: "trail-card" }) }),
   ).toContain("### `trail-card`\n");
-  expect(library.get("trail-card")).toBe(TrailCard);
   expect(() =>
-    m.library([
+    m.prompt([
       m.block("short", {
         fragments: { title: m.pipe(m.heading(), m.maxLength(3)) },
         example: { title: "Too long" },
@@ -640,10 +639,7 @@ Longer in fog.
 
 test("frontmatter checks the YAML of a skill file and ignores the body", () => {
   const Skill = m.frontmatter({
-    name: m.pipe(
-      m.string(),
-      m.pattern(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes."),
-    ),
+    name: m.pipe(m.string(), m.regex(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes.")),
     description: m.pipe(m.string(), m.maxLength(1024)),
     license: m.optional(m.string()),
   });
@@ -858,11 +854,11 @@ test("a nested block is a fragment of its parent", async () => {
   const Route = m.block("route", {
     description: "One route: its name, then what to expect.",
     props: { label: m.string() },
-    fragments: { body: m.rest() },
+    fragments: { body: m.richText() },
   });
   const Routes = m.block("routes", {
     description: "Routes to pick from.",
-    fragments: { title: m.heading(), routes: m.pipe(m.children(Route), m.minLength(2)) },
+    fragments: { title: m.heading(), routes: m.pipe(m.array(Route), m.minLength(2)) },
   });
   const source =
     '::routes\n## Routes\n\n:::route{label="Short"}\nTwo hours.\n:::\n\n:::route{label="Long"}\nSix hours.\n:::\n::';
@@ -885,7 +881,7 @@ test("a nested block is a fragment of its parent", async () => {
   ]);
   expect(m.write(Routes, output)).toBe(source);
 
-  const Hero = m.block("hero", { fragments: { title: m.heading(), lead: m.child(Route) } });
+  const Hero = m.block("hero", { fragments: { title: m.heading(), lead: Route } });
   expect(await issuesOf(Hero, "::hero\n## Marmot Ridge\n::")).toEqual([
     'fragment-missing ["lead"] hero "Marmot Ridge", lead: the route block is missing. Add a nested route block after the heading.',
   ]);
@@ -897,7 +893,7 @@ test("a block check compares two values of one block", async () => {
       props: { from: m.number(), to: m.number() },
       fragments: { title: m.heading() },
     }),
-    m.custom(
+    m.check(
       (stage) => stage.from < stage.to,
       (stage) => `Write a \`to\` above ${stage.from}.`,
       { path: ["to"] },
@@ -905,7 +901,7 @@ test("a block check compares two values of one block", async () => {
   );
 
   expect(await issuesOf(Stage, '::stage{from="12" to="8"}\n## Marmot Ridge\n::')).toEqual([
-    'custom ["to"] stage "Marmot Ridge", to: Write a `to` above 12.',
+    'check ["to"] stage "Marmot Ridge", to: Write a `to` above 12.',
   ]);
   // A check that reads a key with an issue is left out, and runs beside any other issue.
   expect(await issuesOf(Stage, '::stage{from="12"}\n## Marmot Ridge\n::')).toEqual([
@@ -915,7 +911,7 @@ test("a block check compares two values of one block", async () => {
     await issuesOf(Stage, '::stage{from="12" to="8" pace="slow"}\n## Marmot Ridge\n::'),
   ).toEqual([
     'prop-unknown ["pace"] stage "Marmot Ridge", pace: the block has no such prop. Remove it, or use one of from, to.',
-    'custom ["to"] stage "Marmot Ridge", to: Write a `to` above 12.',
+    'check ["to"] stage "Marmot Ridge", to: Write a `to` above 12.',
   ]);
 });
 
@@ -1020,7 +1016,7 @@ test("a comark-ui reader becomes a schema with a block check", async () => {
       props: { file: m.optional(m.string()) },
       fragments: { before: m.code(), after: m.code() },
     }),
-    m.custom(
+    m.check(
       ({ before, after }) => before.value !== after.value,
       "Before and after are the same. Edit the second code block, or remove the diff.",
       { id: "no-change" },
@@ -1081,7 +1077,7 @@ test("the info line of a code block gives its file and its highlighted lines", a
 });
 
 test("a body renders a nested block with the component registered for it", async () => {
-  const Page = m.block("page", { fragments: { title: m.heading(), body: m.rest() } });
+  const Page = m.block("page", { fragments: { title: m.heading(), body: m.richText() } });
   const { output } = m.safeParse(
     Page,
     await one(
@@ -1124,7 +1120,7 @@ test("a card that was read takes a change and is written back", async () => {
   ).toBe(
     `---\nhref: /routes/marmot-ridge\nvariant: outline\n---\n\n## Marmot Ridge\n\n${list}\n\n${body}\n`,
   );
-  // A body built by hand is a plain list of nodes, which `write` takes where the output has `Rest`.
+  // A body built by hand is a plain list of nodes, which `write` takes where the output has `RichText`.
   expect(m.write(TrailCard, { ...output, body: [] })).not.toContain(body);
   expect(
     m.write(TrailCard, {
@@ -1166,7 +1162,7 @@ test("schemas: a variant on a fragment, with a check on one shape", async () => 
           props: { title: m.optional(m.string()) },
           fragments: { spec: m.code({ lang: "vega-lite" }) },
         },
-        m.custom(
+        m.check(
           ({ spec }) => spec.value.trim().startsWith("{"),
           "Write the spec as one JSON object.",
           { path: ["spec"] },
@@ -1180,7 +1176,7 @@ test("schemas: a variant on a fragment, with a check on one shape", async () => 
   );
 
   expect(await issuesOf(Chart, "::chart\n```vega-lite\n[1]\n```\n::")).toEqual([
-    'custom ["spec"] chart, spec: Write the spec as one JSON object.',
+    'check ["spec"] chart, spec: Write the spec as one JSON object.',
   ]);
   expect(
     await issuesOf(Chart, '::chart{type="bar"}\n| day | km |\n| --- | --- |\n| Mon | 8 |\n::'),
@@ -1190,7 +1186,7 @@ test("schemas: a variant on a fragment, with a check on one shape", async () => 
 test("schemas: a check that throws is an issue that names it", () => {
   const Stage = m.pipe(
     m.block("stage", { fragments: { title: m.heading() } }),
-    m.custom(
+    m.check(
       (): boolean => {
         throw new Error("no stage");
       },
@@ -1228,7 +1224,7 @@ test("an unsafe bound value is reported, and loose text leads to Comark's own ch
     ],
   ]);
 
-  const Annotation = m.block("annotation", { fragments: { note: m.rest() } });
+  const Annotation = m.block("annotation", { fragments: { note: m.richText() } });
   const [node] = (await createMarkdownParser()(":::annotation\nNote **b**\n:::")).nodes;
   const { output } = m.safeParse(Annotation, comark().from(node as ComarkElement));
   expect(sourcesOf(output.note ?? [])).toEqual(["Note ", ["strong", {}, "b"]]);
@@ -1242,15 +1238,15 @@ test("a leg takes a binding, a flag that is off, one kind of nested block and it
       log: m.optional(m.flag(m.picklist(["short", "full"])), false),
       climb: m.pipe(
         m.number(),
-        m.custom((_, { raw }) => !raw?.startsWith("+"), "Write the metres without a sign."),
+        m.check((_, { raw }) => !raw?.startsWith("+"), "Write the metres without a sign."),
       ),
       href: m.optional(m.pipe(m.string(), m.url())),
     },
     fragments: {
       title: m.heading(),
-      before: m.pipe(m.code(), m.required("Add the old track in a code block.", { id: "track" })),
+      before: m.pipe(m.code(), m.missing("Add the old track in a code block.", { id: "track" })),
       after: m.optional(m.code()),
-      body: m.rest({ blocks: ["tip"] }),
+      body: m.richText({ blocks: ["tip"] }),
     },
   });
   const data = { frontmatter: { guide: "Ada" } };
@@ -1268,7 +1264,7 @@ test("a leg takes a binding, a flag that is off, one kind of nested block and it
       "prop-unsafe",
       'leg "Col", href: `href` is "javascript:alert(1)", which Comark leaves out as unsafe. Write an http or https URL, or a path.',
     ],
-    ["custom", 'leg "Col", climb: Write the metres without a sign.'],
+    ["check", 'leg "Col", climb: Write the metres without a sign.'],
     [
       "prop-literal",
       'leg "Col", guide: "Ada" is written as a value, and the prop takes a binding. Write :guide="…" with a path into the data, such as frontmatter.guide.',
@@ -1303,7 +1299,7 @@ test("a leg takes a binding, a flag that is off, one kind of nested block and it
     before: { lang: "gpx", value: "old" },
     after: { lang: "gpx", value: "new" },
   });
-  expect(m.library([Leg]).prompt()).toContain(
+  expect(m.prompt([Leg])).toContain(
     'Props: `guide` (bound as `:guide="…"`, text), `log` (bare, or `"short"` | `"full"`, default `false`), `climb` (number), `href` (optional URL).\nFragments: heading (`title`), code block (`before`), optional code block (`after`), optional body with only `tip` blocks nested (`body`).',
   );
   expect(m.toJsonSchema(Leg).properties).toMatchObject({
@@ -1323,7 +1319,7 @@ test("a leg takes a binding, a flag that is off, one kind of nested block and it
   const [single] = await comark().read("::pair\nOne.\n::");
   expect(m.safeParse(Pair, single!).issues.map(({ path }) => path)).toEqual([["lead"]]);
 
-  const none = m.block("plain", { fragments: { body: m.rest({ blocks: [] }) } });
+  const none = m.block("plain", { fragments: { body: m.richText({ blocks: [] }) } });
   const [nested] = await comark().read("::plain\nText.\n\n:::tip\nSnow.\n:::\n::");
   expect(m.safeParse(none, nested!).issues.map(({ message }) => message)).toEqual([
     "plain, body: the tip block is not one this block takes. Remove it: this block takes no nested block.",

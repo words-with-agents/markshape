@@ -9,8 +9,8 @@ const Chart = m.block("chart", {
   props: { title: m.optional(m.string()) },
   fragments: {
     data: m.pipe(
-      m.table({ day: m.text(), note: m.optional(m.inline()) }, { rest: m.number() }),
-      m.custom((table) => table.rows.length > 0, "Add one row per point."),
+      m.table({ day: m.text(), note: m.optional(m.richText()) }, { rest: m.number() }),
+      m.check((table) => table.rows.length > 0, "Add one row per point."),
     ),
   },
 });
@@ -109,7 +109,7 @@ test("writes the columns in the order of `headers` and reads the same data back"
 });
 
 test("describes the free columns, and gives Vue an object", () => {
-  expect(m.library([Chart]).prompt()).toBe(
+  expect(m.prompt([Chart])).toBe(
     [
       "### `::chart`",
       "Props: `title` (optional text).",
@@ -117,9 +117,7 @@ test("describes the free columns, and gives Vue an object", () => {
     ].join("\n"),
   );
   expect(
-    m
-      .library([m.block("grid", { fragments: { cells: m.table({}, { rest: m.text() }) } })])
-      .prompt(),
+    m.prompt([m.block("grid", { fragments: { cells: m.table({}, { rest: m.text() }) } })]),
   ).toBe("### `::grid`\nFragments: table with any columns (`cells`).");
   expect(propsOf(Chart).data).toEqual({ type: Object, required: true });
   expect(() => m.table({ rest: m.text() }, { rest: m.number() })).toThrow(

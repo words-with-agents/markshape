@@ -98,7 +98,7 @@ test("text drops the marks and inline keeps them", () => {
   title.children = [text("Marmot "), strong("Ridge")];
 
   expect(read(m.heading(), title).value).toBe("Marmot Ridge");
-  expect(read(m.heading(m.inline()), title).value).toEqual([text("Marmot "), strong("Ridge")]);
+  expect(read(m.heading(m.richText()), title).value).toEqual([text("Marmot "), strong("Ridge")]);
 });
 
 test("text drops an HTML tag and keeps the text inside it", () => {
@@ -115,7 +115,7 @@ test("text drops an HTML tag and keeps the text inside it", () => {
   ];
 
   expect(read(m.heading(), title).value).toBe("8.4 Marmot Ridge");
-  expect(read(m.heading(m.inline()), title).value).toEqual(title.children);
+  expect(read(m.heading(m.richText()), title).value).toEqual(title.children);
 });
 
 test("a scalar reads the text of a fragment", () => {
@@ -193,7 +193,7 @@ test("an item that holds more than its paragraph is an issue for each node it wo
 });
 
 test("entry splits at its separator and keeps a link whole", () => {
-  const stats = m.list(m.entry({ label: m.text(), value: m.inline() }));
+  const stats = m.list(m.entry({ label: m.text(), value: m.richText() }));
   const item = [text("Map: "), link("the map: PDF", "/maps/marmot.pdf")];
 
   expect(read(stats, list(item)).value).toEqual([
@@ -304,8 +304,8 @@ test("quote gives its nodes", () => {
 });
 
 test("rest takes every node no fragment claimed", () => {
-  expect(read(m.rest()).value).toEqual([]);
-  expect(read(m.rest(), heading("Marmot Ridge"), list("Water")).value).toHaveLength(2);
+  expect(read(m.richText()).value).toEqual([]);
+  expect(read(m.richText(), heading("Marmot Ridge"), list("Water")).value).toHaveLength(2);
 });
 
 test("an optional fragment can be absent, with or without a fallback", () => {
@@ -337,24 +337,21 @@ test("maxWords counts the words of text or nodes", () => {
   });
 });
 
-test("pattern and custom end the message with their own fix", () => {
-  const date = m.pipe(
-    m.string(),
-    m.pattern(/^\d{4}-\d{2}-\d{2}$/g, "Write the date as 2026-05-01."),
-  );
+test("regex and check end the message with their own fix", () => {
+  const date = m.pipe(m.string(), m.regex(/^\d{4}-\d{2}-\d{2}$/g, "Write the date as 2026-05-01."));
   const even = m.pipe(
     m.number(),
-    m.custom((value) => value % 2 === 0, "Write an even number of stages."),
+    m.check((value) => value % 2 === 0, "Write an even number of stages."),
   );
 
   expect(prop(date, "2026-05-01").codes).toEqual([]);
   expect(prop(date, "2026-05-01").codes).toEqual([]);
   expect(prop(date, "May 1").issues[0]).toMatchObject({
-    code: "pattern",
+    code: "regex",
     message: 'demo, value: "May 1" does not match. Write the date as 2026-05-01.',
   });
   expect(prop(even, "3").issues[0]).toMatchObject({
-    code: "custom",
+    code: "check",
     message: "demo, value: Write an even number of stages.",
   });
 });
@@ -425,9 +422,7 @@ test("a flag is bare or a value of its schema", () => {
     'chart, log: "z" is not an option. Write "x", "y" or "both".',
   ]);
   expect(m.write(Chart, { log: true, tag: "a" })).toBe('::chart{log tag="a"}\n::');
-  expect(m.library([Chart]).prompt()).toContain(
-    '`log` (optional bare, or `"x"` | `"y"` | `"both"`)',
-  );
+  expect(m.prompt([Chart])).toContain('`log` (optional bare, or `"x"` | `"y"` | `"both"`)');
   expect(m.toJsonSchema(Chart).properties?.log).toEqual({
     anyOf: [{ type: "boolean" }, { type: "string", enum: ["x", "y", "both"] }],
   });
@@ -446,20 +441,16 @@ test("a flag written as false is off, with no issue", () => {
 test("a check on a scalar gets the text it was read from", () => {
   const unsigned = m.pipe(
     m.number(),
-    m.custom(
-      (_, { raw }) => !raw?.trim().startsWith("+"),
-      "Write the number without a plus sign.",
-      {
-        id: "no-plus",
-      },
-    ),
+    m.check((_, { raw }) => !raw?.trim().startsWith("+"), "Write the number without a plus sign.", {
+      id: "no-plus",
+    }),
   );
 
   expect(prop(unsigned, "5")).toMatchObject({ value: 5, codes: [] });
   // A typed value, as YAML or a `:count="5"` gives, has no text.
   expect(prop(unsigned, 5)).toMatchObject({ value: 5, codes: [] });
   expect(prop(unsigned, "+5").issues).toMatchObject([
-    { code: "custom", rule: "no-plus", received: 5, fix: "Write the number without a plus sign." },
+    { code: "check", rule: "no-plus", received: 5, fix: "Write the number without a plus sign." },
   ]);
   // `number()` itself reads it as before.
   expect(prop(m.number(), "+5")).toMatchObject({ value: 5, codes: [] });
@@ -467,12 +458,12 @@ test("a check on a scalar gets the text it was read from", () => {
   const seen: unknown[] = [];
   const note = (value: unknown, source: { raw?: string }): boolean =>
     seen.push([value, source]) > 0;
-  prop(m.flag(m.pipe(m.number(), m.custom(note, ""))), "+2");
+  prop(m.flag(m.pipe(m.number(), m.check(note, ""))), "+2");
   read(
-    m.list(m.entry({ label: m.text(), km: m.pipe(m.number(), m.custom(note, "")) })),
+    m.list(m.entry({ label: m.text(), km: m.pipe(m.number(), m.check(note, "")) })),
     list("Climb: +3 "),
   );
-  read(m.pipe(m.list(m.text()), m.custom(note, "")), list("One"));
+  read(m.pipe(m.list(m.text()), m.check(note, "")), list("One"));
   expect(seen).toEqual([
     [2, { raw: "+2" }],
     [3, { raw: "+3" }],
@@ -521,7 +512,7 @@ test("a bound prop must be written as a binding", () => {
   );
   expect(parse({}).issues.map(({ code }) => code)).toEqual(["prop-missing"]);
 
-  expect(m.library([Byline]).prompt()).toContain(
+  expect(m.prompt([Byline])).toContain(
     'Props: `author` (bound as `:author="…"`, text of at least 2 characters), `meta` (optional bound as `:meta="…"`).',
   );
   expect(m.toJsonSchema(Byline).properties).toEqual({
@@ -535,14 +526,11 @@ test("a bound prop must be written as a binding", () => {
 
 test("a fragment or a prop says its own sentence when it is missing", () => {
   const Demo = m.block("demo", {
-    props: { src: m.pipe(m.string(), m.required("Name the image file.", { id: "no-src" })) },
+    props: { src: m.pipe(m.string(), m.missing("Name the image file.", { id: "no-src" })) },
     fragments: {
       title: m.heading(),
-      sample: m.pipe(
-        m.code(),
-        m.required("Show the command in a code block.", { id: "no-sample" }),
-      ),
-      steps: m.pipe(m.list(m.text()), m.minLength(1), m.required("List the steps.")),
+      sample: m.pipe(m.code(), m.missing("Show the command in a code block.", { id: "no-sample" })),
+      steps: m.pipe(m.list(m.text()), m.minLength(1), m.missing("List the steps.")),
     },
   });
   const result = m.safeParse(Demo, block("demo", {}, heading("T")));
@@ -581,7 +569,7 @@ test("a fragment or a prop says its own sentence when it is missing", () => {
 test("an entry of a check names its own rule, else the check's, in the order the check gave", () => {
   const Pair = m.pipe(
     m.block("pair", { props: { a: m.string(), b: m.string(), c: m.string() } }),
-    m.custom(
+    m.check(
       () => [
         { path: ["b"], id: "pair-b", fix: "Fix b." },
         { path: ["a"], fix: "Fix a." },
@@ -600,7 +588,7 @@ test("an entry of a check names its own rule, else the check's, in the order the
   ]);
 
   // Inside a nested block the rule of each entry is told from the parent as it is.
-  const Pairs = m.block("pairs", { fragments: { all: m.children(Pair) } });
+  const Pairs = m.block("pairs", { fragments: { all: m.array(Pair) } });
   const nested = m.safeParse(
     Pairs,
     block(
@@ -619,21 +607,21 @@ test("an entry of a check names its own rule, else the check's, in the order the
 test("a check on a prop or on text says what it received, unless its entry does", () => {
   const even = m.pipe(
     m.number(),
-    m.custom((value) => value % 2 === 0, "Write an even number of stages."),
+    m.check((value) => value % 2 === 0, "Write an even number of stages."),
   );
   const named = m.pipe(
     m.string(),
-    m.custom((value) => [{ received: value.toUpperCase() }, {}], "Write a name."),
+    m.check((value) => [{ received: value.toUpperCase() }, {}], "Write a name."),
   );
   const titled = m.heading(
     m.pipe(
       m.text(),
-      m.custom((value) => value !== "Draft", "Name it."),
+      m.check((value) => value !== "Draft", "Name it."),
     ),
   );
   const whole = m.pipe(
     m.block("demo", { props: { value: m.string() } }),
-    m.custom(() => false, "Never."),
+    m.check(() => false, "Never."),
   );
 
   // The number the check was given, not the string the fence wrote.

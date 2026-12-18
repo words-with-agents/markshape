@@ -8,7 +8,7 @@ import * as m from "../src/index.ts";
 import { Nodes as ReactNodes } from "../src/react.ts";
 import type { Props as ReactProps } from "../src/react.ts";
 import type { NodesProps as SvelteNodesProps, Props as SvelteProps } from "../src/svelte.ts";
-import type { Nodes, Rest } from "../src/types.ts";
+import type { Nodes, RichText } from "../src/types.ts";
 import { Nodes as VueNodes, propsOf } from "../src/vue.ts";
 import type { Props as VueProps } from "../src/vue.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
@@ -19,11 +19,11 @@ interface Trail {
   variant: "plain" | "outline";
   title: string;
   stats: { label: string; value: Nodes }[];
-  body: Rest;
+  body: RichText;
 }
 type Kept = Omit<Trail, "body">;
 
-test("vue leaves the rest to the default slot", () => {
+test("vue leaves the rich text to the default slot", () => {
   expectTypeOf<VueProps<Trail>>().toEqualTypeOf<Kept>();
 });
 
@@ -44,7 +44,7 @@ test("propsOf types the props a Vue component declares", () => {
     "notice",
     m.variant("type", [
       { props: { type: m.picklist(["closed"]), until: m.string() } },
-      { props: { type: m.picklist(["tip"]) }, fragments: { body: m.rest() } },
+      { props: { type: m.picklist(["tip"]) }, fragments: { body: m.richText() } },
     ]),
   );
   defineComponent({
@@ -58,14 +58,14 @@ test("propsOf types the props a Vue component declares", () => {
   });
 });
 
-test("react moves the rest to children", () => {
+test("react moves the rich text to children", () => {
   expectTypeOf<Omit<ReactProps<Trail>, "children">>().toEqualTypeOf<Kept>();
   expectTypeOf<ReactProps<Trail>["children"]>().toEqualTypeOf<ReactNode>();
   expectTypeOf<ReactProps<Trail>>().not.toHaveProperty("body");
-  expectTypeOf<ReactProps<{ body?: Rest }>>().not.toHaveProperty("body");
+  expectTypeOf<ReactProps<{ body?: RichText }>>().not.toHaveProperty("body");
 });
 
-test("svelte moves the rest to the children snippet", () => {
+test("svelte moves the rich text to the children snippet", () => {
   expectTypeOf<Omit<SvelteProps<Trail>, "children">>().toEqualTypeOf<Kept>();
   expectTypeOf<SvelteProps<Trail>["children"]>().toEqualTypeOf<Snippet | undefined>();
   expectTypeOf<SvelteProps<Trail>>().not.toHaveProperty("body");
@@ -88,27 +88,27 @@ test("a component with its own props goes in `components`", () => {
   >();
 });
 
-test("a nested block is a prop in every renderer, with its own rest left as nodes", () => {
-  const Tab = m.block("tab", { props: { label: m.string() }, fragments: { body: m.rest() } });
+test("a nested block is a prop in every renderer, with its own rich text left as nodes", () => {
+  const Tab = m.block("tab", { props: { label: m.string() }, fragments: { body: m.richText() } });
   const Tabs = m.block("tabs", {
-    fragments: { lead: m.optional(m.child(Tab)), tabs: m.children(Tab), body: m.rest() },
+    fragments: { lead: m.optional(Tab), tabs: m.array(Tab), body: m.richText() },
   });
   interface Tabbed {
-    lead?: { label: string; body: Rest };
-    tabs: { label: string; body: Rest }[];
+    lead?: { label: string; body: RichText };
+    tabs: { label: string; body: RichText }[];
   }
   type Output = m.InferOutput<typeof Tabs>;
 
   expectTypeOf<VueProps<Output>>().toEqualTypeOf<Tabbed>();
   expectTypeOf<Omit<ReactProps<Output>, "children">>().toEqualTypeOf<Tabbed>();
   expectTypeOf<Omit<SvelteProps<Output>, "children">>().toEqualTypeOf<Tabbed>();
-  // Only the parent's own rest is the slot: a nested block's body is drawn with `Nodes`.
+  // Only the parent's own rich text is the slot: a nested block's body is drawn with `Nodes`.
   expectTypeOf<ReactProps<Output>["tabs"][number]["body"]>().toExtend<Nodes>();
   defineComponent({
     props: propsOf(Tabs),
     setup(props) {
-      expectTypeOf(props.lead).toEqualTypeOf<{ label: string; body: Rest } | undefined>();
-      expectTypeOf(props.tabs).toEqualTypeOf<{ label: string; body: Rest }[]>();
+      expectTypeOf(props.lead).toEqualTypeOf<{ label: string; body: RichText } | undefined>();
+      expectTypeOf(props.tabs).toEqualTypeOf<{ label: string; body: RichText }[]>();
       return () => h("section", props.tabs.length);
     },
   });

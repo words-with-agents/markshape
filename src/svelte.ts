@@ -2,15 +2,15 @@
 // component of a block.
 import type { Component, Snippet } from "svelte";
 import Source from "./svelte/Nodes.svelte";
-import type { Nodes as NodeList, Rest } from "./types.ts";
+import type { Nodes as NodeList, RichText } from "./types.ts";
 
-export type { Node, Rest } from "./types.ts";
+export type { Node, RichText } from "./types.ts";
 /** A list of nodes, as in `markshape`. The component of the same name renders one. */
 export type Nodes = NodeList;
 
-/** The props of the component that renders a block: its output, with the key `rest()` filled as the `children` snippet. */
+/** The props of the component that renders a block: its output, with the key a `richText()` fragment filled as the `children` snippet. */
 export type Props<T> = {
-  [K in keyof T as [NonNullable<T[K]>] extends [Rest] ? never : K]: T[K];
+  [K in keyof T as [NonNullable<T[K]>] extends [RichText] ? never : K]: T[K];
 } & { children?: Snippet };
 
 export interface NodesProps {

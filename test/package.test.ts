@@ -62,3 +62,16 @@ test("the built core loads no package", () => {
     [...built.files].filter((file) => /\/(comark|markdown|vue|react|svelte)\.mjs$/.test(file)),
   ).toEqual([]);
 });
+
+// The budget of the core entry is 42 runtime exports: every atom costs every user its bytes. A new
+// export past that limit replaces the least used one.
+test("the built core has 40 runtime exports, and none of the names of 0.0.1 that were renamed", async () => {
+  const names = Object.keys(await import("../dist/index.mjs"));
+
+  expect(names).toHaveLength(40);
+  expect(names).not.toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^(custom|pattern|required|library|rest|inline|child|children)$/),
+    ]),
+  );
+});

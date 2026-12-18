@@ -10,11 +10,11 @@ export const TrailCard = m.block("trail-card", {
   fragments: {
     title: m.heading(),
     stats: m.pipe(
-      m.list(m.entry({ label: m.text(), value: m.inline() })),
+      m.list(m.entry({ label: m.text(), value: m.richText() })),
       m.minLength(1),
       m.maxLength(4),
     ),
-    body: m.rest(),
+    body: m.richText(),
   },
   example: {
     href: "/routes/marmot-ridge",
@@ -45,7 +45,7 @@ export const RouteGuide = m.block("route-guide", {
     title: m.heading(m.text(), { depth: 1 }),
     summary: m.pipe(m.paragraph(), m.maxWords(40)),
     stages: m.pipe(m.table({ stage: m.text(), distance: m.text() }), m.minLength(1)),
-    notes: m.rest(),
+    notes: m.richText(),
   },
   example: {
     region: "North valley",
@@ -60,7 +60,7 @@ export const RouteGuide = m.block("route-guide", {
 
 // A file where only the front matter matters, such as an agent skill.
 export const Skill = m.frontmatter({
-  name: m.pipe(m.string(), m.pattern(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes.")),
+  name: m.pipe(m.string(), m.regex(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes.")),
   description: m.pipe(m.string(), m.maxLength(200)),
 });
 

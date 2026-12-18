@@ -28,8 +28,8 @@ A part reads the inline content of a heading, a paragraph, a list item or a tabl
 | Atom | Returns | Example |
 | --- | --- | --- |
 | `m.text()` | `string`, marks and HTML tags dropped | `m.heading(m.text())` |
-| `m.inline()` | nodes, so bold and links reach the component | `m.paragraph(m.inline())` |
-| `m.entry(parts, options?)` | an object with one key per part | `m.entry({ label: m.text(), value: m.inline() })` |
+| `m.richText()` | nodes, so bold and links reach the component. It is a [fragment](#fragments) too | `m.paragraph(m.richText())` |
+| `m.entry(parts, options?)` | an object with one key per part | `m.entry({ label: m.text(), value: m.richText() })` |
 
 `m.entry` splits the content at a separator, `":"` by default. With n keys it splits at the first n-1 separators, so a value can hold a colon. `{ separator: ";" }` changes it. An optional part may be left off the end:
 
@@ -46,18 +46,18 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 | Atom | Claims | Returns | Example |
 | --- | --- | --- | --- |
 | `m.heading(part?, options?)` | a heading | the part, `m.text()` by default | `m.heading(m.text(), { depth: 2 })` |
-| `m.paragraph(part?)` | a paragraph | the part, `m.inline()` by default | `m.paragraph(m.text())` |
-| `m.list(part?, options?)` | a list | one part per item, `m.inline()` by default | `m.list(m.text(), { ordered: true })` |
+| `m.paragraph(part?)` | a paragraph | the part, `m.richText()` by default | `m.paragraph(m.text())` |
+| `m.list(part?, options?)` | a list | one part per item, `m.richText()` by default | `m.list(m.text(), { ordered: true })` |
 | `m.table(columns, options?)` | a table | one object per body row | `m.table({ item: m.text(), grams: m.number() })` |
 | `m.code(options?)` | a code block | `{ lang, meta, value }`, with `filename` and `highlights` when the info line has them | `m.code({ lang: ["ts", "js"] })` |
 | `m.image()` | a paragraph holding one image | `{ src, alt, title? }` | `photo: m.image()` |
 | `m.link()` | a paragraph holding one link | `{ href, text, title? }` | `map: m.link()` |
 | `m.quote()` | a block quote | nodes | `tip: m.quote()` |
-| `m.child(schema)` | the first nested block with the schema's name | the output of that schema | `lead: m.child(Route)` |
-| `m.children(schema)` | every nested block with the schema's name | one output per block | `routes: m.children(Route)` |
-| `m.rest(options?)` | every node no other fragment claimed | nodes, in document order | `body: m.rest()` |
+| a block schema | the first nested block with the schema's name | the output of that schema | `lead: Route` |
+| `m.array(schema)` | every nested block with the schema's name | one output per block | `routes: m.array(Route)` |
+| `m.richText(options?)` | every node no other fragment claimed | nodes, in document order | `body: m.richText()` |
 
-`m.rest({ blocks: ["tip"] })` says which nested blocks the rest may hold, beside those of `m.child` and `m.children`. Any other is a [`block-unknown`](/guide/issues#codes) issue and is left out of the output. `m.rest({ blocks: [] })` takes prose only.
+`m.richText({ blocks: ["tip"] })` says which nested blocks it may hold, beside those the other fragments claim. Any other is a [`block-unknown`](/guide/issues#codes) issue and is left out of the output. `m.richText({ blocks: [] })` takes prose only.
 
 ### Options
 
@@ -66,7 +66,7 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 - `m.code` takes `{ lang }`, one language or a list of them.
 - `m.table` takes `{ rest }`, a part for the columns no key names.
 
-A code block written as `` ```ts [src/a.ts] {2,4-5} `` also returns `filename: "src/a.ts"` and `highlights: [2, 4, 5]`. The file name can sit anywhere in the info line, or be written as `title="src/a.ts"` or `filename="src/a.ts"`. [Schemas](/guide/schemas#nested-blocks) shows `m.child` and `m.children`.
+A code block written as `` ```ts [src/a.ts] {2,4-5} `` also returns `filename: "src/a.ts"` and `highlights: [2, 4, 5]`. The file name can sit anywhere in the info line, or be written as `title="src/a.ts"` or `filename="src/a.ts"`. [Schemas](/guide/schemas#nested-blocks) shows nested blocks.
 
 ### Tables
 
@@ -161,14 +161,14 @@ Actions run on a value that is there, so an optional atom takes them too.
 | `m.integer()` | a number with no fraction | `not-integer` | `m.pipe(m.number(), m.integer())` |
 | `m.minValue(n)` | a number of at least `n` | `too-small` | `m.pipe(m.number(), m.minValue(1))` |
 | `m.maxValue(n)` | a number of at most `n` | `too-large` | `m.pipe(m.number(), m.maxValue(100))` |
-| `m.pattern(regex, fix, options?)` | a string against a regular expression | `pattern` | `m.pattern(/^[A-Z]{3}$/, "Write three capital letters.")` |
+| `m.regex(regex, fix, options?)` | a string against a regular expression | `regex` | `m.regex(/^[A-Z]{3}$/, "Write three capital letters.")` |
 | `m.url()` | an `http`, `https` or `mailto` URL, or a path | `url` | `m.pipe(m.string(), m.url())` |
-| `m.required(fix, options?)` | nothing: it is the fix of the issue when the prop or fragment is missing | `prop-missing`, `fragment-missing` | `m.pipe(m.code(), m.required("Add the old track in a code block."))` |
-| `m.custom(check, fix, options?)` | your own function | `custom` | `m.custom((items) => items.length % 2 === 0, "Write an even number of steps.")` |
+| `m.missing(fix, options?)` | nothing: it is the fix of the issue when the prop or fragment is missing | `prop-missing`, `fragment-missing` | `m.pipe(m.code(), m.missing("Add the old track in a code block."))` |
+| `m.check(check, fix, options?)` | your own function | `check` | `m.check((items) => items.length % 2 === 0, "Write an even number of steps.")` |
 
-The `fix` of `m.pattern` ends the issue message and the `fix` of `m.custom` is the whole problem, so write it as what the author should do. Either `fix` can be a function of the value, for a sentence that quotes it. `m.custom` takes `{ path }` on a block, to say which prop or fragment the issue is about. Both take `{ id }`, which the issue carries as [`rule`](/guide/issues#an-issue).
+The `fix` of `m.regex` ends the issue message and the `fix` of `m.check` is the whole problem, so write it as what the author should do. Either `fix` can be a function of the value, for a sentence that quotes it. `m.check` takes `{ path }` on a block, to say which prop or fragment the issue is about. Both take `{ id }`, which the issue carries as [`rule`](/guide/issues#an-issue).
 
-A check that finds several problems returns a list in place of `false`, one `{ path, fix, received, id }` per problem. Each becomes its own issue, in the order of the list. An entry without a `fix`, a `path` or an `id` takes the one `m.custom` was given, and an empty list passes.
+A check that finds several problems returns a list in place of `false`, one `{ path, fix, received, id }` per problem. Each becomes its own issue, in the order of the list. An entry without a `fix`, a `path` or an `id` takes the one `m.check` was given, and an empty list passes.
 
 A check on a string, a number or a boolean gives that value as the `received` of its issue. An entry with its own `received` keeps it.
 
@@ -177,13 +177,13 @@ A check gets the text as it was written as its second argument, `{ raw }`. `m.nu
 ```ts
 climb: m.pipe(
   m.number(),
-  m.custom((_, { raw }) => !raw?.startsWith("+"), "Write the metres without a sign."),
+  m.check((_, { raw }) => !raw?.startsWith("+"), "Write the metres without a sign."),
 ),
 ```
 
 `raw` is there for a prop and for a part of a fragment. It is `undefined` when the value was not text, such as a number in front matter.
 
-`m.required` also takes `{ id }`. A missing `before` then reads `leg "Col", before: the code block is missing. Add the old track in a code block.`
+`m.missing` also takes `{ id }`. A missing `before` then reads `leg "Col", before: the code block is missing. Add the old track in a code block.`
 
 ## Next
 

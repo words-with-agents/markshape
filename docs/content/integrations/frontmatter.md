@@ -15,7 +15,7 @@ An agent skill is a `SKILL.md` whose front matter needs a `name` in lowercase wi
 import * as m from "markshape";
 
 export const Skill = m.frontmatter({
-  name: m.pipe(m.string(), m.pattern(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes.")),
+  name: m.pipe(m.string(), m.regex(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes.")),
   description: m.pipe(m.string(), m.maxLength(1024)),
   license: m.optional(m.string()),
 });
@@ -79,5 +79,5 @@ When the body has a shape too, use [`m.block`](/guide/schemas) with both `props`
 ## Next
 
 - [Plain Markdown](/integrations/markdown), give the body a shape too
-- [Issues](/guide/issues), look up `pattern` and `prop-unknown`
+- [Issues](/guide/issues), look up `regex` and `prop-unknown`
 - [Command line](/integrations/cli), check every skill file in a repository

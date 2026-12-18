@@ -100,7 +100,7 @@ function propSchema(prop: Prop): JsonSchema {
     const { type, value, regex }: ActionView = action;
     if (type === "minLength" && value !== undefined) out.minLength = value;
     if (type === "maxLength" && value !== undefined) out.maxLength = value;
-    if (type === "pattern" && regex) out.pattern = regex.source;
+    if (type === "regex" && regex) out.pattern = regex.source;
     if (type === "url") out.format = "uri-reference";
     if (type === "integer") out.type = "integer";
     if (type === "minValue" && value !== undefined) out.minimum = value;

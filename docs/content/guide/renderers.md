@@ -15,7 +15,7 @@ export type Trail = m.InferOutput<typeof TrailCard>;
 //   variant: "plain" | "outline";
 //   title: string;
 //   stats: { label: string; value: Nodes }[];
-//   body: Rest;
+//   body: RichText;
 // }
 ```
 
@@ -33,7 +33,7 @@ if (result.success) render(result.output);
 
 ## Vue
 
-A single-file component declares its props with `propsOf`, which builds them from the schema. Each prop and each fragment is a prop, typed as in `Trail`, and the `m.rest()` key is the default slot.
+A single-file component declares its props with `propsOf`, which builds them from the schema. Each prop and each fragment is a prop, typed as in `Trail`, and the `m.richText()` key is the default slot.
 
 ```vue [TrailCard.vue]
 <script setup lang="ts">
@@ -82,7 +82,7 @@ const { body, ...props } = result.output;
 | `m.optional(atom)` | not required |
 | `m.optional(atom, fallback)` | not required, with the fallback as its default |
 | a Standard Schema prop | the type its JSON Schema names, or any value; not required |
-| `m.rest()` | no prop: it is the default slot |
+| `m.richText()` | no prop: it is the default slot |
 | a key of a variant | not required, since another variant may not have it |
 
 ::warning
@@ -91,7 +91,7 @@ const { body, ...props } = result.output;
 
 ## React
 
-`Props<T>` is the output with the `m.rest()` key replaced by `children`. Spread the output and pass the body through `Nodes`.
+`Props<T>` is the output with the `m.richText()` key replaced by `children`. Spread the output and pass the body through `Nodes`.
 
 ```tsx [TrailCard.tsx]
 import { Nodes, type Props } from "markshape/react";
@@ -163,7 +163,7 @@ For the card on the [Introduction](/guide) page, the three components render the
 
 | Prop | Holds |
 | --- | --- |
-| `of` | a list of nodes: the output of `m.inline()`, `m.quote()` or `m.rest()` |
+| `of` | a list of nodes: the output of `m.richText()`, `m.quote()` or `m.richText()` |
 | `components` | the component of each block that can sit inside the nodes, by block name |
 
 A body can hold another block. `Nodes` renders it with the component you register under its name. That component gets the block's props as written, not parsed, and the block's content as children (the default slot in Vue, the `children` snippet in Svelte).
@@ -184,13 +184,13 @@ A block with no registered component still shows its content. To check a nested 
 
 | Entry | `Props<T>` |
 | --- | --- |
-| `markshape/vue` | `T` without the `m.rest()` key, which is the default slot |
-| `markshape/react` | `T` without the `m.rest()` key, plus `children?: ReactNode` |
-| `markshape/svelte` | `T` without the `m.rest()` key, plus `children?: Snippet` |
+| `markshape/vue` | `T` without the `m.richText()` key, which is the default slot |
+| `markshape/react` | `T` without the `m.richText()` key, plus `children?: ReactNode` |
+| `markshape/svelte` | `T` without the `m.richText()` key, plus `children?: Snippet` |
 
-A [nested block](/guide/schemas#nested-blocks) stays a prop: an object for `m.child`, a list for `m.children`. Its own `m.rest()` key is a list of nodes, which the component draws with `Nodes`.
+A [nested block](/guide/schemas#nested-blocks) stays a prop: an object for a block schema, a list for `m.array`. Its own `m.richText()` key is a list of nodes, which the component draws with `Nodes`.
 
-Each entry also exports the types `Nodes`, `Node` and `Rest`. `markshape/vue` has `propsOf` too, because a single-file component cannot take `Props<T>` in `defineProps`.
+Each entry also exports the types `Nodes`, `Node` and `RichText`. `markshape/vue` has `propsOf` too, because a single-file component cannot take `Props<T>` in `defineProps`.
 
 ## TypeScript
 

@@ -49,7 +49,7 @@ Download [the map](/maps/marmot.pdf) before you lose signal.
 Props and fragments are written in schema order, so the body now comes after the list. `variant` is left out because `"plain"` is its fallback. Reading the output with `comark().read` and `safeParse` gives the same data again.
 
 ::note
-`write` takes the type `m.InferInput<typeof TrailCard>`: the output, with a plain list of nodes for the `m.rest()` key. A body from a parsed block fits, and so does one you build by hand, such as `body: []`.
+`write` takes the type `m.InferInput<typeof TrailCard>`: the output, with a plain list of nodes for the `m.richText()` key. A body from a parsed block fits, and so does one you build by hand, such as `body: []`.
 ::
 
 ## Props that are not strings
@@ -110,7 +110,7 @@ Download [the map](/maps/marmot.pdf) before you lose signal.
 
 ## Nodes to Markdown
 
-`m.stringify(nodes)` turns a list of nodes into Markdown text. Use it for the output of `m.inline()`, `m.quote()` or `m.rest()` when you need text and not a rendered component, such as a search index or a plain-text preview.
+`m.stringify(nodes)` turns a list of nodes into Markdown text. Use it for the output of `m.richText()`, `m.quote()` or `m.richText()` when you need text and not a rendered component, such as a search index or a plain-text preview.
 
 ```ts
 m.stringify([
@@ -133,7 +133,7 @@ Download [the map](/maps/marmot.pdf) before you lose **signal**.
 
 ## Where it is used
 
-- [`library().prompt()`](/guide/prompt) writes each schema's `example` with `write`, so the example an agent reads is Markdown the schema accepts.
+- [`prompt()`](/guide/prompt) writes each schema's `example` with `write`, so the example an agent reads is Markdown the schema accepts.
 - An agent that returns data as JSON can have its answer written as Markdown and stored in a file a person can edit.
 - A migration can read old Markdown with one schema and write it with another.
 

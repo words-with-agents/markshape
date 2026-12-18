@@ -30,7 +30,7 @@ import {
 import { entriesOf, isRecord, UNREADABLE } from "./attrs.ts";
 import { besideText, countWords, inlineOf, plainText, soundNodes, tidyInline } from "./nodes.ts";
 import { isPromiseLike, isStandardSchema, type StandardSchemaV1 } from "./standard.ts";
-import type { Block, Issue, IssueCode, Node, Nodes, Rest, Result } from "./types.ts";
+import type { Block, Issue, IssueCode, Node, Nodes, Result, RichText } from "./types.ts";
 
 type Emit = (
   code: IssueCode,
@@ -161,10 +161,10 @@ interface Written {
   readonly written: readonly string[] | undefined;
 }
 
-/** The `required` of a pipe: the sentence and the rule of the issue when the value is missing. */
+/** The `missing` of a pipe: the sentence and the rule of the issue when the value is missing. */
 function ownMissing(atom: AtomView): { fix?: string; rule?: string } {
   const actions: readonly ActionView[] = atom.pipe ?? [];
-  const own = actions.find((action) => action.type === "required");
+  const own = actions.find((action) => action.type === "missing");
   return {
     ...(typeof own?.fix === "string" ? { fix: own.fix } : {}),
     ...(own?.id === undefined ? {} : { rule: own.id }),
@@ -433,7 +433,7 @@ function readPart(atom: AtomView, nodes: readonly Node[], place: Place, emit: Em
   let value: unknown;
   let raw: string | undefined;
   if (atom.type === "text") value = plainText(nodes).trim();
-  else if (atom.type === "inline") value = tidyInline(nodes);
+  else if (atom.type === "richText") value = tidyInline(nodes);
   else if (atom.type === "entry") value = readEntry(atom, nodes, place, emit);
   else {
     raw = plainText(nodes).trim();
@@ -521,7 +521,7 @@ function act(
     if (error === UNREAD) return true;
     // `safeParse` never throws, so an error of the check's own is an issue that names the check.
     emit(
-      "custom",
+      "check",
       place,
       `${action.id === undefined ? "a check" : `the check \`${action.id}\``} threw ${quoted(error instanceof Error ? error.message : error)}.`,
       "Fix the check in the schema: it returns what it finds and does not throw.",
@@ -595,7 +595,7 @@ function below(
   let words = start;
   for (const key of path) {
     if (typeof key === "string") words = words === "" ? key : `${words}, ${key}`;
-    else if (atom?.type === "children") words = `${atom.schema?.name ?? ""} ${key + 1}`;
+    else if (atom?.type === "array") words = `${atom.schema?.name ?? ""} ${key + 1}`;
     else {
       const unit = atom?.type === "list" ? "item " : atom?.type === "table" ? "row " : "";
       words = `${words} ${unit}${key + 1}`.trim();
@@ -608,7 +608,7 @@ function below(
 
 /** The fix an action carries: a sentence, or one built from the value that failed. */
 function fixOf(action: ActionView, value: unknown): string {
-  // SAFETY: `pattern` and `custom` type a fix function for the value of their atom.
+  // SAFETY: `regex` and `check` type a fix function for the value of their atom.
   return typeof action.fix === "function" ? action.fix(value as never) : (action.fix ?? "");
 }
 
@@ -622,18 +622,18 @@ type Problem = [
 ];
 
 function check(action: ActionView, value: unknown, raw: string | undefined): Problem[] {
-  if (action.type !== "custom") {
+  if (action.type !== "check") {
     const problem = limitOf(action, value);
     return problem ? [problem] : [];
   }
-  // SAFETY: `pipe` types the check, the fix and the path of a `custom` for the value of its atom.
+  // SAFETY: `pipe` types the check, the fix and the path of a `check` for the value of its atom.
   const result = action.check?.(value as never, raw === undefined ? {} : { raw });
   const found = result === false ? [{}] : Array.isArray(result) ? result : [];
   if (found.length === 0) return [];
   // SAFETY: as above, `pipe` types the path function for the value of its atom.
   const path = typeof action.path === "function" ? action.path(value as never) : action.path;
   return found.map((one: CheckIssue): Problem => [
-    "custom",
+    "check",
     "",
     one.fix ?? fixOf(action, value),
     // What a check on a prop or on text was given is what was refused. A list or a whole output
@@ -669,10 +669,10 @@ function limitOf(action: ActionView, value: unknown): Problem | undefined {
         ]
       : undefined;
   }
-  if (action.type === "pattern") {
+  if (action.type === "regex") {
     // `search` ignores a regex's `lastIndex`, so one with the `g` flag gives the same answer twice.
     return action.regex && String(value).search(action.regex) < 0
-      ? ["pattern", `${quoted(value)} does not match.`, fixOf(action, value), value]
+      ? ["regex", `${quoted(value)} does not match.`, fixOf(action, value), value]
       : undefined;
   }
   if (action.type === "url") {
@@ -717,7 +717,7 @@ function sole(node: Node, type: Node["type"]): Node | undefined {
   return first?.type === type && others.length === 0 ? first : undefined;
 }
 
-/** Whether a node may stay in a rest that takes only the named blocks. */
+/** Whether a node may stay in rich text that takes only the named blocks. */
 function fits(node: Node, allowed: readonly string[]): boolean {
   return node.type !== "block" || allowed.some((name) => name === node.attrs?.name);
 }
@@ -745,7 +745,7 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
   if (atom.type === "image" || atom.type === "link") {
     return node.type === "paragraph" && sole(node, atom.type) !== undefined;
   }
-  if (atom.type === "child" || atom.type === "children") {
+  if (atom.type === "block" || atom.type === "array") {
     return node.type === "block" && node.attrs?.name === atom.schema?.name;
   }
   return node.type === atom.type;
@@ -869,7 +869,7 @@ function wanted(atom: AtomView): string {
     }
     case "code":
       return atom.lang ? `a \`\`\`${atom.lang[0] ?? ""} code block` : "a code block";
-    case "child":
+    case "block":
       return `a nested ${atom.schema?.name ?? ""} block`;
     case "image":
       return "an image";
@@ -880,7 +880,7 @@ function wanted(atom: AtomView): string {
 
 function kindName(atom: AtomView): string {
   if (atom.type === "code") return "code block";
-  return atom.type === "child" ? `${atom.schema?.name ?? ""} block` : atom.type;
+  return atom.type === "block" ? `${atom.schema?.name ?? ""} block` : atom.type;
 }
 
 /** One nested block per node, read by its own schema. Its issues are told from the parent. */
@@ -896,7 +896,7 @@ function readNested(
   let pending = false;
   for (const [index, node] of nodes.entries()) {
     if (!schema) continue;
-    const many = atom.type === "children";
+    const many = atom.type === "array";
     const inner = readBlock(
       schema,
       { name: schema.name, ...node.attrs, children: node.children ?? [], line: node.line },
@@ -922,7 +922,7 @@ function readNested(
     // What is valid in a nested block stays, as in any block: its issues say what is not.
     kept.push(inner.output);
   }
-  return { value: atom.type === "children" ? kept : kept[0], whole: true, pending };
+  return { value: atom.type === "array" ? kept : kept[0], whole: true, pending };
 }
 
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
@@ -1033,14 +1033,14 @@ function readFragments(
   const taken = new Set<Node>();
   for (const exact of [true, false]) {
     for (const [name, atom] of fragments) {
-      if (atom.type === "children") {
+      if (atom.type === "array") {
         // Every nested block of the name, so the limits of its `pipe` count them all.
         const all = children.filter((child) => !taken.has(child) && matches(atom, child, true));
         if (exact) nested.set(name, all);
         for (const node of all) taken.add(node);
         continue;
       }
-      if (atom.type === "rest" || claimed.has(name) || (!exact && atom.optional)) continue;
+      if (atom.type === "richText" || claimed.has(name) || (!exact && atom.optional)) continue;
       const node = children.find((child) => !taken.has(child) && matches(atom, child, exact));
       if (!node) continue;
       claimed.set(name, node);
@@ -1050,8 +1050,8 @@ function readFragments(
 
   const last = children.at(-1);
   const left = children.filter((child) => !taken.has(child));
-  // A rest that names its blocks keeps only those: any other block is reported and left out.
-  const allowed = fragments.find(([, atom]) => atom.type === "rest")?.[1].blocks;
+  // Rich text that names its blocks keeps only those: any other block is reported and left out.
+  const allowed = fragments.find(([, atom]) => atom.type === "richText")?.[1].blocks;
   const unknown = allowed ? left.filter((node) => !fits(node, allowed)) : [];
   const kept = unknown.length === 0 ? left : left.filter((node) => !unknown.includes(node));
   claims.set(
@@ -1059,19 +1059,19 @@ function readFragments(
     new Map(
       fragments.map(([name, atom]) => {
         const one = claimed.get(name);
-        return [name, atom.type === "rest" ? kept : (nested.get(name) ?? (one ? [one] : []))];
+        return [name, atom.type === "richText" ? kept : (nested.get(name) ?? (one ? [one] : []))];
       }),
     ),
   );
   for (const [index, [name, atom]] of fragments.entries()) {
     const blocks = nested.get(name) ?? [];
-    const node = atom.type === "children" ? blocks.at(-1) : claimed.get(name);
+    const node = atom.type === "array" ? blocks.at(-1) : claimed.get(name);
     const place: Place = { path: [name], words: name, node };
     const found: Issue[] = [];
     const emit: Emit = (...parts) => found.push(issue(context, ...parts));
 
     let read: Read | undefined;
-    if (atom.type === "rest") {
+    if (atom.type === "richText") {
       const names = [
         ...fragments.flatMap(([, other]) => (other.schema ? [other.schema.name] : [])),
         ...(allowed ?? []),
@@ -1093,10 +1093,10 @@ function readFragments(
         );
       }
       read = { value: brand(kept), whole: true };
-    } else if (atom.type === "children" || (atom.type === "child" && node)) {
+    } else if (atom.type === "array" || (atom.type === "block" && node)) {
       const inner = readNested(
         atom,
-        node && atom.type === "child" ? [node] : blocks,
+        node && atom.type === "block" ? [node] : blocks,
         place,
         partial,
         (...parts) => {
@@ -1142,12 +1142,12 @@ function readFragments(
       continue;
     }
 
-    const inside = atom.type === "child" || atom.type === "children";
+    const inside = atom.type === "block" || atom.type === "array";
     const passed =
       read?.whole === true && runPipe(atom, inside ? guard(read.value) : read.value, place, emit);
     // While a model is still writing, the last node is unfinished: its problems may be gone a token later.
     const held =
-      partial && found.length > 0 && (atom.type === "rest" ? left.at(-1) : node) === last;
+      partial && found.length > 0 && (atom.type === "richText" ? left.at(-1) : node) === last;
     if (held) pending.push(name);
     else issues.push(...found);
     // A nested block that did not read leaves no value, and a key set to `undefined` is not a valid one.
@@ -1156,7 +1156,7 @@ function readFragments(
     }
   }
 
-  if (fragments.some(([, atom]) => atom.type === "rest")) return;
+  if (fragments.some(([, atom]) => atom.type === "richText")) return;
   for (const node of left) {
     if (partial && node === last) continue;
     issues.push(
@@ -1180,15 +1180,17 @@ type KeyOf<O> = O extends unknown ? keyof O & string : never;
 
 /**
  * The top-level nodes a fragment of `output` claimed, in document order: one for most fragments,
- * every nested block for `children`, what is left for `rest`. A prop, or a fragment with no node, is
+ * every nested block for `array`, what is left for `richText`. A prop, or a fragment with no node, is
  * `[]`. The output must be the object `safeParse` returned, or a nested block's inside it.
  */
 export function nodesOf<O extends object>(output: O, key: KeyOf<O>): Nodes {
   return claims.get(output)?.get(key) ?? [];
 }
 
-function brand(nodes: Node[]): Rest {
-  // Not enumerable, so the rest still compares and spreads as a plain list of nodes.
-  // SAFETY: `defineProperty` sets the `~rest` key that its return type does not show.
-  return Object.defineProperty(nodes, "~rest", { value: true }) as Node[] & { "~rest": true };
+function brand(nodes: Node[]): RichText {
+  // Not enumerable, so the rich text still compares and spreads as a plain list of nodes.
+  // SAFETY: `defineProperty` sets the `~richText` key that its return type does not show.
+  return Object.defineProperty(nodes, "~richText", { value: true }) as Node[] & {
+    "~richText": true;
+  };
 }
