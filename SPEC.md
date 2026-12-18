@@ -60,7 +60,7 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 2. **Every atom.** Each atom in Shape reads its node and reports its own issue codes. `test/atoms.test.ts`
 3. **Keep what is valid.** `- Climb 320 m` gives one `entry-separator` issue at `["stats", 1]`; `title` and the first stat are still in `output`. Its message is `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` `test/issues.test.ts`
 4. **Never throws.** `safeParse` returns issues for any `Block`, a malformed one included. `test/issues.test.ts`
-5. **Inferred types.** `InferOutput` gives the type above, and `Props<Trail>` moves `body` to `children`. `test/types.test-d.ts`
+5. **Inferred types.** `InferOutput` gives the type above, and `Props<Trail>` moves `body` to `children`. `test/types.test-d.ts`, `test/props.test-d.ts`
 6. **Variants.** `variant("type", […])` picks the shape whose `type` picklist holds the prop's value; no match is `variant-unknown`. `test/variant.test.ts`
 7. **Streaming.** With `{ partial: true }` a fragment that has not arrived is in `pending`, and the last node raises no issue. Without it the same block reports them. `test/partial.test.ts`
 8. **Standard Schema.** `TrailCard["~standard"].validate(block)` returns `{ value }` or `{ issues }`, and a Valibot or Zod prop validates and infers. `test/standard.test.ts`
@@ -71,7 +71,7 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 13. **Plain Markdown.** `markdown({ name }).read(source)` returns one block: front matter as props, the body as children, a line on every node. `test/markdown.test.ts`
 14. **Sections.** `markdown({ name, split: "h2" })` returns one block per `##` section, heading included, with empty props; text before the first `##` is skipped. `test/markdown.test.ts`
 15. **Front matter.** `frontmatter(props)` checks the YAML and ignores the body. `test/frontmatter.test.ts`
-16. **Renderers.** `<Nodes of>` renders bold, links and code in Vue, React and Svelte, and a nested block through `components`. `test/vue.test.ts`, `test/react.test.ts`, `test/svelte.test.ts`
+16. **Renderers.** `<Nodes of>` renders bold, links, code, lists and tables in Vue, React and Svelte, and a nested block through `components`. The three give the same HTML: an `html` node is shown as text, and a `javascript:` URL is left out of `href` and `src`. `test/vue.test.ts`, `test/react.test.ts`, `test/svelte.test.ts`
 17. **CLI check.** `markshape "docs/**/*.md"` prints one sentence per issue with `file:line` when known; `--json` prints a `Report` and nothing else. Exit 0 with no issues, 1 with issues, 2 when it cannot run. `test/cli.test.ts`
 18. **CLI prompt.** `markshape prompt trail-card` prints that block's instructions; an unknown name exits 2 and lists the known ones. `test/cli.test.ts`
 19. **The package.** Every `exports` entry has a `pack.entry`, and the core imports no parser and no framework. `test/package.test.ts`
@@ -141,6 +141,7 @@ type NodeType = "heading" | "paragraph" | "list" | "item" | "table" | "row" | "c
   | "text" | "strong" | "emphasis" | "delete" | "inlineCode" | "link" | "image" | "break"
 // value: text, inlineCode, code, html. attrs: heading { depth }, list { ordered }, item { checked }, code { lang, meta },
 // link { href, title }, image { src, alt, title }, cell { align }, block { name, props }
+// table: its children are rows and the first row is the header
 type Nodes = readonly Node[]
 interface Rest extends ReadonlyArray<Node> { readonly "~rest": true } // branded, so Props<T> finds the slot
 interface Block { name: string, props: Record<string, unknown>, children: Node[], file?: string, line?: number, open?: boolean }
@@ -153,6 +154,7 @@ markdown(options: { name: string, split?: "h2" }): Adapter
 
 // markshape/vue, markshape/react, markshape/svelte — peers: vue, react, svelte
 Nodes // component; props: { of: Nodes, components?: Record<string, Component> } for nested blocks, by name
+type Nodes // the node list too, so one import names both
 type Props<T> // react: Rest key becomes `children?: ReactNode`; svelte: `children?: Snippet`; vue: T, and the binding also fills the default slot
 
 // markshape/schema
@@ -166,6 +168,7 @@ interface Report { schema: typeof REPORT_SCHEMA, files: number, blocks: number, 
 
 - **The core** (`src/index.ts` and what it imports) depends on no parser and no framework. Adapters turn source into `Block`s; only they import `comark`, an mdast parser or `yaml`.
 - **Messages** are built by the core: block name, its label (the first heading, else a `title` prop), the path in words, what is wrong, the fix. `pattern` and `custom` supply their own fix.
+- **The renderers** share `src/draw.ts`, which turns nodes into tags as plain data, so each binding only creates elements. A block with no entry in `components` renders its content. `markshape/svelte` ships `Nodes.svelte` as source, which the app compiles with its own Svelte.
 - **`partial`** holds back `fragment-missing` and `prop-missing` into `pending`, and every issue on the block's last node. `success` is `false` while anything is pending.
 - **The CLI** loads `markshape.config.ts` from the current folder with Node's own type stripping, checks fences with `blocks` and whole files with `files`, and ignores fences whose name no schema has. Output goes through readerly.
 

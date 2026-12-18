@@ -51,6 +51,7 @@
     },
     "./svelte": {
       "types": "./dist/svelte.d.mts",
+      "svelte": "./dist/svelte.mjs",
       "default": "./dist/svelte.mjs"
     },
     "./schema": {
@@ -78,14 +79,37 @@
     "prepare": "vp config"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "glosslint": "catalog:",
     "knip": "catalog:",
     "publint": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "svelte": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite-doctor": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "vue": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "svelte": "^5.0.0",
+    "vue": "^3.3.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=22.20.0"

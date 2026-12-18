@@ -4,14 +4,21 @@ packages:
 catalogMode: prefer
 
 catalog:
+  "@sveltejs/vite-plugin-svelte": ^7.3.3
   "@types/node": ^26.6.6
+  "@types/react": ^19.3.4
+  "@types/react-dom": ^19.3.0
   glosslint: ^0.2.3
   knip: ^6.50.0
   publint: ^0.3.25
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  svelte: ^5.61.1
   tsrs: 0.20.1-ts7.1.0-beta
   typescript: ^7.0.2
   vite-doctor: ^0.3.3
   vite-plus: ^1.4.0
+  vue: ^3.5.47
 
 minimumReleaseAgeExclude:
   # words-with-agents publishes these.

@@ -25,6 +25,7 @@ markshape lets the author of a Markdown component describe it once: one schema c
 
 - The public API is the entries in `vite.config.ts` (`pack.entry`). A new subpath needs an entry there, an `exports` entry in `package.json` and a line in `knip.jsonc`; `test/package.test.ts` fails when the first two differ.
 - `pnpm lint:words` checks `README.md` only. The unit that adds `docs/` adds `docs/content` to it, `docs` to `pnpm-workspace.yaml` and `knip.jsonc`, and the `fmt` and `lint` ignores to `vite.config.ts`.
+- `src/svelte/Nodes.svelte` is not compiled: a plugin in `pack.plugins` copies it to `dist/svelte/` and points its `.ts` imports at the built `.mjs` files. It is plain JavaScript, because the app that compiles it does not see `src/types.ts`.
 - The core and the renderers run in a browser, although `pack.platform` is `node` (the `neutral` platform cannot resolve the bin's `node:` imports). `src/cli.ts` and what only it imports are the one place for `node:` modules.
 
 ## Quick checks
