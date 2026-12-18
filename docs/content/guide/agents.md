@@ -62,7 +62,18 @@ With `- Climb 320 m` in the file, the script prints one line and exits with 1:
 trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".
 ```
 
-The [command line](/integrations/cli) does this for a whole folder.
+## Or use the command and the skill
+
+With a [`markshape.config.ts`](/integrations/cli#the-config) in the project, the command does both steps with no script: `npx markshape prompt trail-card` prints the instructions, and `npx markshape` checks every Markdown file and exits with 1 while an issue is left.
+
+```txt
+$ npx markshape
+✖ 1 error in 3 files, 4 blocks
+
+error entry-separator  docs/trails.md:5  trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".
+```
+
+The package ships a skill, [`skills/markshape/SKILL.md`](https://github.com/words-with-agents/markshape/blob/main/skills/markshape/SKILL.md), that tells a coding agent when to run each of the two.
 
 ## The loop
 

@@ -17,12 +17,6 @@ A component whose content lives in Markdown gets described three times: in a han
 
 ## Install
 
-<!-- markshape:later the npx line is checked against a run of the published command by the CLI unit -->
-
-```sh
-npx markshape
-```
-
 ```sh
 npm install markshape
 ```
@@ -31,7 +25,7 @@ Node.js 22.20 or later. The [Comark adapter](https://markshape.wordswithagents.c
 
 ## Use
 
-Write the schema of a block. This one is a trail card: a heading, then one stat per bullet as `Label: value`.
+Write the schema of a block in `markshape.config.ts`. This one is a trail card: a heading, then one stat per bullet as `Label: value`.
 
 ```ts
 import * as m from "markshape";
@@ -53,43 +47,42 @@ export const TrailCard = m.block("trail-card", {
   },
 });
 export type Trail = m.InferOutput<typeof TrailCard>;
+
+export default m.defineConfig({ blocks: [TrailCard] });
 ```
 
-Then check a block. The second stat of this one has no colon:
+Then check your Markdown. The second stat of this card has no colon:
 
-```ts
-import { comark } from "markshape/comark";
-
-const [block] = await comark().read(`::trail-card{variant="outline"}
+<!-- prettier-ignore -->
+```md
+::trail-card{variant="outline" href="/routes/marmot-ridge"}
 ## Marmot Ridge
+
+Download [the map](/maps/marmot.pdf) before you lose signal.
 
 - Distance: **8** km
 - Climb 320 m
-::`);
-const result = m.safeParse(TrailCard, block);
-
-console.log(result.issues[0].message);
-console.log(result.output.title, result.output.stats.length);
+::
 ```
-
-<!-- markshape:later replace this script and its output with `npx markshape` on a file and the output of that run, once the CLI unit lands -->
 
 ```txt
-trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".
-Marmot Ridge 1
+$ npx markshape
+✖ 1 error in 3 files, 4 blocks
+
+error entry-separator  docs/trails.md:5  trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".
 ```
 
-`safeParse` never throws. It names the fix in one sentence and keeps what is valid, so the title and the first stat are still in `output`. The same schema also gives you:
+That is a run in [`examples/basic`](./examples/basic), which has this schema and two for whole files. The [command](https://markshape.wordswithagents.com/integrations/cli) names the fix in one sentence, exits with 1, and prints a report for programs with `--json`. In code, `m.safeParse(TrailCard, block)` returns the same sentence, never throws and keeps what is valid. The same schema also gives you:
 
 - [Types](https://markshape.wordswithagents.com/guide/renderers) for a Vue, React or Svelte component, and a `Nodes` component for the inline Markdown.
-- [Agent instructions](https://markshape.wordswithagents.com/guide/prompt) from `m.library([TrailCard]).prompt()`.
+- [Agent instructions](https://markshape.wordswithagents.com/guide/prompt) from `npx markshape prompt trail-card`.
 - [Markdown from data](https://markshape.wordswithagents.com/guide/writing) with `m.write`, which parses back to the same data.
 - [Streaming](https://markshape.wordswithagents.com/guide/streaming): a block a model is still writing renders what has arrived.
 - Checks for [plain Markdown files](https://markshape.wordswithagents.com/integrations/markdown) and [front matter](https://markshape.wordswithagents.com/integrations/frontmatter), such as a `SKILL.md`.
 
 ## For agents
 
-Read the [For agents](https://markshape.wordswithagents.com/guide/agents) page: it has a prompt to paste, the script that prints the instructions for your blocks, and the loop that checks what you wrote. Before changing this repository, read [`AGENTS.md`](./AGENTS.md).
+Load the skill, [`skills/markshape/SKILL.md`](./skills/markshape/SKILL.md): it says when to run `markshape prompt` and `markshape`, and how to act on an issue. The [For agents](https://markshape.wordswithagents.com/guide/agents) page has a prompt to paste and the loop that checks what you wrote. Before changing this repository, read [`AGENTS.md`](./AGENTS.md).
 
 ## License
 

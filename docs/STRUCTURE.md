@@ -23,9 +23,9 @@ The sidebar has two sections, `guide/` and `integrations/`. The pages of `guide/
 | `index.md` | home | | The hero with the agent prompt, the install line, a block with a mistake and its issue, and six cards. |
 | `guide/index.md` | entry | Start | The problem, the trail card and its schema, what one schema gives, and when to use MDX, Markdoc or a validator alone. |
 | `guide/installation.md` | quick start | Start | Four steps: install, write the schema, read a fence and see one issue, fix it. |
-| `guide/agents.md` | guide | Start | The prompt, printing the instructions, a check script and the write and check loop. |
+| `guide/agents.md` | guide | Start | The prompt, printing the instructions, a check script, the command with the skill, and the write and check loop. |
 | `guide/schemas.md` | concept | Concepts | Blocks, props, fragments, the claiming rule, variants and `m.frontmatter`. The claiming rule is here and nowhere else. |
-| `guide/renderers.md` | guide | Tasks | `InferOutput`, one component per framework, `Nodes` with `components`, and `Props` per entry. |
+| `guide/renderers.md` | guide | Tasks | `InferOutput`, one component per framework with `propsOf` for a Vue single-file component, `Nodes` with `components`, and `Props` per entry. |
 | `guide/prompt.md` | guide | Tasks | `library().prompt()` output, `example`, `only`, the adapter option, variants, and the members of a library. |
 | `guide/writing.md` | guide | Tasks | `write` with both adapters, props that are not strings, and `stringify`. |
 | `guide/streaming.md` | guide | Tasks | `partial` on `read` and on `safeParse`, `pending`, and one stream row by row. |
@@ -36,4 +36,4 @@ The sidebar has two sections, `guide/` and `integrations/`. The pages of `guide/
 | `integrations/markdown.md` | guide | | A whole file, files and lines, `split: "h2"`, writing a file, and the options. |
 | `integrations/frontmatter.md` | guide | | `m.frontmatter` on a `SKILL.md`. |
 | `integrations/comark-ui.md` | concept | | How a hand-written reader of a comark-ui block maps to a schema. No claim about the port, which lives in that repository. |
-| `integrations/cli.md` | reference | | What `SPEC.md` fixes for the command: config, arguments, the JSON report and exit codes. Captured output comes with the CLI. |
+| `integrations/cli.md` | reference | | The command run in `examples/basic` with its real output, the config, arguments, lines for fences, the JSON report, `prompt`, exit codes and the skill. `test/example.test.ts` pins every output. |
