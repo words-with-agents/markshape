@@ -23,9 +23,9 @@ import {
   type InferOutput,
   type Shape,
 } from "./model.ts";
-import { isRecord } from "./attrs.ts";
+import { entriesOf, isRecord, UNREADABLE } from "./attrs.ts";
 import { countWords, inlineOf, plainText, soundNodes, tidyInline } from "./nodes.ts";
-import { isPromiseLike, isStandardSchema } from "./standard.ts";
+import { isPromiseLike, isStandardSchema, type StandardSchemaV1 } from "./standard.ts";
 import type { Block, Issue, IssueCode, Node, Nodes, Rest, Result } from "./types.ts";
 
 type Emit = (
@@ -69,7 +69,7 @@ export function readBlock(
   // A block can come from an adapter outside this package or from a model's half-written output,
   // so its shape is checked once here and the readers below trust it.
   const source = isRecord(input) ? input : {};
-  const props = new Map(Object.entries(isRecord(source.props) ? source.props : {}));
+  const props = entriesOf(source.props);
   const children = soundNodes(source.children);
 
   const context: Context = {
@@ -82,7 +82,7 @@ export function readBlock(
   const pending: string[] = [];
   const output: Record<string, unknown> = {};
   const emit: Emit = (...parts) => issues.push(issue(context, ...parts));
-  const unbound = new Map(Object.entries(isRecord(source.unbound) ? source.unbound : {}));
+  const unbound = entriesOf(source.unbound);
 
   const shape = pickShape(schema, props, partial, pending, emit);
   if (shape) {
@@ -155,9 +155,20 @@ function readProps(
     const place: Place = { path: [key], words: key };
     const raw = props.get(key);
     if (unbound.has(key)) continue;
+    if (raw === UNREADABLE) {
+      emit("prop-invalid", place, "its value cannot be read.", "Write the value in the block.");
+      continue;
+    }
     if (isStandardSchema(prop)) {
-      const result = prop["~standard"].validate(raw);
-      if (isPromiseLike(result)) {
+      const result = validated(prop, raw);
+      if (result === undefined) {
+        emit(
+          "prop-invalid",
+          place,
+          "its validator threw.",
+          "Write a value the validator can read.",
+        );
+      } else if (isPromiseLike(result)) {
         emit(
           "prop-invalid",
           place,
@@ -205,6 +216,18 @@ function readProps(
           ? `Remove it, or use one of ${names.join(", ")}.`
           : `Did you mean \`${near}\`?`,
     );
+  }
+}
+
+function validated(
+  prop: StandardSchemaV1,
+  raw: unknown,
+): ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined {
+  try {
+    return prop["~standard"].validate(raw);
+  } catch {
+    // Another library's validator met a value it cannot read, such as a revoked proxy.
+    return undefined;
   }
 }
 

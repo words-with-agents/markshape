@@ -1,4 +1,5 @@
 import { expect, test } from "vite-plus/test";
+import * as v from "valibot";
 import * as m from "../src/index.ts";
 import {
   TrailCard,
@@ -273,4 +274,27 @@ test("says what a missing fragment is and where it goes", () => {
     'guide "Marmot Ridge", prices: the table is missing. Add a table with the columns hut, price after the code block.',
     'guide "Marmot Ridge", map: the image is missing. Add an image after the code block.',
   ]);
+});
+
+test("a bound value that throws when it is read is an issue, and nothing throws", () => {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const Card = m.block("card", {
+    props: { ink: m.string(), size: m.number(), mode: m.picklist(["a", "b"]), any: v.string() },
+  });
+  const props = { ink: proxy, size: proxy, mode: proxy, any: proxy };
+  Object.defineProperty(props, "extra", { enumerable: true, get: () => proxy.x });
+
+  const result = m.safeParse(Card, { name: "card", props, children: [] });
+
+  expect(result.issues.map((issue) => [issue.code, issue.path[0]])).toEqual([
+    ["prop-invalid", "ink"],
+    ["prop-invalid", "size"],
+    ["prop-invalid", "mode"],
+    ["prop-invalid", "any"],
+    ["prop-unknown", "extra"],
+  ]);
+  expect(result.issues[0]?.message).toBe(
+    "card, ink: a value that cannot be read is not text. Put it in quotes.",
+  );
 });

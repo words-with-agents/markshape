@@ -395,3 +395,27 @@ test("keeps what did not resolve when a block with a nested one is written and r
     'deck, card 1, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.',
   ]);
 });
+
+test("a binding whose data throws is unbound, `__proto__` stays a prop and an unsafe bound URL is left out", () => {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const data = { data: { v: proxy, deep: proxy } };
+  const node: ComarkNode = [
+    "card",
+    {
+      ":ink": "data.v",
+      ":size": "data.deep.x",
+      ":__proto__": '"y"',
+      href: "/a",
+      ":href": '"javascript:alert(1)"',
+      ":src": '"/b.png"',
+    },
+  ];
+
+  const block = adapter.from(node, { data });
+
+  expect(Object.keys(block.props)).toEqual(["ink", "__proto__", "href", "src"]);
+  expect(block.props.href).toBe("/a");
+  expect(block.unbound).toEqual({ size: "data.deep.x" });
+  expect(() => safeParse(Card, block)).not.toThrow();
+});
