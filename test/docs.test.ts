@@ -2,7 +2,7 @@
 // output asserted here, so a change that breaks a test changes a page.
 import { createMarkdownParser, type ElementNode as ComarkElement } from "comark";
 import * as m from "markshape";
-import { comark, sourceOf } from "markshape/comark";
+import { comark, sourceOf, sourcesOf } from "markshape/comark";
 import { markdown } from "markshape/markdown";
 import { Nodes as ReactNodes, type Props as ReactProps } from "markshape/react";
 import { Nodes as VueNodes } from "markshape/vue";
@@ -1200,4 +1200,30 @@ test("schemas: a check that throws is an issue that names it", () => {
   expect(
     m.safeParse(Stage, { name: "stage", props: {}, children: [title] }).issues[0]?.message,
   ).toContain('stage "Marmot Ridge": the check `in-order` threw "no stage".');
+});
+
+test("an unsafe bound value is reported, and loose text leads to Comark's own children", async () => {
+  const Screenshot = m.block("screenshot", {
+    props: { src: m.string(), alt: m.string(), href: m.optional(m.string()) },
+  });
+  const [block] = await comark().read(
+    `::screenshot{src="a.png" alt="A" href="https://safe.example" :href='"javascript:alert(1)"'}\n::`,
+  );
+  const result = m.safeParse(Screenshot, block!);
+
+  expect(block?.unsafe).toEqual({ href: "javascript:alert(1)" });
+  expect(result.output.href).toBe("https://safe.example");
+  expect(result.issues.map(({ code, received, message }) => [code, received, message])).toEqual([
+    [
+      "prop-unsafe",
+      "javascript:alert(1)",
+      'screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out as unsafe. Bind an http or https URL, or a path.',
+    ],
+  ]);
+
+  const Annotation = m.block("annotation", { fragments: { note: m.rest() } });
+  const [node] = (await createMarkdownParser()(":::annotation\nNote **b**\n:::")).nodes;
+  const { output } = m.safeParse(Annotation, comark().from(node as ComarkElement));
+  expect(sourcesOf(output.note ?? [])).toEqual(["Note ", ["strong", {}, "b"]]);
+  expect(output.note?.map((one) => sourceOf(one))).toEqual([undefined]);
 });

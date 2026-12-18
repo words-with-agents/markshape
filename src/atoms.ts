@@ -6,6 +6,7 @@ import type {
   BlockSchema,
   CheckIssue,
   Fragment,
+  InferFailed,
   InferOutput,
   Kind,
   Part,
@@ -131,12 +132,14 @@ export function table(
 }
 
 /** One nested block of the schema's name, read by that schema. */
-export function child<S extends BlockSchema>(schema: S): Fragment<InferOutput<S>> {
+export function child<S extends BlockSchema>(schema: S): Fragment<InferOutput<S>, InferFailed<S>> {
   return Object.freeze({ kind: "fragment", type: "child", schema });
 }
 
 /** Every nested block of the schema's name, in document order. None is an empty list. */
-export function children<S extends BlockSchema>(schema: S): Fragment<InferOutput<S>[]> {
+export function children<S extends BlockSchema>(
+  schema: S,
+): Fragment<InferOutput<S>[], InferFailed<S>[]> {
   return Object.freeze({ kind: "fragment", type: "children", schema });
 }
 
@@ -179,12 +182,17 @@ export function rest(): Fragment<Rest> {
 }
 
 /** Without a fallback the output may be `undefined`; with one it never is. */
-export function optional<K extends Kind, O>(schema: Atom<K, O>): Atom<K, O | undefined>;
-export function optional<K extends Kind, O>(schema: Atom<K, O>, fallback: NoInfer<O>): Atom<K, O>;
-export function optional<K extends Kind, O>(
-  schema: Atom<K, O>,
+export function optional<K extends Kind, O, F = O>(
+  schema: Atom<K, O, F>,
+): Atom<K, O | undefined, F | undefined>;
+export function optional<K extends Kind, O, F = O>(
+  schema: Atom<K, O, F>,
+  fallback: NoInfer<O>,
+): Atom<K, O, F>;
+export function optional<K extends Kind, O, F = O>(
+  schema: Atom<K, O, F>,
   fallback?: O,
-): Atom<K, O | undefined> {
+): Atom<K, O | undefined, F | undefined> {
   return Object.freeze({ ...schema, optional: true as const, fallback });
 }
 
@@ -256,7 +264,8 @@ type Path = readonly (string | number)[];
  * `fix` is the message, so it says what to write. As a function it gets the value that failed.
  * `id` is the issue's `rule`, which tells a consumer which of its checks failed. `path` says where
  * in the value the problem is, which a check on a whole block needs. A check that finds several
- * problems returns one `{ path, fix, received }` each, and what one leaves out comes from here.
+ * problems returns one `{ path, fix, received, id }` each, and what one leaves out comes from
+ * here. A check on a string, a number or a boolean gives that value as `received`.
  */
 export function custom<I>(
   check: (value: I) => boolean | readonly CheckIssue[],

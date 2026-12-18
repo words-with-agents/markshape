@@ -85,11 +85,24 @@ card, title: `:title` points at frontmatter.name, which is not in the data. Fix 
 
 A value that is JSON, such as `:count="3"`, needs no data.
 
+Comark leaves out a bound value that is unsafe where it lands, such as a `javascript:` link in `href`. The block records it in `unsafe`, and `safeParse` reports it as `prop-unsafe`:
+
+```md
+::screenshot{src="a.png" alt="A" href="https://safe.example" :href='"javascript:alert(1)"'}
+::
+```
+
+```txt
+screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out as unsafe. Bind an http or https URL, or a path.
+```
+
+The block has `unsafe: { href: "javascript:alert(1)" }`, and the issue has that value as `received`. The unsafe value never reaches `output`. Here `output.href` is `"https://safe.example"`, the value written beside it. With no other value the prop is left out, and `prop-unsafe` is its only issue.
+
 ## What the adapter does not know
 
 - **Lines.** Comark's tree has no positions, so a block has no `line` and an issue has none either. The [Markdown adapter](/integrations/markdown) gives lines for whole files.
 - **Fences named like an HTML tag.** `::a` or `::code` reads as that tag and not as a block, because Comark's tree does not tell them apart. Give a block a name that is not an HTML tag.
-- **Unsafe links.** Comark removes a `javascript:` link before markshape reads the block, so [`m.url()`](/guide/atoms#actions) has nothing to report for it. The prop is gone by the time markshape reads the block. A bound prop follows the same rule: `:href='"javascript:…"'` is left out as Comark's renderers leave it out.
+- **Unsafe links that are not bound.** Comark removes `href="javascript:…"` before markshape reads the block, so [`m.url()`](/guide/atoms#actions) has nothing to report for it. A [bound prop](#bound-props) is reported, because `read` notes each binding before Comark removes it. `from` reads a node another parser made, so it reports only a binding that node still has.
 
 ## A node you already hold
 
@@ -147,7 +160,28 @@ const [code] = m.nodesOf(output, "code");
 const pre = sourceOf(code); // the `pre` element, with Shiki's spans
 ```
 
-`nodesOf` takes the output `safeParse` returned, or a nested block inside it. A copy of the output has no nodes. The same holds for `m.rest()` and for a nested block that has an issue, and loose text a renderer unwrapped leads to the paragraph around it.
+`nodesOf` takes the output `safeParse` returned, or a nested block inside it. A copy of the output has no nodes. The same holds for `m.rest()` and for a nested block that has an issue.
+
+### Loose text
+
+Comark's parser drops the paragraph around the only line of a block. The children of `:::annotation` below are the text and the bold element, with no `p`:
+
+```md
+:::annotation
+Note **b**
+:::
+```
+
+markshape reads that line as a paragraph node, so `m.rest()` and `m.paragraph()` work the same for one line and for two. That paragraph has no Comark element, and `sourceOf` gives `undefined` for it. `sourcesOf(nodes)` gives the Comark children of a list of nodes as Comark holds them:
+
+```ts
+import { sourcesOf } from "markshape/comark";
+
+const { output } = m.safeParse(Annotation, comark().from(node));
+sourcesOf(output.note); // ["Note ", ["strong", {}, "b"]]
+```
+
+A paragraph that Comark keeps, as in a block with two of them, is given as its `p` element. `read` parses with every paragraph kept, so its nodes always lead to a `p`.
 
 ## Streaming
 

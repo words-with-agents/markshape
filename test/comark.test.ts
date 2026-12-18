@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createMarkdownParser } from "comark";
 import { expect, test } from "vite-plus/test";
-import { comark, sourceOf, type ComarkNode } from "../src/comark.ts";
+import { comark, sourceOf, sourcesOf, type ComarkNode } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import { safeParse } from "../src/index.ts";
 import { hasLine, paragraph, text } from "./nodes.ts";
@@ -396,7 +396,7 @@ test("keeps what did not resolve when a block with a nested one is written and r
   ]);
 });
 
-test("a binding whose data throws is unbound, `__proto__` stays a prop and an unsafe bound URL is left out", () => {
+test("a binding whose data throws is unbound, `__proto__` stays a prop and an unsafe bound URL is noted", () => {
   const { proxy, revoke } = Proxy.revocable({}, {});
   revoke();
   const data = { data: { v: proxy, deep: proxy } };
@@ -417,6 +417,7 @@ test("a binding whose data throws is unbound, `__proto__` stays a prop and an un
   expect(Object.keys(block.props)).toEqual(["ink", "__proto__", "href", "src"]);
   expect(block.props.href).toBe("/a");
   expect(block.unbound).toEqual({ size: "data.deep.x" });
+  expect(block.unsafe).toEqual({ href: "javascript:alert(1)" });
   expect(() => safeParse(Card, block)).not.toThrow();
 });
 
@@ -438,7 +439,93 @@ test("leads from the rest and from a nested block's output to their Comark eleme
   expect(tags(output.caption ?? [])).toEqual(["p", "ul"]);
   expect(tags(m.nodesOf(output, "marks"))).toEqual(["mark"]);
   const [mark] = output.marks ?? [];
-  expect(m.nodesOf(mark!, "note").map((one) => sourceOf(one))).toEqual([
-    ["p", {}, "Loose ", ["strong", {}, "text"]],
+  // Loose text has no element of its own, so it is given as Comark holds it: with no paragraph.
+  const note = m.nodesOf(mark!, "note");
+  expect(note.map((one) => sourceOf(one))).toEqual([undefined]);
+  expect(sourcesOf(note)).toEqual(["Loose ", ["strong", {}, "text"]]);
+  expect(sourcesOf(note)[1]).toBe(node[2]?.[3]);
+  expect(sourcesOf(output.caption ?? [])).toEqual([node[3], node[4]]);
+});
+
+test("gives the children Comark parsed, with a paragraph only where Comark keeps one", async () => {
+  const Note = m.block("annotation", { fragments: { note: m.rest() } });
+  const parse = createMarkdownParser();
+  const read = async (source: string): Promise<[unknown[], unknown[]]> => {
+    const [node] = (await parse(source)).nodes;
+    const { output } = safeParse(Note, adapter.from(node as ComarkNode));
+    return [sourcesOf(output.note ?? []), (node as ComarkNode).slice(2)];
+  };
+
+  const [loose, own] = await read(":::annotation\nNote **b**\n:::");
+  expect(own).toEqual(["Note ", ["strong", {}, "b"]]);
+  expect(loose).toEqual(own);
+
+  const [two, both] = await read(":::annotation\nNote **b**\n\nSecond\n:::");
+  expect(both).toEqual([
+    ["p", {}, "Note ", ["strong", {}, "b"]],
+    ["p", {}, "Second"],
   ]);
+  expect(two).toEqual(both);
+
+  // `read` parses with every paragraph kept, so the paragraph is an element of the tree it read.
+  const [block] = await adapter.read(":::annotation\nNote **b**\n:::");
+  expect(sourcesOf(safeParse(Note, block!).output.note ?? [])).toEqual([["p", {}, ...own]]);
+});
+
+test("an unsafe bound value is a `prop-unsafe` issue and stays out of the output", async () => {
+  const Shot = m.block("screenshot", {
+    props: { src: m.string(), alt: m.string(), href: m.optional(m.string()) },
+  });
+  const fence = (attrs: string): string => `::screenshot{src="a.png" alt="A" ${attrs}}\n::`;
+  const bound = `:href='"javascript:alert(1)"'`;
+
+  const [block] = await adapter.read(fence(`href="https://safe.example" ${bound}`));
+  expect(block?.unsafe).toEqual({ href: "javascript:alert(1)" });
+  const beside = safeParse(Shot, block!);
+  // The written value is what Comark's renderers pass on, so it stays.
+  expect(beside.output).toEqual({ src: "a.png", alt: "A", href: "https://safe.example" });
+  expect(beside.issues).toEqual([
+    {
+      code: "prop-unsafe",
+      message:
+        'screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out as unsafe. Bind an http or https URL, or a path.',
+      path: ["href"],
+      block: "screenshot",
+      where: "href",
+      problem: '`:href` gives "javascript:alert(1)", which Comark leaves out as unsafe.',
+      fix: "Bind an http or https URL, or a path.",
+      received: "javascript:alert(1)",
+    },
+  ]);
+
+  // Alone it is the one issue: the prop is not also missing.
+  const Linked = m.block("screenshot", {
+    props: { src: m.string(), alt: m.string(), href: m.string() },
+  });
+  const [alone] = await adapter.read(fence(bound));
+  const lone = safeParse(Linked, alone!);
+  expect(lone.output).toEqual({ src: "a.png", alt: "A" });
+  expect(lone.issues.map(({ code, path }) => [code, path])).toEqual([["prop-unsafe", ["href"]]]);
+
+  // A path into the data is refused by the same rule, in a nested block and while streaming too.
+  const Page = m.block("page", { fragments: { shots: m.children(Linked) } });
+  const data = { data: { link: "javascript:alert(2)" } };
+  const nested = `::page\n:::screenshot{src="a.png" alt="A" :href="data.link"}\n:::\n::`;
+  for (const partial of [false, true]) {
+    const [page] = await adapter.read(nested, { data, partial });
+    const told = safeParse(Page, page!);
+    expect(told.output).toEqual({ shots: [{ src: "a.png", alt: "A" }] });
+    expect(told.issues.map(({ code, path, received }) => [code, path, received])).toEqual([
+      ["prop-unsafe", ["shots", 0, "href"], "javascript:alert(2)"],
+    ]);
+  }
+  // The nested block's node carries the note, so a parent read again from its nodes reports it.
+  const [page] = await adapter.read(nested, { data });
+  const [again] = safeParse(Page, { ...page!, children: [...page!.children] }).issues;
+  expect(again?.code).toBe("prop-unsafe");
+
+  // A safe binding leaves no note.
+  const [safe] = await adapter.read(fence(`:href='"https://safe.example"'`));
+  expect(safe?.unsafe).toBeUndefined();
+  expect(safeParse(Linked, safe!).success).toBe(true);
 });

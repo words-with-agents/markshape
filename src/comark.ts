@@ -1,9 +1,14 @@
 // `markshape/comark`: the adapter for Comark fences. Comark's tree is compact tuples,
 // `[tag, attrs, ...children]`; this maps it to the neutral nodes the core reads.
-import { autoCloseMarkdown, createMarkdownParser, createSerializedMarkdownParser } from "comark";
+import {
+  autoCloseMarkdown,
+  createMarkdownParser,
+  createSerializedMarkdownParser,
+  defineComarkPlugin,
+} from "comark";
 import type { ComarkParseFn, ElementNode, Node as ComarkChild } from "comark";
 import { escapeHtml, get, isHtmlVoidElement, resolveAttributes } from "comark/utils";
-import { defined } from "./attrs.ts";
+import { defined, entriesOf } from "./attrs.ts";
 import { tagNode } from "./nodes.ts";
 import { stringify } from "./stringify.ts";
 import type { Adapter, Block, Node } from "./types.ts";
@@ -12,6 +17,9 @@ export type { Adapter, Block } from "./types.ts";
 
 /** An element of Comark's tree, as a renderer receives it: `[tag, attrs, ...children]`. */
 export type ComarkNode = ElementNode;
+
+/** A child of a Comark element: an element, a string of text, or a comment. */
+export type { ComarkChild };
 
 /** What `comark()` returns. Comark parses asynchronously, so `read` answers with a promise. */
 export interface ComarkAdapter extends Adapter {
@@ -30,9 +38,35 @@ export interface ComarkAdapter extends Adapter {
 /** What `:prop="frontmatter.title"` reads from. */
 export type Data = Record<string, unknown>;
 
-// `autoUnwrap` would drop the paragraph around a block's only line, and `headingIds` would add
-// an `id` nobody wrote.
-const PARSER = { autoUnwrap: false, headingIds: false } as const;
+// Comark's parser removes a bound value it refuses before anyone reads the tree, so each binding
+// is noted first, under the `$` key Comark keeps for its own notes on an element. A user plugin
+// runs before Comark's `security`, which is what removes them.
+const noteBindings = defineComarkPlugin(() => ({
+  name: "markshape-bindings",
+  post(state) {
+    // A streaming parse hands back the nodes it read before, which hold their notes already.
+    note(state.tree.nodes.slice(state.reusableNodes?.length ?? 0));
+  },
+}));
+
+function note(children: readonly ComarkChild[]): void {
+  for (const child of children) {
+    if (!isElement(child)) continue;
+    const [, attrs, ...inner] = child;
+    const bound = Object.entries(attrs).filter(
+      ([key, value]) => key.startsWith(":") && typeof value === "string",
+    );
+    if (bound.length > 0) {
+      const notes: Record<string, unknown> = (attrs.$ ??= {});
+      notes.bound = Object.fromEntries(bound);
+    }
+    note(inner);
+  }
+}
+
+// `autoUnwrap` would drop the paragraph around a block's only line, and a block inside that line
+// could then not be told from a nested one. `headingIds` would add an `id` nobody wrote.
+const PARSER = { autoUnwrap: false, headingIds: false, plugins: [noteBindings()] };
 
 /** Reads every `::name{attrs}` fence of a Comark source as a block, nested ones included. */
 export function comark(): ComarkAdapter {
@@ -84,7 +118,12 @@ function toNode(block: Block): Node {
   return {
     type: "block",
     // A nested block is read from its node, so what did not resolve travels with it.
-    attrs: defined({ name: block.name, props: block.props, unbound: block.unbound }),
+    attrs: defined({
+      name: block.name,
+      props: block.props,
+      unbound: block.unbound,
+      unsafe: block.unsafe,
+    }),
     children: block.children,
   };
 }
@@ -137,8 +176,8 @@ function flow(children: readonly ComarkChild[], data: Data): Node[] {
     const content = phrasing(run, data);
     if (content.some((node) => node.type !== "text" || node.value?.trim())) {
       const read: Node = { type: "paragraph", children: content };
-      // Loose text has no element of its own, so its source is the paragraph Comark unwrapped.
-      sources.set(read, ["p", {}, ...run]);
+      // Loose text has no element of its own: its source is the children it was read from.
+      loose.set(read, run);
       nodes.push(read);
     }
     run = [];
@@ -234,12 +273,13 @@ function element(node: ElementNode, inline: boolean, data: Data): Node[] {
     case "input":
       return [];
     default: {
-      const [read, unbound] = props(tag, attrs, data);
+      const [read, unbound, refused] = props(tag, attrs, data);
       const block: Block = {
         name: tag,
         props: read,
         children: inline ? phrasing(children, data) : flow(children, data),
         ...(Object.keys(unbound).length === 0 ? {} : { unbound }),
+        ...(Object.keys(refused).length === 0 ? {} : { unsafe: refused }),
       };
       const made = toNode(block);
       blockOf.set(made, block);
@@ -305,13 +345,27 @@ function code(node: ElementNode): Node {
 // A neutral node has no token spans, so the element a node was read from stays reachable: that is
 // where a renderer finds Shiki's lines and the theme's `class` and `style`.
 const sources = new WeakMap<Node, ElementNode>();
+// The children a paragraph of loose text was read from. Comark has no element around them.
+const loose = new WeakMap<Node, readonly ComarkChild[]>();
 
 /**
  * The Comark element a node was read from: any node at the top level of a block, an item or a
  * quote, and a block inside a sentence. A code block has its highlighted lines if it has them.
+ * Loose text has no element, so its paragraph gives `undefined`: `sourcesOf` gives its children.
  */
 export function sourceOf(node: Node): ComarkNode | undefined {
   return sources.get(node);
+}
+
+/**
+ * The Comark children a list of nodes was read from, as Comark holds them: one element per node,
+ * and for loose text its strings and inline elements, with no paragraph around them.
+ */
+export function sourcesOf(nodes: readonly Node[]): ComarkChild[] {
+  return nodes.flatMap((node) => {
+    const element = sources.get(node);
+    return element ? [element] : (loose.get(node) ?? []);
+  });
 }
 
 function deepText(children: readonly ComarkChild[]): string {
@@ -340,14 +394,20 @@ function ranges(lines: readonly unknown[]): string {
   return spans.map(([start, end]) => (start === end ? `${start}` : `${start}-${end}`)).join(",");
 }
 
-// The props of a block, and the bound ones that name nothing in `data`, by the path they gave.
+// The props of a block, the bound ones that name nothing in `data`, by the path they gave, and the
+// bound ones Comark refuses, by the value they gave.
 function props(
   tag: string,
   attrs: ElementNode[1],
   data: Data,
-): [props: Record<string, unknown>, unbound: Record<string, string>] {
+): [
+  props: Record<string, unknown>,
+  unbound: Record<string, string>,
+  unsafe: Record<string, unknown>,
+] {
   const out: Record<string, unknown> = {};
   const unbound: Record<string, string> = {};
+  const refused: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(attrs)) {
     if (key === "$") continue;
     if (!key.startsWith(":")) own(out, key, value);
@@ -356,10 +416,18 @@ function props(
       const name = key.slice(1);
       const read = binding(value, data);
       if (read === undefined) own(unbound, name, value);
-      else if (!unsafe(tag, name, read)) own(out, name, read);
+      else if (unsafe(tag, name, read)) own(refused, name, read);
+      else own(out, name, read);
     }
   }
-  return [out, unbound];
+  // A binding noted before Comark's parser removed it: the parser refused it.
+  const notes: Record<string, unknown> = attrs.$ ?? {};
+  for (const [key, value] of entriesOf(notes.bound)) {
+    if (!Object.hasOwn(attrs, key) && typeof value === "string") {
+      own(refused, key.slice(1), binding(value, data) ?? value);
+    }
+  }
+  return [out, unbound, refused];
 }
 
 // Assigning `__proto__` would set the prototype and lose the prop, so every key is defined as its own.

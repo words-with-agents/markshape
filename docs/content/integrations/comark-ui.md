@@ -129,7 +129,7 @@ diff "Close": the list fits no fragment. Remove it.
 diff "Close": Before and after are the same. Edit the second code block, or remove the diff.
 ```
 
-A reader in a renderer also gets what Comark has already done to the node. `from(node, { data })` resolves a [bound prop](/integrations/comark#bound-props). `m.nodesOf(result.output, "before")` gives the node the first code block was read from, and [`sourceOf`](/integrations/comark#highlighted-code) gives back its highlighted lines.
+A reader in a renderer also gets what Comark has already done to the node. `from(node, { data })` resolves a [bound prop](/integrations/comark#bound-props). `m.nodesOf(result.output, "before")` gives the node the first code block was read from, and [`sourceOf`](/integrations/comark#highlighted-code) gives back its highlighted lines. For the note of an annotation, [`sourcesOf`](/integrations/comark#loose-text) gives the children Comark holds, with no paragraph around a lone line.
 
 ## Your own rule codes
 
@@ -144,6 +144,8 @@ comark/diff/prop-unknown
 comark/diff/content-unexpected
 comark/diff/no-change
 ```
+
+A check that finds several kinds of problem gives each entry its own `id`, as in `{ id: "viewport-mismatch", path: ["shots", 1, "viewport"] }`, and the issue of that entry carries it as `rule`.
 
 The `content-unexpected` issue has the node that does not belong: `issue.node` is `{ type: "list", tag: "ul" }`, so a reader can name the list in its own words.
 

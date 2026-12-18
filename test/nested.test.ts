@@ -66,7 +66,7 @@ const routes = {
   ],
 };
 
-async function parse(markdown: string): Promise<m.Result<Routes>> {
+async function parse(markdown: string): Promise<m.Result<Routes, m.InferFailed<typeof Tabs>>> {
   const [block] = await adapter.read(markdown);
   return m.safeParse(Tabs, block ?? { name: "tabs", props: {}, children: [] });
 }

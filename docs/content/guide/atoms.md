@@ -164,7 +164,9 @@ Actions run on a value that is there, so an optional atom takes them too.
 
 The `fix` of `m.pattern` ends the issue message and the `fix` of `m.custom` is the whole problem, so write it as what the author should do. Either `fix` can be a function of the value, for a sentence that quotes it. `m.custom` takes `{ path }` on a block, to say which prop or fragment the issue is about. Both take `{ id }`, which the issue carries as [`rule`](/guide/issues#an-issue).
 
-A check that finds several problems returns a list in place of `false`, one `{ path, fix, received }` per problem, and each becomes its own issue. An entry without a `fix` or a `path` takes the one `m.custom` was given, and an empty list passes.
+A check that finds several problems returns a list in place of `false`, one `{ path, fix, received, id }` per problem. Each becomes its own issue, in the order of the list. An entry without a `fix`, a `path` or an `id` takes the one `m.custom` was given, and an empty list passes.
+
+A check on a string, a number or a boolean gives that value as the `received` of its issue. An entry with its own `received` keeps it.
 
 ## Next
 

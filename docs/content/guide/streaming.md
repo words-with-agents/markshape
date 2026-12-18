@@ -86,7 +86,7 @@ function onChunk(text: string) {
 }
 ```
 
-`draw` is your own function. `result.output` is typed as `Partial` while `success` is `false`, so a renderer for streamed blocks takes optional keys.
+`draw` is your own function. Every key of `result.output` is optional while `success` is `false`, so a renderer for streamed blocks takes optional keys.
 
 ## Next
 
