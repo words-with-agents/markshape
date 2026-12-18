@@ -1,4 +1,5 @@
 // Builds every message: the block the way a reader finds it, where in it, what is wrong, the fix.
+import { isRecord } from "./attrs.ts";
 import { plainText, tagOf } from "./nodes.ts";
 import type { Issue, IssueCode, Node } from "./types.ts";
 
@@ -74,6 +75,27 @@ export function quoted(value: unknown): string {
   } catch {
     // A revoked proxy, or an object whose `toString` throws: it is named, not printed.
     return "a value that cannot be read";
+  }
+}
+
+/** `a list` or `an object`, for a value a sentence cannot print. A date prints, so it has none. */
+export function kindOf(value: unknown): string | undefined {
+  try {
+    if (Array.isArray(value)) return "a list";
+    return isRecord(value) && !isDate(value) ? "an object" : undefined;
+  } catch {
+    // A revoked proxy: `quoted` names it.
+    return undefined;
+  }
+}
+
+function isDate(value: unknown): boolean {
+  try {
+    Date.prototype.getTime.call(value);
+    return true;
+  } catch {
+    // `getTime` throws on anything but a date, from this realm or another, as YAML's may be.
+    return false;
   }
 }
 

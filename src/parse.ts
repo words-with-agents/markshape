@@ -4,6 +4,7 @@ import {
   at,
   describeNode,
   issue,
+  kindOf,
   nodePart,
   labelOf,
   nearest,
@@ -27,7 +28,7 @@ import {
   type Shape,
 } from "./model.ts";
 import { entriesOf, isRecord, UNREADABLE } from "./attrs.ts";
-import { countWords, inlineOf, plainText, soundNodes, tidyInline } from "./nodes.ts";
+import { besideText, countWords, inlineOf, plainText, soundNodes, tidyInline } from "./nodes.ts";
 import { isPromiseLike, isStandardSchema, type StandardSchemaV1 } from "./standard.ts";
 import type { Block, Issue, IssueCode, Node, Nodes, Rest, Result } from "./types.ts";
 
@@ -245,15 +246,19 @@ function readProps(
           "Use a validator that is not async.",
         );
       } else if (result.issues) {
-        const reason = result.issues[0]?.message ?? "the validator refused it";
+        const [first] = result.issues;
+        const reason = first?.message ?? "the validator refused it";
         if (raw === undefined) missing(key, place);
         else {
+          const inner = inside(place, raw, first?.path ?? []);
           emit(
             "prop-invalid",
-            place,
-            `${quoted(raw)} is not valid: ${sentence(reason)}`,
+            inner.place,
+            inner.value === undefined
+              ? sentence(reason)
+              : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${sentence(reason)}`,
             undefined,
-            raw,
+            inner.value,
           );
         }
       } else if (result.value !== undefined) {
@@ -329,6 +334,28 @@ function validated(
   }
 }
 
+/** Where a validator's issue is under its prop, as `links item 2, to`, and the value it found there. */
+function inside(
+  prop: Place,
+  raw: unknown,
+  path: readonly (PropertyKey | { readonly key: PropertyKey })[],
+): { place: Place; value: unknown } {
+  let place = prop;
+  let value = raw;
+  for (const segment of path) {
+    const key = typeof segment === "object" ? segment.key : segment;
+    if (Array.isArray(value) && typeof key === "number") {
+      place = at(place, key, `${place.words} item ${key + 1}`);
+      value = value[key];
+    } else {
+      // A validator names a key of a `Map` or a symbol too: both read as the text of the key.
+      place = at(place, String(key), `${place.words}, ${String(key)}`);
+      value = entriesOf(value).get(String(key));
+    }
+  }
+  return { place, value };
+}
+
 function sentence(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
@@ -343,6 +370,8 @@ function readScalar(
   if (atom.type === "string") {
     if (typeof raw === "string") return raw;
     if (raw === true) emit(code, place, "it has no value.", "Write one after it.");
+    else if (kindOf(raw))
+      emit(code, place, `it is ${kindOf(raw)}, not text.`, "Write one line of text.", raw);
     else emit(code, place, `${quoted(raw)} is not text.`, "Put it in quotes.", raw);
     return undefined;
   }
@@ -734,14 +763,21 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
   }
   if (part) {
     const items = (node.children ?? []).filter((child) => child.type === "item");
-    const values = items.map((item, index) =>
-      readPart(
-        part,
-        inlineOf(item),
-        at(place, index, `${place.words} item ${index + 1}`, item),
-        emit,
-      ),
-    );
+    const values = items.map((item, index) => {
+      const inner = at(place, index, `${place.words} item ${index + 1}`, item);
+      // An item is read as its one paragraph, so what follows it would be lost without a word.
+      for (const extra of besideText(item)) {
+        emit(
+          "content-unexpected",
+          { ...inner, line: extra.line ?? inner.line },
+          `${describeNode(extra)} is inside the item, which takes one paragraph.`,
+          "Move it out of the list.",
+          undefined,
+          { node: nodePart(extra) },
+        );
+      }
+      return readPart(part, inlineOf(item), inner, emit);
+    });
     const kept = values.filter((value) => value !== undefined);
     return { value: kept, whole: kept.length === values.length };
   }
@@ -750,7 +786,10 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
     const { lang, meta } = node.attrs ?? {};
     const info = typeof meta === "string" ? meta : "";
     // The info string names the file as `[src/a.ts]` and the lines to highlight as `{1,3-4}`.
-    const filename = /^\[([^\]]+)\]/.exec(info)?.[1];
+    // `[[1, 4, "x"]]` marks steps in React's docs and names no file.
+    const filename =
+      /\[([^[\]]+)\]/.exec(info.replace(/\[\[.*\]\]/, ""))?.[1] ??
+      /(?:^|\s)(?:title|filename)=(["'])(.*?)\1/.exec(info)?.[2];
     const spans = /(?:^|\s|\])\{([\d,\s-]+)\}/.exec(info)?.[1];
     return {
       value: {
