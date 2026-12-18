@@ -41,6 +41,8 @@ export interface Shape {
   readonly props?: Readonly<Record<string, Prop>>;
   readonly fragments?: Readonly<Record<string, Fragment<unknown>>>;
   readonly example?: unknown;
+  /** Checks on the output of this shape of a variant, set by `pipe`. */
+  readonly pipe?: readonly Action<never>[];
 }
 
 export interface Variant<
@@ -119,7 +121,7 @@ type Field<S, K extends "props" | "fragments"> = S extends { readonly [P in K]: 
   : unknown;
 
 /** The output of a shape: props and fragments in one object, optional ones as optional keys. */
-type ShapeOutput<S> = S extends Shape
+export type ShapeOutput<S> = S extends Shape
   ? Optionalize<Field<S, "props"> & Field<S, "fragments">>
   : never;
 
@@ -138,15 +140,24 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly lang?: readonly string[];
   /** A table's part for the columns it does not name. */
   readonly rest?: Part<unknown>;
+  /** What a `flag` reads when it has a value. */
+  readonly of?: Scalar<unknown>;
   /** The schema of the nested blocks `child` and `children` claim. */
   readonly schema?: BlockSchema;
+}
+
+/** One problem a `custom` check found: where in the value, what to write, and the value refused. */
+export interface CheckIssue {
+  readonly path?: readonly (string | number)[];
+  readonly fix?: string;
+  readonly received?: unknown;
 }
 
 export interface ActionView extends Action<never> {
   readonly value?: number;
   readonly regex?: RegExp;
   readonly fix?: string | ((value: never) => string);
-  readonly check?: (value: never) => boolean;
+  readonly check?: (value: never) => boolean | readonly CheckIssue[];
   /** The `rule` of the issue a `pattern` or `custom` raises. */
   readonly id?: string;
   readonly path?: readonly (string | number)[] | ((value: never) => readonly (string | number)[]);
@@ -159,6 +170,11 @@ export function view(schema: Atom<Kind, unknown>): AtomView {
 /** The shapes a block can take: one, or one per variant. */
 export function shapesOf(schema: BlockSchema): readonly Shape[] {
   return schema.variant ? schema.variant.shapes : [schema];
+}
+
+/** Whether a variant switches on a fragment being there, and not on a prop. */
+export function byFragment(variant: Variant): boolean {
+  return variant.shapes.some((shape) => Object.hasOwn(shape.fragments ?? {}, variant.key));
 }
 
 /** The options of the picklist a variant switches on. */

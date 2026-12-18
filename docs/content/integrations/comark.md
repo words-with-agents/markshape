@@ -89,7 +89,7 @@ A value that is JSON, such as `:count="3"`, needs no data.
 
 - **Lines.** Comark's tree has no positions, so a block has no `line` and an issue has none either. The [Markdown adapter](/integrations/markdown) gives lines for whole files.
 - **Fences named like an HTML tag.** `::a` or `::code` reads as that tag and not as a block, because Comark's tree does not tell them apart. Give a block a name that is not an HTML tag.
-- **Unsafe links.** Comark removes a `javascript:` link before markshape reads the block, so [`m.url()`](/guide/atoms#actions) has nothing to report for it. The prop is gone by the time markshape reads the block.
+- **Unsafe links.** Comark removes a `javascript:` link before markshape reads the block, so [`m.url()`](/guide/atoms#actions) has nothing to report for it. The prop is gone by the time markshape reads the block. A bound prop follows the same rule: `:href='"javascript:…"'` is left out as Comark's renderers leave it out.
 
 ## A node you already hold
 
@@ -147,7 +147,7 @@ const [code] = m.nodesOf(output, "code");
 const pre = sourceOf(code); // the `pre` element, with Shiki's spans
 ```
 
-`nodesOf` takes the output `safeParse` returned, or a nested block inside it. A copy of the output has no nodes.
+`nodesOf` takes the output `safeParse` returned, or a nested block inside it. A copy of the output has no nodes. The same holds for `m.rest()` and for a nested block that has an issue, and loose text a renderer unwrapped leads to the paragraph around it.
 
 ## Streaming
 

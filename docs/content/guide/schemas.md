@@ -86,7 +86,7 @@ A node no fragment claims, in a schema with no `m.rest()`, is a `content-unexpec
 
 ## Variants
 
-`m.variant(prop, shapes)` gives one block several shapes and picks one by the value of a prop.
+`m.variant(prop, shapes)` gives one block several shapes and picks one by the value of a prop. When the name is a fragment of one shape, the block is read by the first shape whose fragment of that name is there, and by the first shape without it otherwise.
 
 ```ts [notice.ts]
 import * as m from "markshape";
@@ -112,6 +112,39 @@ export const Notice = m.block(
 
 ```txt
 notice "Hi", type: "party" matches no variant. Write "closed", "weather" or "tip".
+```
+
+A variant on a fragment needs no prop. This chart is drawn from its table, unless it holds a `vega-lite` code block:
+
+```ts [chart.ts]
+import * as m from "markshape";
+
+export const Chart = m.block(
+  "chart",
+  m.variant("spec", [
+    m.pipe(
+      {
+        props: { title: m.optional(m.string()) },
+        fragments: { spec: m.code({ lang: "vega-lite" }) },
+      },
+      m.custom(
+        ({ spec }) => spec.value.trim().startsWith("{"),
+        "Write the spec as one JSON object.",
+        { path: ["spec"] },
+      ),
+    ),
+    {
+      props: { type: m.optional(m.picklist(["bar", "line"])) },
+      fragments: { data: m.table({}, { rest: m.text() }) },
+    },
+  ]),
+);
+```
+
+`m.pipe(shape, ...actions)` gives one shape checks of its own. They see the output of that shape and run only when it is the one read, so a spec that holds a list gets one sentence and a chart with a table gets none:
+
+```txt
+chart, spec: Write the spec as one JSON object.
 ```
 
 ## Nested blocks
@@ -150,7 +183,7 @@ Six hours.
 ::
 ```
 
-The output has one object per route, and `m.write` gives the same fences back from it. An issue inside a nested block names the block and counts it, and its path leads into the output. For `labl="Long"`, the paths are `["routes", 1, "label"]` and `["routes", 1, "labl"]`:
+The output has one object per route, and `m.write` gives the same fences back from it. A route that has an issue stays in the list with every value that is valid. An issue inside a nested block names the block and counts it, and its path leads into the output. For `labl="Long"`, the paths are `["routes", 1, "label"]` and `["routes", 1, "labl"]`:
 
 ```txt
 routes "Routes", route 2, label: the prop is missing. Add it to the block.
@@ -200,7 +233,7 @@ stage "Marmot Ridge", to: Write a `to` above 12.
 
 `::stage{from="12"}` gives the missing `to` alone. A check that destructures its argument reads every key it names, so write `(stage) => …` when a check can answer from the first key.
 
-Every check runs, so a check that depends on an earlier one must test for it itself. The result of `m.pipe` is still a block: `safeParse`, `write`, `library` and the renderers take it.
+Every check runs, so a check that depends on an earlier one must test for it itself. A check that throws does not stop the read: it is a `custom` issue that names the check by its `id`, as in ``stage "Marmot Ridge": the check `in-order` threw "no stage".`` The result of `m.pipe` is still a block: `safeParse`, `write`, `library` and the renderers take it.
 
 ## Front matter alone
 

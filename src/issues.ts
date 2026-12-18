@@ -68,7 +68,13 @@ export function labelOf(children: readonly Node[], title: unknown): string | und
 }
 
 export function quoted(value: unknown): string {
-  return typeof value === "string" ? `"${value}"` : String(value);
+  if (typeof value === "string") return `"${value}"`;
+  try {
+    return String(value);
+  } catch {
+    // A revoked proxy, or an object whose `toString` throws: it is named, not printed.
+    return "a value that cannot be read";
+  }
 }
 
 /** `"plain" or "outline"`, `"a", "b" or "c"`. */

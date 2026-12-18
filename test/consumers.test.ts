@@ -1,7 +1,6 @@
 // The first consumers: the `::diff`, `::chart` and `::screenshot` of comark-ui, whose readers were
 // written by hand. Each schema here says what its reader checks, reads a fence from that package's
 // docs to the data the reader takes from it, and names two mistakes its authors make.
-import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
 import { comark, sourceOf } from "../src/comark.ts";
 import * as m from "../src/index.ts";
@@ -27,15 +26,7 @@ const Diff = m.pipe(
       "A change to one file: the old lines in the first code block and the new lines in the second, both in the file's language.",
     props: {
       file: m.optional(m.string()),
-      line: m.optional(
-        m.pipe(
-          m.number(),
-          m.custom(
-            (line) => Number.isInteger(line) && line >= 1,
-            "Write the file's line number for the first line, a whole number from 1.",
-          ),
-        ),
-      ),
+      line: m.optional(m.pipe(m.number(), m.integer(), m.minValue(1))),
       label: m.optional(m.string()),
     },
     fragments: { before: m.code(), after: m.code() },
@@ -114,7 +105,7 @@ test("diff: names a missing second block, a file nobody named and a change that 
       await parse(Diff, "::diff{line=0}", "```ts", "a();", "```", "```ts", "a();", "```", "::"),
     ),
   ).toEqual([
-    "diff, line: Write the file's line number for the first line, a whole number from 1.",
+    "diff, line: 0 is below 1. Write 1 or more.",
     'diff, file: Name the file in the first block, as in ```ts [src/a.ts], or with file="src/a.ts".',
     "diff: Before and after are the same, so there is no change to show. Edit the after block, or remove the diff.",
   ]);
@@ -144,7 +135,7 @@ test("diff: checks the blocks beside a prop it does not have, and each issue nam
   // One block: the missing one is named, and so is what the block that is there gets wrong.
   const lone = await parse(Diff, "::diff{line=0}", "```diff", "-a();", "+b();", "```", "::");
   expect(lone.issues.map((issue) => [issue.code, issue.rule, issue.path])).toEqual([
-    ["custom", undefined, ["line"]],
+    ["too-small", undefined, ["line"]],
     ["fragment-missing", undefined, ["after"]],
     ["custom", "unified-diff", []],
   ]);
@@ -212,88 +203,107 @@ const named = (chart: { x?: string; y?: string; data: Table }): boolean => {
   const { x, series } = columnsOf(chart);
   return [x, ...series].every((name) => chart.data.headers.includes(name));
 };
-/** The first cell of a series that is not a number, as the path of its issue. */
-const notNumber = (chart: {
-  x?: string;
-  y?: string;
-  data: Table;
-}): [number, string] | undefined => {
-  for (const [index, row] of chart.data.rows.entries()) {
-    const column = columnsOf(chart).series.find((name) => !NUMBER.test(row.rest[name] ?? "0"));
-    if (column !== undefined) return [index, column];
-  }
-  return undefined;
-};
-const Chart = m.pipe(
-  m.block("chart", {
-    description:
-      "A chart of the table inside it: the x values in one column, numbers in the others.",
-    props: {
-      type: m.optional(m.picklist(TYPES)),
-      x: m.optional(m.string()),
-      y: m.optional(m.string()),
-      title: m.optional(m.string()),
-      description: m.optional(m.string()),
-      unit: m.optional(m.string()),
-      // `log` alone is the numbers' axis, and a picklist has no bare form.
-      log: v.optional(v.union([v.literal(true), v.picklist(["x", "y", "both"])])),
-      better: m.optional(m.picklist(["higher", "lower"])),
-      labels: m.optional(m.boolean()),
-      horizontal: m.optional(m.boolean()),
-    },
-    fragments: {
-      data: m.pipe(
-        m.table({}, { rest: m.text() }),
-        m.custom(
-          (table) => table.headers.length >= 2,
-          "Write at least two columns, the x values first and then the numbers.",
-        ),
-        m.custom((table) => table.rows.length > 0, "Add one row per point."),
-      ),
-      marks: m.children(Mark),
-    },
-  }),
+const data = m.pipe(
+  m.table({}, { rest: m.text() }),
   m.custom(
-    (chart) => chart.data.headers.includes(columnsOf(chart).x),
-    (chart) =>
-      `The table has no column "${chart.x ?? ""}". Write one of ${chart.data.headers.join(", ")}.`,
-    { path: ["x"] },
+    (table) => table.headers.length >= 2,
+    "Write at least two columns, the x values first and then the numbers.",
   ),
-  m.custom(
-    (chart) => columnsOf(chart).series.every((name) => chart.data.headers.includes(name)),
-    (chart) =>
-      `The table has ${chart.data.headers.join(", ")}. Name its columns, with a comma between two, as in y="before, after".`,
-    { path: ["y"] },
-  ),
-  m.custom(
-    (chart) => !named(chart) || notNumber(chart) === undefined,
-    (chart) => {
-      const [row = 0, column = ""] = notNumber(chart) ?? [];
-      return `"${chart.data.rows[row]?.rest[column] ?? ""}" is not a number. Write the number alone, such as 1200 or 1,200, and put the unit in the header, as in "${column} (ms)".`;
-    },
-    { path: (chart) => ["data", ...(notNumber(chart) ?? [])] },
-  ),
-  m.custom(
-    (chart) =>
-      !named(chart) ||
-      chart.marks.every((mark) =>
-        chart.data.rows.some((row) => row.rest[columnsOf(chart).x] === mark.at),
-      ),
-    (chart) => `Copy \`at\` from the ${columnsOf(chart).x} column of the row it marks.`,
-    {
-      path: (chart) => [
-        "marks",
-        chart.marks.findIndex(
-          (mark) => !chart.data.rows.some((row) => row.rest[columnsOf(chart).x] === mark.at),
-        ),
-        "at",
-      ],
-    },
-  ),
+  m.custom((table) => table.rows.length > 0, "Add one row per point."),
 );
+const isObject = (source: string): boolean => {
+  try {
+    const value: unknown = JSON.parse(source);
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+};
+// One block, two shapes: a `vega-lite` code block makes it the chart its spec draws, which takes a
+// title and no annotation. Each shape has its own checks, so none asks which chart it reads.
+const Chart = m.block(
+  "chart",
+  m.variant("spec", [
+    m.pipe(
+      {
+        description:
+          "A chart drawn from a Vega-Lite spec: a table, then the spec in a `vega-lite` code block.",
+        props: { title: m.optional(m.string()), description: m.optional(m.string()) },
+        fragments: { data, spec: m.code({ lang: "vega-lite" }) },
+      },
+      m.custom(
+        ({ spec }) => isObject(spec.value),
+        'Write the spec as one JSON object, such as {"mark": "bar"}, or remove the block to let the chart choose.',
+        { id: "invalid-spec-json", path: ["spec"] },
+      ),
+    ),
+    m.pipe(
+      {
+        description:
+          "A chart of the table inside it: the x values in one column, numbers in the others.",
+        props: {
+          type: m.optional(m.picklist(TYPES)),
+          x: m.optional(m.string()),
+          y: m.optional(m.string()),
+          title: m.optional(m.string()),
+          description: m.optional(m.string()),
+          unit: m.optional(m.string()),
+          // `log` alone is the numbers' axis.
+          log: m.optional(m.flag(m.picklist(["x", "y", "both"]))),
+          better: m.optional(m.picklist(["higher", "lower"])),
+          labels: m.optional(m.boolean()),
+          horizontal: m.optional(m.boolean()),
+        },
+        fragments: { data, marks: m.children(Mark) },
+      },
+      m.custom(
+        (chart) => chart.data.headers.includes(columnsOf(chart).x),
+        (chart) =>
+          `The table has no column "${chart.x ?? ""}". Write one of ${chart.data.headers.join(", ")}.`,
+        { path: ["x"] },
+      ),
+      m.custom(
+        (chart) => columnsOf(chart).series.every((name) => chart.data.headers.includes(name)),
+        (chart) =>
+          `The table has ${chart.data.headers.join(", ")}. Name its columns, with a comma between two, as in y="before, after".`,
+        { path: ["y"] },
+      ),
+      // `y` says which columns hold numbers, so the rule is the block's: one issue per cell.
+      m.custom((chart) => {
+        if (!named(chart)) return true;
+        return chart.data.rows.flatMap((row, index) =>
+          columnsOf(chart)
+            .series.filter((name) => !NUMBER.test(row.rest[name] ?? "0"))
+            .map((name) => ({
+              path: ["data", index, name],
+              received: row.rest[name],
+              fix: `"${row.rest[name] ?? ""}" is not a number. Write the number alone, such as 1200 or 1,200, and put the unit in the header, as in "${name} (ms)".`,
+            })),
+        );
+      }, "Write a number."),
+      // A mark with an issue of its own is still here, so every `at` is checked against the rows.
+      m.custom(
+        (chart) => {
+          if (!named(chart)) return true;
+          const { x } = columnsOf(chart);
+          return chart.marks.flatMap((mark, index) =>
+            chart.data.rows.some((row) => row.rest[x] === mark.at)
+              ? []
+              : [{ path: ["marks", index, "at"], received: mark.at }],
+          );
+        },
+        (chart) => `Copy \`at\` from the ${columnsOf(chart).x} column of the row it marks.`,
+      ),
+    ),
+  ]),
+);
+type Drawn = Exclude<m.InferOutput<typeof Chart>, { spec: unknown }>;
+/** The keys of the chart the package lays out, when that is the shape that was read. */
+const drawn = (output: Partial<m.InferOutput<typeof Chart>>): Partial<Drawn> =>
+  "marks" in output ? output : {};
 
 /** What the reader hands the renderer: the x column, the series, and one number per series and row. */
-function chartOf(chart: m.InferOutput<typeof Chart>): unknown {
+function chartOf(chart: Drawn): unknown {
   const { x, series } = columnsOf(chart);
   return {
     title: chart.title,
@@ -331,8 +341,8 @@ test("chart: reads the table by its headers, the props and the annotations", asy
   const result = await parse(Chart, ...chart);
 
   expect(result.issues).toEqual([]);
-  expect(result.success && result.output.labels).toBe(true);
-  expect(result.success && chartOf(result.output)).toEqual({
+  expect(drawn(result.output).labels).toBe(true);
+  expect(result.success && "marks" in result.output && chartOf(result.output)).toEqual({
     title: "Pigeons on the roof, by weekday",
     x: "weekday",
     series: ["pigeons (average)", "crows"],
@@ -355,6 +365,36 @@ test("chart: names a cell that is not a number, a column that is not there and a
   expect(messages(await wrong("| 6.5 |", "| 6.5 avg |"))).toEqual([
     `${title}, data row 2, pigeons (average): "6.5 avg" is not a number. Write the number alone, such as 1200 or 1,200, and put the unit in the header, as in "pigeons (average) (ms)".`,
   ]);
+  // Two cells and two marks: one issue each, and the mark with a stray prop is still checked.
+  const many = await parse(
+    Chart,
+    ...chart
+      .map((line) => line.replace("| 3.2 |", "| n/a |").replace("| 6.5 |", "| 6.5 avg |"))
+      .slice(0, -1),
+    ':::annotation{at="Sunday" colour="red"}',
+    "Closed.",
+    ":::",
+    ':::annotation{at="Someday" log}',
+    "Never.",
+    ":::",
+    "::",
+  );
+  expect(many.issues.map(({ code, path, received }) => [code, path, received])).toEqual([
+    ["prop-unknown", ["marks", 1, "colour"], undefined],
+    ["prop-unknown", ["marks", 2, "log"], undefined],
+    ["custom", ["data", 0, "pigeons (average)"], "n/a"],
+    ["custom", ["data", 1, "pigeons (average)"], "6.5 avg"],
+    ["custom", ["marks", 1, "at"], "Sunday"],
+    ["custom", ["marks", 2, "at"], "Someday"],
+  ]);
+  expect(drawn(many.output).marks).toHaveLength(3);
+  expect(
+    drawn((await parse(Chart, ...chart.map((line) => line.replace("labels", 'log="both"')))).output)
+      .log,
+  ).toBe("both");
+  expect(
+    drawn((await parse(Chart, ...chart.map((line) => line.replace("labels", "log")))).output).log,
+  ).toBe(true);
   expect(messages(await wrong("labels}", 'x="day" typ="line"}'))).toEqual([
     `${title}, typ: the block has no such prop. Did you mean \`type\`?`,
     `${title}, x: The table has no column "day". Write one of weekday, pigeons (average), crows.`,
@@ -375,15 +415,58 @@ test("chart: names a cell that is not a number, a column that is not there and a
   ]);
 });
 
+test("chart: `y` says which columns hold numbers, so a cell is checked by the prop", async () => {
+  const words = chart.map((line) => line.replace("| 3.2 | 1 |", "| a few | 1 |"));
+
+  expect(messages(await parse(Chart, ...words))).toHaveLength(1);
+  // The same table with `y="crows"`: the pigeons are a label now, and no cell is refused.
+  const crows = await parse(Chart, ...words.map((line) => line.replace("labels", 'y="crows"')));
+  expect(crows.issues).toEqual([]);
+  expect(crows.success && "marks" in crows.output && chartOf(crows.output)).toMatchObject({
+    series: ["crows"],
+    rows: [{ values: [1] }, { values: [undefined] }, { values: [2] }],
+  });
+});
+
+test("chart: a `vega-lite` code block is the other shape, with its own props and its own check", async () => {
+  // The spec draws the table, so a cell the other shape would refuse as a number is fine here.
+  const table = chart.slice(1, 6).map((line) => line.replace("| 3.2 |", "| a few |"));
+  const spec = (
+    json: string,
+    props = 'title="Pigeons"',
+    ...more: string[]
+  ): Promise<m.Result<m.InferOutput<typeof Chart>>> =>
+    parse(Chart, `::chart{${props}}`, ...table, "", "```vega-lite", json, "```", ...more, "::");
+
+  const read = await spec('{"mark": "bar"}');
+  expect(read.issues).toEqual([]);
+  expect(read.output).toMatchObject({
+    title: "Pigeons",
+    data: { headers: ["weekday", "pigeons (average)", "crows"] },
+    spec: { lang: "vega-lite", value: '{"mark": "bar"}' },
+  });
+  expect((await spec("[1, 2]")).issues.map(({ rule, path }) => [rule, path])).toEqual([
+    ["invalid-spec-json", ["spec"]],
+  ]);
+  // The props and the annotations of the chart the package lays out are not this shape's.
+  expect(
+    (
+      await spec('{"mark": "bar"}', 'type="bar"', "", ':::annotation{at="Friday"}', "Busy.", ":::")
+    ).issues.map(({ code, path, node }) => [code, path, node?.tag]),
+  ).toEqual([
+    ["prop-unknown", ["type"], undefined],
+    ["content-unexpected", [], "annotation"],
+  ]);
+});
+
 // comark-annotate: a screenshot, the marks on it and the note of each, alone or in a before and after.
-const percent = (range: "from 0 to 100" | "above 0 and up to 100") =>
-  m.pipe(
-    m.number(),
-    m.custom(
-      (value) => value <= 100 && (range === "from 0 to 100" ? value >= 0 : value > 0),
-      `Write a percentage of the image, a number without % ${range}.`,
-    ),
-  );
+// `number()` reads decimal digits alone, so `4.5%`, `1e2` and `0x10` are refused as written.
+const percent = m.pipe(m.number(), m.minValue(0), m.maxValue(100));
+const size = m.pipe(
+  m.number(),
+  m.custom((value) => value > 0, "Write a width or a height above 0."),
+  m.maxValue(100),
+);
 const COLOR = /^(?:red|amber|green|blue|violet|gray|#(?:[\da-f]{3}|[\da-f]{6}))$/i;
 const color = m.optional(
   m.pipe(
@@ -398,10 +481,10 @@ const Annotation = m.pipe(
   m.block("annotation", {
     description: "A mark on the screenshot and the note that explains it.",
     props: {
-      x: percent("from 0 to 100"),
-      y: percent("from 0 to 100"),
-      w: percent("above 0 and up to 100"),
-      h: percent("above 0 and up to 100"),
+      x: percent,
+      y: percent,
+      w: size,
+      h: size,
       mark: m.optional(
         m.picklist([
           "none",
@@ -418,7 +501,7 @@ const Annotation = m.pipe(
       ),
       color,
       side: m.optional(m.picklist(["left", "right", "top", "bottom"])),
-      at: m.optional(percent("from 0 to 100")),
+      at: m.optional(percent),
     },
     fragments: { note: m.pipe(m.rest(), m.minLength(1)) },
   }),
@@ -454,15 +537,30 @@ const Screenshot = m.block("screenshot", {
   },
   fragments: { annotations: m.children(Annotation), caption: m.rest() },
 });
-const Compare = m.block("compare", {
-  description: "Two screenshots of one screen, before and after.",
-  props: {
-    title: m.optional(m.string()),
-    mode: m.optional(m.picklist(["columns", "slider"]), "columns"),
-    ink: color,
-  },
-  fragments: { shots: m.pipe(m.children(Screenshot), m.minLength(2), m.maxLength(2)) },
-});
+// A screenshot with an issue of its own is still in `shots`, so the pair is compared as written.
+const Compare = m.pipe(
+  m.block("compare", {
+    description: "Two screenshots of one screen, before and after.",
+    props: {
+      title: m.optional(m.string()),
+      mode: m.optional(m.picklist(["columns", "slider"]), "columns"),
+      ink: color,
+    },
+    fragments: { shots: m.pipe(m.children(Screenshot), m.minLength(2), m.maxLength(2)) },
+  }),
+  m.custom(
+    ({ shots: [before, after] }) => before?.src !== after?.src,
+    "Both screenshots show the same image, so there is no change to see. Point the second one at the new capture.",
+    { id: "compare-same-image", path: ["shots", 1, "src"] },
+  ),
+  m.custom(
+    ({ shots: [before, after] }) =>
+      before?.viewport?.replaceAll(" ", "") === after?.viewport?.replaceAll(" ", ""),
+    ({ shots: [before, after] }) =>
+      `The first was captured at ${before?.viewport ?? "no size"} and the second at ${after?.viewport ?? "no size"}. Capture both at the same size.`,
+    { id: "compare-viewport-mismatch", path: ["shots", 1, "viewport"] },
+  ),
+);
 
 const compare = [
   "::compare",
@@ -585,12 +683,56 @@ test("annotate: names a percent sign, a mistyped mark, a box off the image and a
   ]);
 });
 
+test("annotate: refuses a number that is not written as one, and keeps the rest of the mark", async () => {
+  const wrong = (from: string, to: string): Promise<m.Result<m.InferOutput<typeof Compare>>> =>
+    parse(Compare, ...compare.map((line) => line.replace(from, to)));
+
+  expect(messages(await wrong("x=4.5", "x=1e2"))).toEqual([
+    'compare, screenshot 1, annotation 1, x: "1e2" is not a number. Write a number such as 8.',
+  ]);
+  expect(messages(await wrong("w=90.9", "w=0"))).toEqual([
+    "compare, screenshot 1, annotation 1, w: Write a width or a height above 0.",
+  ]);
+  const far = await wrong("x=4.5", "x=104.5");
+  expect(messages(far)).toEqual([
+    "compare, screenshot 1, annotation 1, x: 104.5 is above 100. Write 100 or less.",
+  ]);
+  // One read: the mark is still under its screenshot with every key that is sound, note included.
+  expect(far.output.shots?.[0]?.annotations[0]).toMatchObject({ y: 28.7, w: 90.9, color: "red" });
+  expect(far.output.shots?.[0]?.annotations[0]?.note).toHaveLength(1);
+  expect(far.output.shots?.[0]?.annotations).toHaveLength(2);
+});
+
+test("annotate: compares the pair beside an issue inside one of the two", async () => {
+  const told = await parse(
+    Compare,
+    ...compare.map((line) =>
+      line
+        .replace('src="/after.png"', 'src="/before.png"')
+        .replace("x=82.5", "x=182.5")
+        .replace(
+          'alt="Filter toolbar on one row" viewport="640x250"',
+          'alt="Filter toolbar on one row" viewport="1280x500"',
+        ),
+    ),
+  );
+
+  expect(told.issues.map(({ code, rule, path }) => [code, rule, path])).toEqual([
+    ["too-large", undefined, ["shots", 1, "annotations", 0, "x"]],
+    ["custom", "compare-same-image", ["shots", 1, "src"]],
+    ["custom", "compare-viewport-mismatch", ["shots", 1, "viewport"]],
+  ]);
+  expect(told.issues[2]?.message).toBe(
+    "compare, screenshot 2, viewport: The first was captured at 640x250 and the second at 1280x500. Capture both at the same size.",
+  );
+});
+
 test("the three schemas write the instructions their packages keep by hand", () => {
   expect(m.library([Diff, Chart, Compare]).prompt({ only: ["diff"] })).toBe(
     [
       "### `::diff`",
       "A change to one file: the old lines in the first code block and the new lines in the second, both in the file's language.",
-      "Props: `file` (optional text), `line` (optional number), `label` (optional text).",
+      "Props: `file` (optional text), `line` (optional whole number of at least 1), `label` (optional text).",
       "Fragments: code block (`before`), code block (`after`).",
     ].join("\n"),
   );

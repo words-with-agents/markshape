@@ -1,6 +1,7 @@
 // `write`: Markdown from data. It builds the block a parser would have read, then an adapter prints it.
 import {
   shapesOf,
+  byFragment,
   variantOptions,
   view,
   type AtomView,
@@ -41,10 +42,14 @@ export function printBlock(block: Block, adapter: Adapter | undefined): string {
 export function toBlock(schema: BlockSchema, data: unknown): Block {
   const values = fields(data);
   const key = schema.variant?.key;
-  const shape = shapesOf(schema).find(
-    (one) =>
-      key === undefined || variantOptions(one, key).some((option) => option === values.get(key)),
-  );
+  const shape = shapesOf(schema).find((one) => {
+    if (key === undefined) return true;
+    // A variant on a fragment goes by whether the data has it.
+    if (schema.variant && byFragment(schema.variant)) {
+      return Object.hasOwn(one.fragments ?? {}, key) === (values.get(key) !== undefined);
+    }
+    return variantOptions(one, key).some((option) => option === values.get(key));
+  });
   if (!shape) {
     throw new TypeError(
       `${schema.name} has no variant for the ${String(key)} ${JSON.stringify(values.get(key ?? ""))}.`,

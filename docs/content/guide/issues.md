@@ -6,7 +6,7 @@ navigation.group: Lookup
 icon: i-lucide-circle-alert
 ---
 
-`m.safeParse(schema, block)` never throws. It returns the output it could read and one issue per problem.
+`m.safeParse(schema, block)` never throws. It returns the output it could read and one issue per problem. A check of yours that throws is one of them, with the code `custom`.
 
 ```ts
 const result = m.safeParse(TrailCard, block);
@@ -85,6 +85,9 @@ Each sentence below is the output of a real run.
 | `too-short` | `m.minLength` | `hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.` |
 | `too-long` | `m.maxLength` | `trail-card "T", stats: it has 5 items and the limit is 4. Remove 1.` |
 | `too-many-words` | `m.maxWords` | `hut "Marmot hut", intro: it has 9 words and the limit is 5. Cut 4.` |
+| `not-integer` | `m.integer` | `size, line: 2.5 is not a whole number. Write it without a fraction.` |
+| `too-small` | `m.minValue` | `size, line: 0 is below 1. Write 1 or more.` |
+| `too-large` | `m.maxValue` | `size, percent: 101 is above 100. Write 100 or less.` |
 | `pattern` | `m.pattern` | `hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".` |
 | `url` | `m.url` | `hut "Marmot hut", site: "ftp://example.com/hut" is not a link a page can use. Write an http, https or mailto URL, or a path.` |
 | `custom` | `m.custom` | `hut "Marmot hut", steps: Write an even number of steps.` |

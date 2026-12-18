@@ -1,5 +1,6 @@
 // `block`, `variant` and `frontmatter`: the schema of a whole component.
 import {
+  byFragment,
   variantOptions,
   type BlockOutput,
   type BlockSchema,
@@ -11,12 +12,16 @@ import { readBlock } from "./parse.ts";
 import type { Action } from "./model.ts";
 import type { StandardResult } from "./standard.ts";
 
-/** A block whose shape depends on one prop. Each shape gives that prop as a picklist. */
+/**
+ * A block whose shape depends on one prop, which each shape gives as a picklist, or on one
+ * fragment: the first shape whose fragment of that name finds its node is read, else the first
+ * shape without it.
+ */
 export function variant<const K extends string, const Shapes extends readonly Shape[]>(
   key: K,
   shapes: Shapes,
 ): Variant<K, Shapes> {
-  for (const shape of shapes) {
+  for (const shape of byFragment({ kind: "variant", key, shapes }) ? [] : shapes) {
     if (variantOptions(shape, key).length === 0) {
       throw new TypeError(
         `Every shape of a variant on "${key}" needs props.${key} to be a picklist.`,

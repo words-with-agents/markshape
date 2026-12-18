@@ -304,3 +304,58 @@ test.each([
   expect(result.codes).toEqual(valid ? [] : ["url"]);
   expect(result.value).toBe(valid ? value : undefined);
 });
+
+test("a number is decimal digits with an optional sign and fraction", () => {
+  const Size = m.block("size", {
+    props: {
+      n: m.number(),
+      line: m.optional(m.pipe(m.number(), m.integer(), m.minValue(1))),
+      percent: m.optional(m.pipe(m.number(), m.minValue(0), m.maxValue(100))),
+    },
+  });
+  const read = (props: Record<string, unknown>): m.Result<m.InferOutput<typeof Size>> =>
+    m.safeParse(Size, { name: "size", props, children: [] });
+
+  for (const n of ["8", "-3.5", "+2", ".5", " 7 ", 12]) expect(read({ n }).success).toBe(true);
+  expect(read({ n: "-3.5" }).output.n).toBe(-3.5);
+  for (const n of ["0x10", "1e3", "Infinity", "1,200", "8.", "4px", ""]) {
+    expect(read({ n }).issues.map((issue) => issue.code)).toEqual(["prop-invalid"]);
+  }
+  expect(read({ n: 1, line: "2.5", percent: "101" }).issues.map((issue) => issue.message)).toEqual([
+    "size, line: 2.5 is not a whole number. Write it without a fraction.",
+    "size, percent: 101 is above 100. Write 100 or less.",
+  ]);
+  expect(
+    read({ n: 1, line: "0", percent: "-1" }).issues.map((issue) => [issue.code, issue.message]),
+  ).toEqual([
+    ["too-small", "size, line: 0 is below 1. Write 1 or more."],
+    ["too-small", "size, percent: -1 is below 0. Write 0 or more."],
+  ]);
+  expect(m.toJsonSchema(Size).properties?.line).toEqual({ type: "integer", minimum: 1 });
+});
+
+test("a flag is bare or a value of its schema", () => {
+  const Chart = m.block("chart", {
+    props: {
+      log: m.optional(m.flag(m.picklist(["x", "y", "both"]))),
+      tag: m.optional(m.flag(m.string())),
+    },
+  });
+  const read = (props: Record<string, unknown>): m.Result<m.InferOutput<typeof Chart>> =>
+    m.safeParse(Chart, { name: "chart", props, children: [] });
+  const typed: { log?: true | "x" | "y" | "both"; tag?: string | true } = read({}).output;
+
+  expect(typed).toEqual({});
+  expect(read({ log: true, tag: true }).output).toEqual({ log: true, tag: true });
+  expect(read({ log: "both", tag: "a" }).output).toEqual({ log: "both", tag: "a" });
+  expect(read({ log: "z" }).issues.map((issue) => issue.message)).toEqual([
+    'chart, log: "z" is not an option. Write "x", "y" or "both".',
+  ]);
+  expect(m.write(Chart, { log: true, tag: "a" })).toBe('::chart{log tag="a"}\n::');
+  expect(m.library([Chart]).prompt()).toContain(
+    '`log` (optional bare, or `"x"` | `"y"` | `"both"`)',
+  );
+  expect(m.toJsonSchema(Chart).properties?.log).toEqual({
+    anyOf: [{ const: true }, { type: "string", enum: ["x", "y", "both"] }],
+  });
+});

@@ -4,12 +4,16 @@ import type {
   Action,
   Atom,
   BlockSchema,
+  CheckIssue,
   Fragment,
   InferOutput,
   Kind,
   Part,
   RecordOutput,
+  Schema,
   Scalar,
+  Shape,
+  ShapeOutput,
 } from "./model.ts";
 import type { Nodes, Rest } from "./types.ts";
 
@@ -17,7 +21,10 @@ export function string(): Scalar<string> {
   return Object.freeze({ kind: "scalar", type: "string" });
 }
 
-/** Reads `8` and `"8"`, since a fence gives every prop as a string. */
+/**
+ * Reads `8` and `"8"`, since a fence gives every prop as a string. Text is a number when it is
+ * decimal digits with an optional sign and fraction: `-3.5`, never `0x10`, `1e3` or `1,200`.
+ */
 export function number(): Scalar<number> {
   return Object.freeze({ kind: "scalar", type: "number" });
 }
@@ -29,6 +36,13 @@ export function boolean(): Scalar<boolean> {
 
 export function picklist<const T extends string>(options: readonly T[]): Scalar<T> {
   return Object.freeze({ kind: "scalar", type: "picklist", options: Object.freeze([...options]) });
+}
+
+/**
+ * A prop that is a bare flag or a value: `log` is `true`, and `log="x"` is read by `schema`.
+ */
+export function flag<O>(schema: Scalar<O>): Scalar<true | O> {
+  return Object.freeze({ kind: "scalar", type: "flag", of: schema });
 }
 
 /** The text of the inline content, marks dropped. */
@@ -174,13 +188,17 @@ export function optional<K extends Kind, O>(
   return Object.freeze({ ...schema, optional: true as const, fallback });
 }
 
+/** What the actions of a `pipe` see: an atom's or a block's output, or that of one shape of a variant. */
+type Piped<S> = S extends Schema<Kind, unknown> ? InferOutput<S> : ShapeOutput<S>;
+
 /**
  * Adds limits to an atom. They run on a value that is there, so an optional atom takes them too.
  * On a block they see the whole output, and one runs unless it reads a key that has an issue.
+ * On one shape of a `variant` they see the output of that shape, and run when it is the one read.
  */
-export function pipe<S extends Atom<Kind, unknown> | BlockSchema>(
+export function pipe<S extends Atom<Kind, unknown> | BlockSchema | Shape>(
   schema: S,
-  ...actions: Action<NonNullable<InferOutput<S>>>[]
+  ...actions: Action<NonNullable<Piped<S>>>[]
 ): S {
   const steps = Object.freeze([...(schema.pipe ?? []), ...actions]);
   // SAFETY: both sides are a copy of `schema` with only `pipe` changed.
@@ -200,6 +218,19 @@ export function maxLength(value: number): Action<string | readonly unknown[]> {
 
 export function maxWords(value: number): Action<string | Nodes> {
   return Object.freeze({ kind: "action", type: "maxWords", value });
+}
+
+/** A whole number. */
+export function integer(): Action<number> {
+  return Object.freeze({ kind: "action", type: "integer" });
+}
+
+export function minValue(value: number): Action<number> {
+  return Object.freeze({ kind: "action", type: "minValue", value });
+}
+
+export function maxValue(value: number): Action<number> {
+  return Object.freeze({ kind: "action", type: "maxValue", value });
 }
 
 /**
@@ -224,10 +255,11 @@ type Path = readonly (string | number)[];
 /**
  * `fix` is the message, so it says what to write. As a function it gets the value that failed.
  * `id` is the issue's `rule`, which tells a consumer which of its checks failed. `path` says where
- * in the value the problem is, which a check on a whole block needs.
+ * in the value the problem is, which a check on a whole block needs. A check that finds several
+ * problems returns one `{ path, fix, received }` each, and what one leaves out comes from here.
  */
 export function custom<I>(
-  check: (value: I) => boolean,
+  check: (value: I) => boolean | readonly CheckIssue[],
   fix: string | ((value: I) => string),
   options?: { id?: string; path?: Path | ((value: I) => Path) },
 ): Action<I> {

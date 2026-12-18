@@ -193,14 +193,53 @@ test("a block check runs beside an issue on a key it does not read", () => {
     'range, from: "five" is not a number. Write a number such as 8.',
     "range, steps item 1: Replace TODO with the step.",
   ]);
-  // A check that throws for its own reasons is not hidden.
+});
+
+test("a check that throws is an issue that names the check, and the other checks still run", () => {
   const Broken = m.pipe(
-    m.block("broken", { props: { size: m.optional(m.number()) } }),
-    m.custom(() => {
-      throw new RangeError("mine");
-    }, "Never."),
+    m.block("broken", {
+      props: {
+        size: m.optional(
+          m.pipe(
+            m.number(),
+            m.custom((): boolean => {
+              throw new TypeError("no size");
+            }, "Never."),
+          ),
+        ),
+      },
+    }),
+    m.custom(
+      (): boolean => {
+        throw new RangeError("mine");
+      },
+      "Never.",
+      { id: "in-range" },
+    ),
+    m.custom(() => false, "Write less."),
   );
-  expect(() => m.safeParse(Broken, { name: "broken", props: {}, children: [] })).toThrow("mine");
+  const { output, issues } = m.safeParse(Broken, {
+    name: "broken",
+    props: { size: "2" },
+    children: [],
+  });
+
+  expect(issues.map(({ code, rule, path, message }) => [code, rule, path, message])).toEqual([
+    [
+      "custom",
+      undefined,
+      ["size"],
+      'broken, size: a check threw "no size". Fix the check in the schema: it returns what it finds and does not throw.',
+    ],
+    [
+      "custom",
+      "in-range",
+      [],
+      'broken: the check `in-range` threw "mine". Fix the check in the schema: it returns what it finds and does not throw.',
+    ],
+    ["custom", undefined, [], "broken: Write less."],
+  ]);
+  expect(output).toEqual({});
 });
 
 test("gives the nodes each fragment of an output claimed", () => {

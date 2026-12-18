@@ -92,7 +92,8 @@ test("tells a nested block's issue from its parent, with the path into the outpu
     ],
   ]);
   // The valid ones stay, and the limit waits for a list that is whole.
-  expect(output.tabs).toEqual([routes.tabs[0]]);
+  // What is valid in the second route stays, so the page still draws it.
+  expect(output.tabs).toEqual([routes.tabs[0], { ...routes.tabs[1], label: undefined }]);
 });
 
 test("counts the nested blocks, and says what a missing one is and where it goes", async () => {
@@ -111,7 +112,9 @@ test("counts the nested blocks, and says what a missing one is and where it goes
   expect(result.issues.map((issue) => issue.message)).toEqual([
     'hero "Marmot Ridge", tab, label: the prop is missing. Add it to the block.',
   ]);
-  expect(result.output).toEqual({ title: "Marmot Ridge" });
+  // The tab stays with what it got right, and the issue says what it lacks.
+  expect(result.output).toEqual({ title: "Marmot Ridge", lead: expect.any(Object) });
+  expect(result.output.lead).not.toHaveProperty("label");
 });
 
 test("holds a nested block a model is still writing as pending", async () => {
@@ -230,4 +233,53 @@ test("react draws the body of each nested block with `Nodes`", async () => {
 
 test("svelte draws the body of each nested block with `Nodes`", () => {
   expect(plain(renderSvelte(SvelteTabs, { props: routes }).body)).toBe(html);
+});
+
+test("keeps a nested block that has an issue, and a parent check reads the keys that are sound", () => {
+  const Mark = m.block("mark", { props: { at: m.string() }, fragments: { note: m.rest() } });
+  const mark = (props: Record<string, unknown>): m.Node => ({
+    type: "block",
+    attrs: { name: "mark", props },
+    children: [],
+  });
+  const read = (schema: m.BlockSchema, ...children: m.Node[]): m.Result<unknown> =>
+    m.safeParse(schema, { name: schema.name, props: {}, children });
+  const Many = m.pipe(
+    m.block("chart", { fragments: { marks: m.children(Mark) } }),
+    m.custom(
+      ({ marks }) =>
+        marks.flatMap((one, index) =>
+          one.at === "x"
+            ? []
+            : [{ path: ["marks", index, "at"], fix: "Copy a row.", received: one.at }],
+        ),
+      "Never.",
+    ),
+  );
+  const many = read(Many, mark({ at: "x", bogus: "1" }), mark({ at: "y" }), mark({ at: "z" }));
+
+  expect(many.output).toEqual({
+    marks: [
+      { at: "x", note: [] },
+      { at: "y", note: [] },
+      { at: "z", note: [] },
+    ],
+  });
+  expect(
+    many.issues.map(({ code, path, message, received }) => [code, path, message, received]),
+  ).toEqual([
+    [
+      "prop-unknown",
+      ["marks", 0, "bogus"],
+      "chart, mark 1, bogus: the block has no such prop. Remove it, or use one of at.",
+      undefined,
+    ],
+    ["custom", ["marks", 1, "at"], "chart, mark 2, at: Copy a row.", "y"],
+    ["custom", ["marks", 2, "at"], "chart, mark 3, at: Copy a row.", "z"],
+  ]);
+  // A check that reads the key a nested block got wrong is left out, as for a key of its own.
+  expect(read(Many, mark({ at: 3 })).issues.map(({ code }) => code)).toEqual(["prop-invalid"]);
+
+  const One = m.block("chart", { fragments: { mark: m.child(Mark) } });
+  expect(read(One, mark({ at: "x", bogus: "1" })).output).toEqual({ mark: { at: "x", note: [] } });
 });

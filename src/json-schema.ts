@@ -14,7 +14,7 @@ export interface JsonSchema {
   $schema?: string;
   title?: string;
   description?: string;
-  type?: "object" | "string" | "number" | "boolean";
+  type?: "object" | "string" | "number" | "integer" | "boolean";
   properties?: Record<string, JsonSchema>;
   required?: string[];
   enum?: readonly string[];
@@ -23,6 +23,11 @@ export interface JsonSchema {
   minLength?: number;
   maxLength?: number;
   pattern?: string;
+  minimum?: number;
+  maximum?: number;
+  const?: unknown;
+  /** A `flag`: `true`, or what its schema reads. */
+  anyOf?: JsonSchema[];
   /** One schema per variant. */
   oneOf?: JsonSchema[];
   /** The props of each nested block a fragment claims, by block name. */
@@ -77,6 +82,12 @@ function propSchema(prop: Prop): JsonSchema {
   // Only the validator's own library can describe it, so any value is allowed here.
   if (isStandardSchema(prop)) return {};
   const atom = view(prop);
+  if (atom.type === "flag" && atom.of) {
+    return {
+      anyOf: [{ const: true }, propSchema(atom.of)],
+      ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
+    };
+  }
   const out: JsonSchema =
     atom.type === "picklist"
       ? { type: "string", enum: atom.options ?? [] }
@@ -87,6 +98,9 @@ function propSchema(prop: Prop): JsonSchema {
     if (type === "maxLength" && value !== undefined) out.maxLength = value;
     if (type === "pattern" && regex) out.pattern = regex.source;
     if (type === "url") out.format = "uri-reference";
+    if (type === "integer") out.type = "integer";
+    if (type === "minValue" && value !== undefined) out.minimum = value;
+    if (type === "maxValue" && value !== undefined) out.maximum = value;
   }
   if (atom.fallback !== undefined) out.default = atom.fallback;
   return out;

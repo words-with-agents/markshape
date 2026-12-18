@@ -1,5 +1,6 @@
 // `library`: the blocks an agent may write, and the instructions it reads before it writes one.
 import {
+  byFragment,
   shapesOf,
   variantOptions,
   view,
@@ -52,7 +53,14 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
   for (const shape of shapesOf(schema)) {
     if (schema.variant) {
       const { key } = schema.variant;
-      lines.push(`When \`${key}\` is ${variantOptions(shape, key).map(literal).join(" or ")}:`);
+      const fragment = shape.fragments?.[key];
+      lines.push(
+        byFragment(schema.variant)
+          ? fragment
+            ? `With a ${describeFragment(view(fragment))} (\`${key}\`):`
+            : `Without \`${key}\`:`
+          : `When \`${key}\` is ${variantOptions(shape, key).map(literal).join(" or ")}:`,
+      );
     }
     lines.push(...shapeLines(shape));
     for (const fragment of Object.values(shape.fragments ?? {})) {
@@ -120,19 +128,27 @@ function describeProp(prop: Prop): string {
   const atom = view(prop);
   const actions: readonly ActionView[] = atom.pipe ?? [];
   const regex = actions.find((action) => action.type === "pattern")?.regex;
-  const kind =
-    atom.type === "picklist"
-      ? (atom.options ?? []).map(literal).join(" | ")
-      : atom.type === "boolean"
-        ? "`true` or `false`"
-        : atom.type === "number"
-          ? "number"
-          : `${actions.some((action) => action.type === "url") ? "URL" : "text"}${size(atom)}`;
   return [
-    `${atom.optional && atom.fallback === undefined ? "optional " : ""}${kind}`,
+    `${atom.optional && atom.fallback === undefined ? "optional " : ""}${describeScalar(atom)}`,
     ...(regex ? [`matching \`${String(regex)}\``] : []),
     ...(atom.fallback === undefined ? [] : [`default ${literal(atom.fallback)}`]),
   ].join(", ");
+}
+
+function describeScalar(atom: AtomView): string {
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  if (atom.type === "flag") return `bare, or ${atom.of ? describeScalar(view(atom.of)) : "text"}`;
+  if (atom.type === "picklist") return (atom.options ?? []).map(literal).join(" | ");
+  if (atom.type === "boolean") return "`true` or `false`";
+  if (atom.type === "number") {
+    const min = limit(atom, "minValue");
+    const max = limit(atom, "maxValue");
+    const name = actions.some((action) => action.type === "integer") ? "whole number" : "number";
+    if (min !== undefined && max !== undefined) return `${name} from ${min} to ${max}`;
+    if (min !== undefined) return `${name} of at least ${min}`;
+    return max === undefined ? name : `${name} of up to ${max}`;
+  }
+  return `${actions.some((action) => action.type === "url") ? "URL" : "text"}${size(atom)}`;
 }
 
 /** How a part is written, such as `` as `Label: value` ``; empty for plain text. */

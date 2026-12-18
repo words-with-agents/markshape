@@ -2,7 +2,7 @@
 // `[tag, attrs, ...children]`; this maps it to the neutral nodes the core reads.
 import { autoCloseMarkdown, createMarkdownParser, createSerializedMarkdownParser } from "comark";
 import type { ComarkParseFn, ElementNode, Node as ComarkChild } from "comark";
-import { escapeHtml, get, isHtmlVoidElement } from "comark/utils";
+import { escapeHtml, get, isHtmlVoidElement, resolveAttributes } from "comark/utils";
 import { defined } from "./attrs.ts";
 import { tagNode } from "./nodes.ts";
 import { stringify } from "./stringify.ts";
@@ -135,9 +135,13 @@ function flow(children: readonly ComarkChild[], data: Data): Node[] {
   let run: ComarkChild[] = [];
   const flush = (): void => {
     const content = phrasing(run, data);
+    if (content.some((node) => node.type !== "text" || node.value?.trim())) {
+      const read: Node = { type: "paragraph", children: content };
+      // Loose text has no element of its own, so its source is the paragraph Comark unwrapped.
+      sources.set(read, ["p", {}, ...run]);
+      nodes.push(read);
+    }
     run = [];
-    if (content.some((node) => node.type !== "text" || node.value?.trim()))
-      nodes.push({ type: "paragraph", children: content });
   };
   for (const child of children) {
     if (!isElement(child) || isPhrasing(child)) {
@@ -230,17 +234,17 @@ function element(node: ElementNode, inline: boolean, data: Data): Node[] {
     case "input":
       return [];
     default: {
-      const [own, unbound] = props(attrs, data);
+      const [read, unbound] = props(tag, attrs, data);
       const block: Block = {
         name: tag,
-        props: own,
+        props: read,
         children: inline ? phrasing(children, data) : flow(children, data),
         ...(Object.keys(unbound).length === 0 ? {} : { unbound }),
       };
-      const read = toNode(block);
-      blockOf.set(read, block);
-      sources.set(read, node);
-      return [read];
+      const made = toNode(block);
+      blockOf.set(made, block);
+      sources.set(made, node);
+      return [made];
     }
   }
 }
@@ -338,6 +342,7 @@ function ranges(lines: readonly unknown[]): string {
 
 // The props of a block, and the bound ones that name nothing in `data`, by the path they gave.
 function props(
+  tag: string,
   attrs: ElementNode[1],
   data: Data,
 ): [props: Record<string, unknown>, unbound: Record<string, string>] {
@@ -345,15 +350,26 @@ function props(
   const unbound: Record<string, string> = {};
   for (const [key, value] of Object.entries(attrs)) {
     if (key === "$") continue;
-    if (!key.startsWith(":")) out[key] = value;
-    else if (typeof value !== "string") out[key.slice(1)] = value;
+    if (!key.startsWith(":")) own(out, key, value);
+    else if (typeof value !== "string") own(out, key.slice(1), value);
     else {
+      const name = key.slice(1);
       const read = binding(value, data);
-      if (read === undefined) unbound[key.slice(1)] = value;
-      else out[key.slice(1)] = read;
+      if (read === undefined) own(unbound, name, value);
+      else if (!unsafe(tag, name, read)) own(out, name, read);
     }
   }
   return [out, unbound];
+}
+
+// Assigning `__proto__` would set the prototype and lose the prop, so every key is defined as its own.
+function own<V>(record: Record<string, V>, key: string, value: V): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
 }
 
 // `:count="3"` is the number and a bare `featured` arrives as `:featured="true"`.
@@ -363,7 +379,28 @@ function binding(value: string, data: Data): unknown {
   } catch {
     // Not JSON: the binding is a path into the page's data, such as `frontmatter.title`, which
     // Comark's renderers look up the same way.
+  }
+  try {
     return get(data, value);
+  } catch {
+    // A getter on the way threw, so the path gives nothing a block can read.
+    return undefined;
+  }
+}
+
+const NO_DATA = { frontmatter: {}, meta: {}, data: {}, props: {} };
+
+// Comark's renderers leave out a bound value that is unsafe where it lands, such as a `javascript:`
+// `href`. Its own resolver is asked, so the rule is Comark's.
+function unsafe(tag: string, name: string, value: unknown): boolean {
+  // The resolver assigns its result by key, which loses this one; it is no URL prop either.
+  if (name === "__proto__") return false;
+  try {
+    const bound = { [`:${name}`]: typeof value === "string" ? JSON.stringify(value) : value };
+    return !Object.hasOwn(resolveAttributes(bound, NO_DATA, { parseJson: true, tag }), name);
+  } catch {
+    // A value that cannot be read is kept, and `safeParse` reports it.
+    return false;
   }
 }
 

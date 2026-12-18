@@ -49,6 +49,9 @@ function runtimeType(atom: AtomView): PropType<unknown> {
       return Number;
     case "boolean":
       return Boolean;
+    case "flag":
+      // SAFETY: Vue takes a list of constructors, and a flag is `true` or what its schema reads.
+      return [Boolean, atom.of ? runtimeType(view(atom.of)) : String] as PropType<unknown>;
     case "table":
       // With free columns a table is `{ headers, rows }`.
       return atom.rest ? Object : Array;
