@@ -49,9 +49,12 @@ function runtimeType(atom: AtomView): PropType<unknown> {
       return Number;
     case "boolean":
       return Boolean;
+    case "table":
+      // With free columns a table is `{ headers, rows }`.
+      return atom.rest ? Object : Array;
     case "inline":
     case "list":
-    case "table":
+    case "children":
     case "quote":
       return Array;
     // An entry, a code block, an image and a link.

@@ -65,6 +65,8 @@ export interface BlockSchema<N extends string = string, Output = unknown> extend
   readonly example?: unknown;
   /** Set when the shape depends on a prop. `props` and `fragments` are then empty. */
   readonly variant?: Variant;
+  /** Checks on the whole output, set by `pipe`. They run when everything else is valid. */
+  readonly pipe?: readonly Action<never>[];
   readonly "~standard": StandardProps<Block, Output>;
 }
 
@@ -125,13 +127,18 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly ordered?: boolean;
   readonly columns?: Readonly<Record<string, Part<unknown>>>;
   readonly lang?: readonly string[];
+  /** A table's part for the columns it does not name. */
+  readonly rest?: Part<unknown>;
+  /** The schema of the nested blocks `child` and `children` claim. */
+  readonly schema?: BlockSchema;
 }
 
 export interface ActionView extends Action<never> {
   readonly value?: number;
   readonly regex?: RegExp;
-  readonly fix?: string;
+  readonly fix?: string | ((value: never) => string);
   readonly check?: (value: never) => boolean;
+  readonly path?: readonly (string | number)[] | ((value: never) => readonly (string | number)[]);
 }
 
 export function view(schema: Atom<Kind, unknown>): AtomView {

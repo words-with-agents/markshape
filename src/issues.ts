@@ -31,15 +31,28 @@ export function at(place: Place, key: string | number, words: string, inner?: No
   };
 }
 
-export function issue(context: Context, code: IssueCode, place: Place, problem: string): Issue {
+export function issue(
+  context: Context,
+  code: IssueCode,
+  place: Place,
+  problem: string,
+  fix?: string,
+  received?: unknown,
+): Issue {
   const label = context.label === undefined ? "" : ` ${quoted(context.label)}`;
   const where = place.words === "" ? "" : `, ${place.words}`;
   const line = place.line ?? place.node?.line ?? context.line;
+  const said = [problem, fix].filter(Boolean).join(" ");
   return {
     code,
-    message: `${context.name}${label}${where}: ${problem}`,
+    message: `${context.name}${label}${where}: ${said}`,
     path: [...place.path],
     block: context.name,
+    ...(context.label === undefined ? {} : { label: context.label }),
+    where: place.words,
+    problem,
+    ...(fix === undefined ? {} : { fix }),
+    ...(received === undefined ? {} : { received }),
     ...(context.file === undefined ? {} : { file: context.file }),
     ...(line === undefined ? {} : { line }),
   };
@@ -60,6 +73,37 @@ export function oneOf(options: readonly string[]): string {
   const all = options.map(quoted);
   const last = all.pop() ?? "";
   return all.length === 0 ? last : `${all.join(", ")} or ${last}`;
+}
+
+/** The option a typo most likely meant: within two edits, and fewer than half its letters. */
+export function nearest(value: unknown, options: readonly string[]): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let best: string | undefined;
+  let least = 3;
+  for (const option of options) {
+    const edits = distance(value.toLowerCase(), option.toLowerCase());
+    if (edits < least && edits < Math.min(value.length, option.length) / 2) {
+      best = option;
+      least = edits;
+    }
+  }
+  return best;
+}
+
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(
+        (row[j] ?? 0) + 1,
+        (next[j - 1] ?? 0) + 1,
+        (row[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    row = next;
+  }
+  return row[b.length] ?? 0;
 }
 
 export function plural(count: number, word: string): string {

@@ -2,7 +2,7 @@
 // `[tag, attrs, ...children]`; this maps it to the neutral nodes the core reads.
 import { autoCloseMarkdown, createMarkdownParser, createSerializedMarkdownParser } from "comark";
 import type { ComarkParseFn, ElementNode, Node as ComarkChild } from "comark";
-import { escapeHtml, isHtmlVoidElement } from "comark/utils";
+import { escapeHtml, get, isHtmlVoidElement } from "comark/utils";
 import { defined } from "./attrs.ts";
 import { stringify } from "./stringify.ts";
 import type { Adapter, Block, Node } from "./types.ts";
@@ -14,10 +14,20 @@ export type ComarkNode = ElementNode;
 
 /** What `comark()` returns. Comark parses asynchronously, so `read` answers with a promise. */
 export interface ComarkAdapter extends Adapter {
-  read(source: string, options?: { file?: string; partial?: boolean }): Promise<Block[]>;
-  /** The block of a component node a renderer already holds, without parsing again. */
-  from(node: ComarkNode): Block;
+  /** Bound props read from the file's own `frontmatter` and `meta`, and from `data` when given. */
+  read(
+    source: string,
+    options?: { file?: string; partial?: boolean; data?: Data },
+  ): Promise<Block[]>;
+  /**
+   * The block of a component node a renderer already holds, without parsing again. `data` is what
+   * its bound props read from, as Comark's renderers resolve them: `frontmatter`, `meta`, `data`, `props`.
+   */
+  from(node: ComarkNode, options?: { data?: Data }): Block;
 }
+
+/** What `:prop="frontmatter.title"` reads from. */
+export type Data = Record<string, unknown>;
 
 // `autoUnwrap` would drop the paragraph around a block's only line, and `headingIds` would add
 // an `id` nobody wrote.
@@ -31,13 +41,17 @@ export function comark(): ComarkAdapter {
   return {
     name: "comark",
     async read(source, options) {
-      const { file, partial } = options ?? {};
+      const { file, partial, data } = options ?? {};
       // A finished file is read as written. Only a block a model is still writing gets Comark's
       // auto-close, which also ends the half-typed bold or link at its tail.
       whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
       streamed ??= createSerializedMarkdownParser(PARSER);
       const document = partial ? await streamed(source, { streaming: true }) : await whole(source);
-      const nodes = flow(document.nodes);
+      const nodes = flow(document.nodes, {
+        frontmatter: document.frontmatter,
+        meta: document.meta,
+        ...data,
+      });
       const blocks: Block[] = [];
       collect(nodes, file, blocks);
       if (partial) {
@@ -56,8 +70,8 @@ export function comark(): ComarkAdapter {
     write(block) {
       return stringify([toNode(block)]);
     },
-    from(node) {
-      const [read] = element(node, false);
+    from(node, options) {
+      const [read] = element(node, false, options?.data ?? {});
       const block = read && blockOf.get(read);
       if (!block) throw new TypeError(`comark().from() takes a component node, not <${node[0]}>.`);
       return block;
@@ -68,7 +82,8 @@ export function comark(): ComarkAdapter {
 function toNode(block: Block): Node {
   return {
     type: "block",
-    attrs: { name: block.name, props: block.props },
+    // A nested block is read from its node, so what did not resolve travels with it.
+    attrs: defined({ name: block.name, props: block.props, unbound: block.unbound }),
     children: block.children,
   };
 }
@@ -114,11 +129,11 @@ function isPhrasing(child: ElementNode): boolean {
 
 // Children of a block, an item or a quote. Comark's own renderers unwrap a lone paragraph, so a
 // node handed to `from` can hold bare text where a parsed one holds a paragraph.
-function flow(children: readonly ComarkChild[]): Node[] {
+function flow(children: readonly ComarkChild[], data: Data): Node[] {
   const nodes: Node[] = [];
   let run: ComarkChild[] = [];
   const flush = (): void => {
-    const content = phrasing(run);
+    const content = phrasing(run, data);
     run = [];
     if (content.some((node) => node.type !== "text" || node.value?.trim()))
       nodes.push({ type: "paragraph", children: content });
@@ -129,24 +144,24 @@ function flow(children: readonly ComarkChild[]): Node[] {
       continue;
     }
     flush();
-    nodes.push(...element(child, false));
+    nodes.push(...element(child, false, data));
   }
   flush();
   return nodes;
 }
 
-function phrasing(children: readonly ComarkChild[]): Node[] {
+function phrasing(children: readonly ComarkChild[], data: Data): Node[] {
   return children.flatMap((child) => {
     if (typeof child === "string") return [{ type: "text", value: child }];
     if (!isElement(child)) return [{ type: "html", value: `<!--${child[2]}-->` }];
-    return element(child, true);
+    return element(child, true, data);
   });
 }
 
 // A fence named like an HTML tag (`::code`, `::a`) cannot be told from that tag and is read as it.
-function element(node: ElementNode, inline: boolean): Node[] {
+function element(node: ElementNode, inline: boolean, data: Data): Node[] {
   const [tag, attrs, ...children] = node;
-  if (attrs.$?.html) return [{ type: "html", value: html(node) }];
+  if (attrs.$?.html) return [{ type: "html", value: html(node, data) }];
   switch (tag) {
     case "h1":
     case "h2":
@@ -154,34 +169,36 @@ function element(node: ElementNode, inline: boolean): Node[] {
     case "h4":
     case "h5":
     case "h6":
-      return [{ type: "heading", attrs: { depth: Number(tag[1]) }, children: phrasing(children) }];
+      return [
+        { type: "heading", attrs: { depth: Number(tag[1]) }, children: phrasing(children, data) },
+      ];
     case "p":
-      return [{ type: "paragraph", children: phrasing(children) }];
+      return [{ type: "paragraph", children: phrasing(children, data) }];
     case "ul":
     case "ol":
       return [
         {
           type: "list",
           attrs: { ordered: tag === "ol" },
-          children: children.filter(isElement).flatMap((child) => element(child, false)),
+          children: children.filter(isElement).flatMap((child) => element(child, false, data)),
         },
       ];
     case "li":
-      return [item(children)];
+      return [item(children, data)];
     case "table":
-      return [{ type: "table", children: rows(children) }];
+      return [{ type: "table", children: rows(children, data) }];
     case "pre":
       return [code(node)];
     case "blockquote":
-      return [{ type: "quote", children: flow(children) }];
+      return [{ type: "quote", children: flow(children, data) }];
     case "hr":
       return [{ type: "rule" }];
     case "strong":
-      return [{ type: "strong", children: phrasing(children) }];
+      return [{ type: "strong", children: phrasing(children, data) }];
     case "em":
-      return [{ type: "emphasis", children: phrasing(children) }];
+      return [{ type: "emphasis", children: phrasing(children, data) }];
     case "del":
-      return [{ type: "delete", children: phrasing(children) }];
+      return [{ type: "delete", children: phrasing(children, data) }];
     case "code":
       return [{ type: "inlineCode", value: plain(children) }];
     case "br":
@@ -191,7 +208,7 @@ function element(node: ElementNode, inline: boolean): Node[] {
         {
           type: "link",
           attrs: defined({ href: attrs.href, title: attrs.title }),
-          children: phrasing(children),
+          children: phrasing(children, data),
         },
       ];
     case "img":
@@ -203,15 +220,17 @@ function element(node: ElementNode, inline: boolean): Node[] {
       ];
     // `[text]{.class}` has no node of its own: its text stays, its attributes go.
     case "span":
-      return phrasing(children);
+      return phrasing(children, data);
     // A task checkbox is read where its item is.
     case "input":
       return [];
     default: {
+      const [own, unbound] = props(attrs, data);
       const block: Block = {
         name: tag,
-        props: props(attrs),
-        children: inline ? phrasing(children) : flow(children),
+        props: own,
+        children: inline ? phrasing(children, data) : flow(children, data),
+        ...(Object.keys(unbound).length === 0 ? {} : { unbound }),
       };
       const read = toNode(block);
       blockOf.set(read, block);
@@ -221,13 +240,13 @@ function element(node: ElementNode, inline: boolean): Node[] {
   }
 }
 
-function item(children: ComarkChild[]): Node {
+function item(children: ComarkChild[], data: Data): Node {
   // A task's checkbox is the first node of the item, or of its paragraph.
   const [first, ...below] = children;
   const paragraph = first !== undefined && isElement(first) && first[0] === "p" ? first : undefined;
   const [box, after, ...others] = paragraph ? childrenOf(paragraph) : children;
   if (box === undefined || !isElement(box) || box[0] !== "input") {
-    return { type: "item", children: flow(children) };
+    return { type: "item", children: flow(children, data) };
   }
   // The space between the box and the text is not part of the text.
   const label = typeof after === "string" ? after.trimStart() : after;
@@ -236,20 +255,20 @@ function item(children: ComarkChild[]): Node {
   return {
     type: "item",
     attrs: { checked: box[1][":checked"] === "true" },
-    children: flow(paragraph ? [wrapped, ...below] : content),
+    children: flow(paragraph ? [wrapped, ...below] : content, data),
   };
 }
 
-function rows(children: ComarkChild[]): Node[] {
+function rows(children: ComarkChild[], data: Data): Node[] {
   return children.flatMap((child): Node[] => {
     if (!isElement(child)) return [];
     const [tag, attrs, ...inner] = child;
-    if (tag === "thead" || tag === "tbody") return rows(inner);
-    if (tag === "tr") return [{ type: "row", children: rows(inner) }];
+    if (tag === "thead" || tag === "tbody") return rows(inner, data);
+    if (tag === "tr") return [{ type: "row", children: rows(inner, data) }];
     const align = /text-align:\s*(left|right|center)/.exec(
       typeof attrs.style === "string" ? attrs.style : "",
     )?.[1];
-    return [{ type: "cell", ...(align && { attrs: { align } }), children: phrasing(inner) }];
+    return [{ type: "cell", ...(align && { attrs: { align } }), children: phrasing(inner, data) }];
   });
 }
 
@@ -309,28 +328,39 @@ function ranges(lines: readonly unknown[]): string {
   return spans.map(([start, end]) => (start === end ? `${start}` : `${start}-${end}`)).join(",");
 }
 
-function props(attrs: ElementNode[1]): Record<string, unknown> {
+// The props of a block, and the bound ones that name nothing in `data`, by the path they gave.
+function props(
+  attrs: ElementNode[1],
+  data: Data,
+): [props: Record<string, unknown>, unbound: Record<string, string>] {
   const out: Record<string, unknown> = {};
+  const unbound: Record<string, string> = {};
   for (const [key, value] of Object.entries(attrs)) {
     if (key === "$") continue;
-    if (key.startsWith(":")) out[key.slice(1)] = typeof value === "string" ? binding(value) : value;
-    else out[key] = value;
+    if (!key.startsWith(":")) out[key] = value;
+    else if (typeof value !== "string") out[key.slice(1)] = value;
+    else {
+      const read = binding(value, data);
+      if (read === undefined) unbound[key.slice(1)] = value;
+      else out[key.slice(1)] = read;
+    }
   }
-  return out;
+  return [out, unbound];
 }
 
 // `:count="3"` is the number and a bare `featured` arrives as `:featured="true"`.
-function binding(value: string): unknown {
+function binding(value: string, data: Data): unknown {
   try {
     return JSON.parse(value);
   } catch {
-    // Not JSON: the binding names a value in the page's data, such as `frontmatter.title`.
-    return value;
+    // Not JSON: the binding is a path into the page's data, such as `frontmatter.title`, which
+    // Comark's renderers look up the same way.
+    return get(data, value);
   }
 }
 
 // Raw HTML is one `html` node, so the element Comark parsed is written back as its source.
-function html(node: ElementNode): string {
+function html(node: ElementNode, data: Data): string {
   const [tag, attrs, ...children] = node;
   let open = `<${tag}`;
   for (const [key, value] of Object.entries(attrs)) {
@@ -341,7 +371,7 @@ function html(node: ElementNode): string {
   const inner = children.map((child) => {
     if (typeof child === "string") return child;
     if (!isElement(child)) return `<!--${child[2]}-->`;
-    return child[1].$?.html ? html(child) : stringify(element(child, true));
+    return child[1].$?.html ? html(child, data) : stringify(element(child, true, data));
   });
   return `${open}>${inner.join("")}</${tag}>`;
 }

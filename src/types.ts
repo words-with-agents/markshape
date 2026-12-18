@@ -53,13 +53,18 @@ export interface Block {
   line?: number;
   /** Set while a model is still writing the block. */
   open?: boolean;
+  /** Bound props that resolved to nothing: the prop's name and the path its `:name="…"` gave. */
+  unbound?: Record<string, string>;
 }
 
 /** Says where a block sits in a file. */
 export interface Adapter {
   name: string;
   /** A promise when the parser behind the adapter is asynchronous, as Comark's is. */
-  read(source: string, options?: { file?: string; partial?: boolean }): Block[] | Promise<Block[]>;
+  read(
+    source: string,
+    options?: { file?: string; partial?: boolean; data?: Record<string, unknown> },
+  ): Block[] | Promise<Block[]>;
   write(block: Block): string;
 }
 
@@ -67,6 +72,7 @@ export type IssueCode =
   | "prop-missing"
   | "prop-invalid"
   | "prop-unknown"
+  | "prop-unbound"
   | "fragment-missing"
   | "fragment-invalid"
   | "content-unexpected"
@@ -81,10 +87,20 @@ export type IssueCode =
 
 export interface Issue {
   code: IssueCode;
-  /** One sentence: the block, where in it, what is wrong, and the fix. */
+  /** One sentence, built from the parts below: `block "label", where: problem fix`. */
   message: string;
   path: (string | number)[];
   block: string;
+  /** How a reader finds the block: its first heading, else its `title` prop. */
+  label?: string;
+  /** The path in words, such as `stats item 2`; empty for the block itself. */
+  where: string;
+  /** What is wrong, as a sentence; empty when the fix says it all. */
+  problem: string;
+  /** What to write instead, as a sentence. */
+  fix?: string;
+  /** The value that was refused, when there is one. */
+  received?: unknown;
   file?: string;
   line?: number;
 }

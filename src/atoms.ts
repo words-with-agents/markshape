@@ -1,7 +1,9 @@
 // The atoms: one small function each, returning a frozen plain object. Nothing here reads a node.
+import { withChecks } from "./block.ts";
 import type {
   Action,
   Atom,
+  BlockSchema,
   Fragment,
   InferOutput,
   Kind,
@@ -85,13 +87,46 @@ export function list<P extends Part<unknown> = Part<Nodes>>(
 /** One object per body row. A column is found by its header text, any case. */
 export function table<S extends Record<string, Part<unknown>>>(
   columns: S,
-): Fragment<RecordOutput<S>[]> {
-  return Object.freeze({ kind: "fragment", type: "table", columns: Object.freeze({ ...columns }) });
+): Fragment<RecordOutput<S>[]>;
+/**
+ * With `rest`, the table may hold any other column: each row keeps them under `rest`, keyed by the
+ * header as written, and `headers` lists every header in table order.
+ */
+export function table<S extends Record<string, Part<unknown>>, R extends Part<unknown>>(
+  columns: S,
+  options: { rest: R },
+): Fragment<{
+  headers: string[];
+  rows: (RecordOutput<S> & { rest: Record<string, NonNullable<InferOutput<R>>> })[];
+}>;
+export function table(
+  columns: Record<string, Part<unknown>>,
+  options?: { rest: Part<unknown> },
+): Fragment<unknown> {
+  if (options && Object.hasOwn(columns, "rest")) {
+    throw new TypeError(
+      'A table with free columns keeps them under "rest". Rename the column "rest".',
+    );
+  }
+  return Object.freeze({
+    kind: "fragment",
+    type: "table",
+    columns: Object.freeze({ ...columns }),
+    rest: options?.rest,
+  });
 }
 
-export function code(options?: {
-  lang?: string | readonly string[];
-}): Fragment<{
+/** One nested block of the schema's name, read by that schema. */
+export function child<S extends BlockSchema>(schema: S): Fragment<InferOutput<S>> {
+  return Object.freeze({ kind: "fragment", type: "child", schema });
+}
+
+/** Every nested block of the schema's name, in document order. None is an empty list. */
+export function children<S extends BlockSchema>(schema: S): Fragment<InferOutput<S>[]> {
+  return Object.freeze({ kind: "fragment", type: "children", schema });
+}
+
+export function code(options?: { lang?: string | readonly string[] }): Fragment<{
   lang?: string;
   /** The info string after the language, as written. */
   meta?: string;
@@ -139,12 +174,19 @@ export function optional<K extends Kind, O>(
   return Object.freeze({ ...schema, optional: true as const, fallback });
 }
 
-/** Adds limits to an atom. They run on a value that is there, so an optional atom takes them too. */
-export function pipe<S extends Atom<Kind, unknown>>(
+/**
+ * Adds limits to an atom. They run on a value that is there, so an optional atom takes them too.
+ * On a block they see the whole output, and run once every prop and fragment is valid.
+ */
+export function pipe<S extends Atom<Kind, unknown> | BlockSchema>(
   schema: S,
   ...actions: Action<NonNullable<InferOutput<S>>>[]
 ): S {
-  return Object.freeze({ ...schema, pipe: Object.freeze([...(schema.pipe ?? []), ...actions]) });
+  const steps = Object.freeze([...(schema.pipe ?? []), ...actions]);
+  // SAFETY: both sides are a copy of `schema` with only `pipe` changed.
+  return (
+    "~standard" in schema ? withChecks(schema, steps) : Object.freeze({ ...schema, pipe: steps })
+  ) as S;
 }
 
 /** Characters of a string, or items of a list. */
@@ -160,8 +202,8 @@ export function maxWords(value: number): Action<string | Nodes> {
   return Object.freeze({ kind: "action", type: "maxWords", value });
 }
 
-/** `fix` ends the message, so it says what to write. */
-export function pattern(regex: RegExp, fix: string): Action<string> {
+/** `fix` ends the message, so it says what to write. As a function it gets the value that failed. */
+export function pattern(regex: RegExp, fix: string | ((value: string) => string)): Action<string> {
   return Object.freeze({ kind: "action", type: "pattern", regex, fix });
 }
 
@@ -170,7 +212,16 @@ export function url(): Action<string> {
   return Object.freeze({ kind: "action", type: "url" });
 }
 
-/** `fix` is the message, so it says what to write. */
-export function custom<I>(check: (value: I) => boolean, fix: string): Action<I> {
-  return Object.freeze({ kind: "action", type: "custom", check, fix });
+type Path = readonly (string | number)[];
+
+/**
+ * `fix` is the message, so it says what to write. As a function it gets the value that failed.
+ * `path` says where in the value the problem is, which a check on a whole block needs.
+ */
+export function custom<I>(
+  check: (value: I) => boolean,
+  fix: string | ((value: I) => string),
+  options?: { path?: Path | ((value: I) => Path) },
+): Action<I> {
+  return Object.freeze({ kind: "action", type: "custom", check, fix, path: options?.path });
 }

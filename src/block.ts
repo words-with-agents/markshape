@@ -8,6 +8,7 @@ import {
   type Variant,
 } from "./model.ts";
 import { readBlock } from "./parse.ts";
+import type { Action } from "./model.ts";
 import type { StandardResult } from "./standard.ts";
 
 /** A block whose shape depends on one prop. Each shape gives that prop as a picklist. */
@@ -62,7 +63,7 @@ function define<N extends string>(
     }
   }
 
-  const schema: BlockSchema<N> = Object.freeze({
+  return seal({
     kind: "block",
     type,
     name,
@@ -71,6 +72,18 @@ function define<N extends string>(
     fragments: Object.freeze({ ...plain.fragments }),
     ...(plain.example === undefined ? {} : { example: plain.example }),
     ...(variants ? { variant: variants } : {}),
+  });
+}
+
+/** The same block with these checks on its whole output. `pipe` calls it. */
+export function withChecks(schema: BlockSchema, pipe: readonly Action<never>[]): BlockSchema {
+  return seal({ ...schema, pipe });
+}
+
+// `validate` reads with the frozen schema it belongs to, so a copy gets its own.
+function seal<N extends string>(fields: Omit<BlockSchema<N>, "~standard">): BlockSchema<N> {
+  const schema: BlockSchema<N> = Object.freeze({
+    ...fields,
     "~standard": Object.freeze({
       version: 1,
       vendor: "markshape",
