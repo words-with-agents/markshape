@@ -181,6 +181,18 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "paragraph" && part) {
     return [{ type: "paragraph", children: partNodes(part, value) }];
   }
+  if (atom.type === "list" && part?.schema) {
+    const { schema } = part;
+    const children = items(value).map((item): Node => {
+      const checked = propOf(isRecord(item) ? item : undefined, "checked");
+      return {
+        type: "item",
+        ...(typeof checked === "boolean" && { attrs: { checked } }),
+        children: toBlock(schema, item).children,
+      };
+    });
+    return [{ type: "list", attrs: { ordered: atom.ordered === true }, children }];
+  }
   if (atom.type === "list" && part) {
     const children = items(value).map((item): Node => ({
       type: "item",
