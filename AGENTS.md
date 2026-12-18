@@ -1,6 +1,6 @@
 # markshape
 
-markshape lets the author of a Markdown component describe it once: one schema checks the Markdown (Comark fences, plain Markdown files, front matter), types the Vue, React or Svelte props, writes the agent instructions and writes Markdown back from data. `SPEC.md` is the contract: the signatures, the neutral node model and the numbered scenarios with the test file that proves each. The core, the two adapters and the three renderers are built and tested together in `test/e2e.test.ts`. The bin answers `--version` and nothing else, and `src/schema.ts` holds the type of its `--json` output.
+markshape lets the author of a Markdown component describe it once: one schema checks the Markdown (Comark fences, plain Markdown files, front matter), types the Vue, React or Svelte props, writes the agent instructions and writes Markdown back from data. `SPEC.md` is the contract: the signatures, the neutral node model and the numbered scenarios with the test file that proves each. The core, the two adapters and the three renderers are built and tested together in `test/e2e.test.ts`. The bin checks files against `markshape.config.ts` and prints agent instructions; `src/schema.ts` holds the type of its `--json` output, and `skills/markshape/SKILL.md` is the skill agents load to run it.
 
 ## Entries
 
@@ -9,7 +9,7 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - `markshape/markdown` (`src/markdown.ts`): the adapter for plain Markdown files and heading sections, on mdast and `yaml`.
 - `markshape/vue`, `markshape/react`, `markshape/svelte` (`src/vue.ts`, `src/react.ts`, `src/svelte.ts`): the `Nodes` component and `Props<T>`. All three draw through `src/draw.ts`; Svelte's component is `src/svelte/Nodes.svelte`.
 - `markshape/schema` (`src/schema.ts`): the shape of the CLI's `--json` output.
-- `markshape` bin (`src/cli.ts`): the command line, built to `dist/cli.mjs`.
+- `markshape` bin (`src/cli.ts`): the command line, built to `dist/cli.mjs`. `src/main.ts` reads the arguments and prints through readerly; `src/check.ts` loads the config, finds the files and builds the report.
 
 `src/types.ts` holds the node model, `Block`, `Adapter`, `Issue` and `Result`. Every entry imports them from there.
 
@@ -26,10 +26,12 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - The public API is the entries in `vite.config.ts` (`pack.entry`). A new subpath needs an entry there, an `exports` entry in `package.json` and a line in `knip.jsonc`; `test/package.test.ts` fails when the first two differ.
 - `pnpm lint:words` checks `README.md` only. The unit that adds `docs/` adds `docs/content` to it, `docs` to `pnpm-workspace.yaml` and `knip.jsonc`, and the `fmt` and `lint` ignores to `vite.config.ts`.
 - `src/svelte/Nodes.svelte` is not compiled: a plugin in `pack.plugins` copies it to `dist/svelte/` and points its `.ts` imports at the built `.mjs` files. It is plain JavaScript, because the app that compiles it does not see `src/types.ts`.
-- The core and the renderers run in a browser, although `pack.platform` is `node` (the `neutral` platform cannot resolve the bin's `node:` imports). `src/cli.ts` and what only it imports are the one place for `node:` modules.
+- The core and the renderers run in a browser, although `pack.platform` is `node` (the `neutral` platform cannot resolve the bin's `node:` imports). `src/cli.ts` and what only it imports (`src/main.ts`, `src/check.ts`) are the one place for `node:` modules and for `readerly`.
 
 - `src/stringify.ts` and `src/attrs.ts` are in the core's import graph, because `write` prints its default fence with `stringify`. An import of `comark`, mdast or `yaml` in either puts a parser in every page; `test/package.test.ts` then fails on `src/` and on `dist/index.mjs`.
-- `test/package.test.ts` reads `dist/index.mjs`, so `pnpm test` alone fails on a checkout that was never built. `pnpm ready` builds first.
+- `test/package.test.ts` reads `dist/index.mjs`, and `test/cli.test.ts` and `test/example.test.ts` run `dist/cli.mjs`, so `pnpm test` alone fails on a checkout that was never built and passes on stale output after a change to `src/`. `pnpm ready` builds first.
+- `test/example.test.ts` pins the exact output of the bin in `examples/basic`, which the README and the docs paste. A change to a message, to readerly or to that example changes those pages too. `examples/basic` is a workspace package, so its `markshape` is this checkout.
+- "Cannot run" is exit 2. readerly gives a `config` failure exit 1, so every such failure goes through `cannotRun` in `src/check.ts`.
 - `Adapter.read` returns `Block[] | Promise<Block[]>`. Code that takes any adapter awaits it; only `markdown()` is typed as synchronous.
 - An item's children are block nodes: its text is in a paragraph, and a nested list sits beside it. Read an item, a cell, a heading or a paragraph through `inlineOf` in `src/nodes.ts`, never through `children` directly. `write` builds its items the same way.
 - A core test that builds nodes by hand proves nothing about what a parser gives. A change to what the core reads needs a case in `test/e2e.test.ts`, which goes through the real adapters.

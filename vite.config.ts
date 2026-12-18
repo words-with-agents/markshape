@@ -50,8 +50,11 @@ const config: UserConfig = defineConfig({
     "*": "vp check --fix",
   },
   // A formatter puts a blank line under each glossary heading, which glosslint reads as a layout problem.
-  // In a fixture it moves a Comark closer into the list above it and shifts the lines the tests name.
-  fmt: { ignorePatterns: ["**/dist/**", ".agents/glossary.md", "test/fixtures/**"] },
+  // In a fixture or an example it moves a Comark closer into the list above it and shifts the lines
+  // the tests name.
+  fmt: {
+    ignorePatterns: ["**/dist/**", ".agents/glossary.md", "test/fixtures/**", "examples/**/*.md"],
+  },
   lint: {
     ignorePatterns: ["**/dist/**"],
     options: { typeAware: true, typeCheck: false },
