@@ -3,7 +3,9 @@ import {
   shapesOf,
   byFragment,
   variantOptions,
+  schemaOf,
   view,
+  within,
   writtenOrder,
   type AtomView,
   type BlockSchema,
@@ -83,7 +85,7 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
   for (const [name, atom, where] of writtenOrder(shape)) {
     const value = propOf(record, name);
     if (value === undefined) continue;
-    const nodes = fragmentNodes(atom, value);
+    const nodes = within(schema, () => fragmentNodes(atom, value));
     if (where === "slot") children.push(slotNode(name, nodes));
     // A section has no fence: it is the nodes of its block, which start with its heading.
     else if (where === "section") children.push(...nodes.flatMap((node) => node.children ?? []));
@@ -185,14 +187,14 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "paragraph" && part) {
     return [{ type: "paragraph", children: partNodes(part, value) }];
   }
-  if (atom.type === "list" && part?.schema) {
-    const { schema } = part;
+  const itemSchema = part && schemaOf(part);
+  if (atom.type === "list" && itemSchema) {
     const children = items(value).map((item): Node => {
       const checked = propOf(isRecord(item) ? item : undefined, "checked");
       return {
         type: "item",
         ...(typeof checked === "boolean" && { attrs: { checked } }),
-        children: toBlock(schema, item).children,
+        children: toBlock(itemSchema, item).children,
       };
     });
     return [{ type: "list", attrs: { ordered: atom.ordered === true }, children }];
@@ -220,11 +222,11 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
       );
     });
   }
-  if (atom.type === "array" && atom.schema) {
-    const schema = atom.schema;
-    return items(value).map((item) => blockNode(toBlock(schema, item)));
+  const nested = schemaOf(atom);
+  if (atom.type === "array" && nested) {
+    return items(value).map((item) => blockNode(toBlock(nested, item)));
   }
-  if (atom.type === "block" && atom.schema) return [blockNode(toBlock(atom.schema, value))];
+  if (atom.type === "block" && nested) return [blockNode(toBlock(nested, value))];
   if (atom.type === "table" && atom.rest) return [freeTable(atom, view(atom.rest), value)];
   if (atom.type === "table") {
     const columns: [string, AtomView][] = [];

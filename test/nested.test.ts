@@ -451,3 +451,74 @@ test("a check on the parent reads the items of several schemas by their `block`"
       .issues.map(({ fix }) => fix),
   ).toEqual(["Open the page with a hero."]);
 });
+
+// A block that holds itself names itself by its name: `list("entry")` and `array("entry")` read
+// each item or nested block by the nearest enclosing block of that name. The output type of a
+// recursive schema is written down, which TypeScript cannot infer.
+interface Entry {
+  label: m.Nodes;
+  children?: Entry[];
+}
+const Entry = m.block("entry", {
+  fragments: { label: m.paragraph(), children: m.optional(m.list<Entry>("entry")) },
+});
+const tree: Entry = {
+  label: [{ type: "text", value: "src" }],
+  children: [
+    {
+      label: [{ type: "text", value: "components" }],
+      children: [{ label: [{ type: "text", value: "Header.astro" }] }],
+    },
+    { label: [{ type: "text", value: "pages" }] },
+  ],
+};
+
+test("recursion: a block written and read back keeps every level", async () => {
+  const source = m.write(Entry, tree);
+  const [block] = await adapter.read(source);
+
+  expect(source).toBe("::entry\nsrc\n\n- components\n  - Header.astro\n- pages\n::");
+  expect(m.safeParse(Entry, block ?? { name: "", props: {}, children: [] })).toMatchObject({
+    success: true,
+    output: tree,
+  });
+});
+
+test("recursion: an issue three levels down has the whole path and its place in words", () => {
+  const Field = m.block("field", {
+    props: { name: m.string() },
+    fragments: { fields: m.array("field") },
+  });
+  const field = (name?: string, ...children: m.Node[]): m.Node => ({
+    type: "block",
+    attrs: { name: "field", props: name === undefined ? {} : { name } },
+    children,
+  });
+  const top = field("a", field("b", field()));
+  const { issues } = m.safeParse(Field, { name: "field", props: { name: "r" }, children: [top] });
+
+  expect(issues.map(({ code, path, where }) => ({ code, path, where }))).toEqual([
+    {
+      code: "prop-missing",
+      path: ["fields", 0, "fields", 0, "fields", 0, "name"],
+      where: "field 1, field 1, field 1, name",
+    },
+  ]);
+});
+
+test("recursion: prompt ends, and a name no enclosing block has throws a TypeError", () => {
+  expect(m.prompt([Entry])).toContain("each a `entry`");
+  expect(() => m.prompt([m.block("lone", { fragments: { more: m.array("outer") } })])).toThrow(
+    TypeError,
+  );
+  expect(() =>
+    m.write(m.block("lone", { fragments: { more: m.array("outer") } }), { more: [{}] }),
+  ).toThrow(TypeError);
+});
+
+test("recursion: toJsonSchema ends", () => {
+  const Outer = m.block("outer", { fragments: { inner: m.array(Entry) } });
+
+  expect(Object.keys(m.toJsonSchema(Entry).$defs ?? {})).toEqual([]);
+  expect(Object.keys(m.toJsonSchema(Outer).$defs ?? {})).toEqual(["entry"]);
+});
