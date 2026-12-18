@@ -16,7 +16,7 @@
         "test/**/*.test.ts",
         "test/**/*.test-d.ts",
       ],
-      "project": ["src/**/*.ts!", "test/**/*.ts"],
+      "project": ["src/**/*.{ts,svelte}!", "test/**/*.{ts,svelte}"],
     },
   },
 }

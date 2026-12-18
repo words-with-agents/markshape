@@ -48,7 +48,7 @@ export type Trail = m.InferOutput<typeof TrailCard>;
 - **Claiming.** Fragments claim top-level nodes by type, never by index. In schema order, each fragment takes the first unclaimed node it can read; `rest()` takes what is left, in document order. A blank line or a moved paragraph changes nothing. A required fragment whose options fit no node (a heading at another depth, a list with the other markers, a code block in another language) then claims the first unclaimed node of its type and reports `fragment-invalid`.
 - **Output is flat.** Props and fragments share one object, so a name used in both makes `block()` throw a `TypeError` when the schema is defined.
 - **Data or nodes.** `text()` gives a string the component can branch on; `inline()` gives `Nodes` a writer can bold.
-- **Props arrive as strings from fences**, so `number()` and `boolean()` read `"8"` and `"true"`. A bare attribute is `true`.
+- **Props arrive as strings from fences**, so `number()` and `boolean()` read `"8"` and `"true"`. A bare attribute is `true`. A `:key="…"` attribute holds JSON, which is how `write` keeps a number, `false` or a list; front matter gives YAML's own types.
 - **Unknown props are issues**, except `id` and `class`.
 - **Schemas are data.** Every atom returns a frozen plain object, so `prompt`, `write` and `toJsonSchema` read a schema without running it.
 
@@ -60,21 +60,22 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 2. **Every atom.** Each atom in Shape reads its node and reports its own issue codes. `test/atoms.test.ts`
 3. **Keep what is valid.** `- Climb 320 m` gives one `entry-separator` issue at `["stats", 1]`; `title` and the first stat are still in `output`. Its message is `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` `test/issues.test.ts`
 4. **Never throws.** `safeParse` returns issues for any `Block`, a malformed one included. `test/issues.test.ts`
-5. **Inferred types.** `InferOutput` gives the type above, and `Props<Trail>` moves `body` to `children`. `test/types.test-d.ts`
+5. **Inferred types.** `InferOutput` gives the type above, and `Props<Trail>` moves `body` to `children`. `test/types.test-d.ts`, `test/props.test-d.ts`
 6. **Variants.** `variant("type", […])` picks the shape whose `type` picklist holds the prop's value; no match is `variant-unknown`. `test/variant.test.ts`
 7. **Streaming.** With `{ partial: true }` a fragment that has not arrived is in `pending`, and the last node raises no issue. Without it the same block reports them. `test/partial.test.ts`
 8. **Standard Schema.** `TrailCard["~standard"].validate(block)` returns `{ value }` or `{ issues }`, and a Valibot or Zod prop validates and infers. `test/standard.test.ts`
 9. **JSON Schema.** `toJsonSchema` describes the props only: types, enums, defaults, required. `test/json-schema.test.ts`
-10. **Write.** `write(schema, data)` gives Markdown that parses back to `data`. `test/write.test.ts`
+10. **Write.** `write(schema, data)` gives Markdown that parses back to `data`, as a Comark fence or through the adapter it is given. `test/write.test.ts`, `test/e2e.test.ts`
 11. **Prompt.** `library([TrailCard]).prompt()` prints the heading, description, props, fragments with their limits, and the `example` written by `write`. An example that does not parse throws when `library` is called. The check runs on the block `write` builds, before an adapter prints it, since the core has no parser. `test/prompt.test.ts`
-12. **Comark.** `comark().read(source)` returns every fence, nested ones included, with attributes as props and no line. An unclosed fence read with `partial` is `open`. `test/comark.test.ts`
+12. **Comark.** `await comark().read(source)` returns every fence, nested ones included, with attributes as props and no line. An unclosed fence read with `partial` is `open`. `test/comark.test.ts`
 13. **Plain Markdown.** `markdown({ name }).read(source)` returns one block: front matter as props, the body as children, a line on every node. `test/markdown.test.ts`
 14. **Sections.** `markdown({ name, split: "h2" })` returns one block per `##` section, heading included, with empty props; text before the first `##` is skipped. `test/markdown.test.ts`
 15. **Front matter.** `frontmatter(props)` checks the YAML and ignores the body. `test/frontmatter.test.ts`
-16. **Renderers.** `<Nodes of>` renders bold, links and code in Vue, React and Svelte, and a nested block through `components`. `test/vue.test.ts`, `test/react.test.ts`, `test/svelte.test.ts`
+16. **Renderers.** `<Nodes of>` renders bold, links, code, lists and tables in Vue, React and Svelte, and a nested block through `components`. The three give the same HTML: an `html` node is shown as text, and a `javascript:` URL is left out of `href` and `src`. `test/vue.test.ts`, `test/react.test.ts`, `test/svelte.test.ts`
 17. **CLI check.** `markshape "docs/**/*.md"` prints one sentence per issue with `file:line` when known; `--json` prints a `Report` and nothing else. Exit 0 with no issues, 1 with issues, 2 when it cannot run. `test/cli.test.ts`
 18. **CLI prompt.** `markshape prompt trail-card` prints that block's instructions; an unknown name exits 2 and lists the known ones. `test/cli.test.ts`
-19. **The package.** Every `exports` entry has a `pack.entry`, and the core imports no parser and no framework. `test/package.test.ts`
+19. **The package.** Every `exports` entry has a `pack.entry`, and the core imports no parser and no framework, in `src/` and in the built `dist/index.mjs`. `test/package.test.ts`
+20. **End to end.** Source goes through an adapter and `safeParse` to the typed output: the trail card as a fence and as a file, sections, a skill file's front matter, a half-written fence, and `write` read back by both adapters. `test/e2e.test.ts`
 
 ## Shape
 
@@ -129,7 +130,7 @@ type IssueCode = "prop-missing" | "prop-invalid" | "prop-unknown" | "fragment-mi
   | "entry-separator" | "too-short" | "too-long" | "too-many-words" | "pattern" | "url" | "custom" | "variant-unknown"
 
 write<S>(schema: S, data: InferOutput<S>, options?: { adapter?: Adapter }): string // a Comark fence without an adapter; props and fragments in schema order, a prop at its default left out
-stringify(nodes: Nodes): string // Markdown; adapters use it in `write`
+stringify(nodes: Nodes): string // Markdown that reads back as the same nodes in both adapters; they use it in `write`
 toJsonSchema(schema: BlockSchema): JsonSchema // props only; `oneOf` with one schema per shape for a variant
 library(blocks: readonly BlockSchema[]): Library
 interface Library { blocks: readonly BlockSchema[], get(name: string): BlockSchema | undefined, prompt(options?: { only?: readonly string[], adapter?: Adapter }): string }
@@ -141,20 +142,24 @@ interface Node { type: NodeType, value?: string, children?: Node[], attrs?: Reco
 type NodeType = "heading" | "paragraph" | "list" | "item" | "table" | "row" | "cell" | "code" | "quote" | "rule" | "html" | "block"
   | "text" | "strong" | "emphasis" | "delete" | "inlineCode" | "link" | "image" | "break"
 // value: text, inlineCode, code, html. attrs: heading { depth }, list { ordered }, item { checked }, code { lang, meta },
-// link { href, title }, image { src, alt, title }, cell { align }, block { name, props }
-// children of item and cell: inline nodes, or paragraphs when the adapter keeps them; the core reads both
+// link { href, title }, image { src, alt, title }, cell { align }, block { name, props }. An attr with no value is left out.
+// children: an item, a quote and a block hold block nodes, so an item's text is a paragraph; a heading, a paragraph and
+// a cell hold inline nodes. `html` is a block or sits in a sentence, and a `block` in a sentence is an inline component.
+// The core also reads an item that holds inline nodes directly, which is what a hand-built block often has.
+// table: its children are rows and the first row is the header
 type Nodes = readonly Node[]
 interface Rest extends ReadonlyArray<Node> { readonly "~rest": true } // branded, so Props<T> finds the slot
 interface Block { name: string, props: Record<string, unknown>, children: Node[], file?: string, line?: number, open?: boolean }
-interface Adapter { name: string, read(source: string, options?: { file?: string, partial?: boolean }): Block[], write(block: Block): string }
+interface Adapter { name: string, read(source: string, options?: { file?: string, partial?: boolean }): Block[] | Promise<Block[]>, write(block: Block): string }
 
 // markshape/comark — peer: comark
-comark(): Adapter & { from(node: ComarkNode): Block } // `from` takes a node a renderer already holds
+comark(): ComarkAdapter // Adapter & { read(…): Promise<Block[]>, from(node: ComarkNode): Block }; Comark parses asynchronously, and `from` takes a node a renderer already holds
 // markshape/markdown
-markdown(options: { name: string, split?: "h2" }): Adapter
+markdown(options: { name: string, split?: "h2" }): MarkdownAdapter // Adapter & { read(…): Block[] }
 
 // markshape/vue, markshape/react, markshape/svelte — peers: vue, react, svelte
 Nodes // component; props: { of: Nodes, components?: Record<string, Component> } for nested blocks, by name
+type Nodes // the node list too, so one import names both
 type Props<T> // react: Rest key becomes `children?: ReactNode`; svelte: `children?: Snippet`; vue: T, and the binding also fills the default slot
 
 // markshape/schema
@@ -166,8 +171,12 @@ interface Report { schema: typeof REPORT_SCHEMA, files: number, blocks: number, 
 // markshape prompt [...blocks] [--config <path>]    no name prints every block
 ```
 
-- **The core** (`src/index.ts` and what it imports) depends on no parser and no framework. Adapters turn source into `Block`s; only they import `comark`, an mdast parser or `yaml`.
+- **The core** (`src/index.ts` and what it imports) depends on no parser and no framework. Adapters turn source into `Block`s; only they import `comark`, an mdast parser or `yaml`. `stringify` is part of the core and parses nothing, so `write` prints its default fence with it and never loads `markshape/comark`.
+- **`write`** prints a text prop as `key="…"`, `true` as a bare `key`, and a number, `false`, a list or an object as `:key="…"` with JSON inside, which the Comark adapter reads back as the same value. The Markdown adapter writes props as YAML front matter.
+- **The Comark adapter** reads a finished file as written and runs Comark's auto-close only with `partial`. A fence named like an HTML tag (`::a`, `::code`) reads as that tag, because Comark's tree does not tell them apart.
+- **An issue's line** is the line of the list item or table row it is in, else of the fragment's node, else of the block. The Markdown adapter gives every node a line and the Comark adapter gives none.
 - **Messages** are built by the core: block name, its label (the first heading, else a `title` prop), the path in words, what is wrong, the fix. `pattern` and `custom` supply their own fix.
+- **The renderers** share `src/draw.ts`, which turns nodes into tags as plain data, so each binding only creates elements. A block with no entry in `components` renders its content. `markshape/svelte` ships `Nodes.svelte` as source, which the app compiles with its own Svelte.
 - **`partial`** holds back `fragment-missing` and `prop-missing` into `pending`, and every issue on the block's last node. `success` is `false` while anything is pending. The option alone decides, whatever `open` says: pass `{ partial: block.open }` to hold back only the block still being written.
 - **The CLI** loads `markshape.config.ts` from the current folder with Node's own type stripping, checks fences with `blocks` and whole files with `files`, and ignores fences whose name no schema has. Output goes through readerly.
 

@@ -1,0 +1,56 @@
+// The `Props<T>` half of scenario 5, and the component signatures the launch post's snippets rely on.
+import { createElement } from "react";
+import type { ReactNode } from "react";
+import type { Component, Snippet } from "svelte";
+import { expectTypeOf, test } from "vite-plus/test";
+import { defineComponent, h } from "vue";
+import { Nodes as ReactNodes } from "../src/react.ts";
+import type { Props as ReactProps } from "../src/react.ts";
+import type { NodesProps as SvelteNodesProps, Props as SvelteProps } from "../src/svelte.ts";
+import type { Nodes, Rest } from "../src/types.ts";
+import { Nodes as VueNodes } from "../src/vue.ts";
+import type { Props as VueProps } from "../src/vue.ts";
+
+// What `InferOutput` gives for the trail card of SPEC.md.
+interface Trail {
+  href?: string;
+  variant: "plain" | "outline";
+  title: string;
+  stats: { label: string; value: Nodes }[];
+  body: Rest;
+}
+type Kept = Omit<Trail, "body">;
+
+test("vue keeps the output as it is", () => {
+  expectTypeOf<VueProps<Trail>>().toEqualTypeOf<Trail>();
+});
+
+test("react moves the rest to children", () => {
+  expectTypeOf<Omit<ReactProps<Trail>, "children">>().toEqualTypeOf<Kept>();
+  expectTypeOf<ReactProps<Trail>["children"]>().toEqualTypeOf<ReactNode>();
+  expectTypeOf<ReactProps<Trail>>().not.toHaveProperty("body");
+  expectTypeOf<ReactProps<{ body?: Rest }>>().not.toHaveProperty("body");
+});
+
+test("svelte moves the rest to the children snippet", () => {
+  expectTypeOf<Omit<SvelteProps<Trail>, "children">>().toEqualTypeOf<Kept>();
+  expectTypeOf<SvelteProps<Trail>["children"]>().toEqualTypeOf<Snippet | undefined>();
+  expectTypeOf<SvelteProps<Trail>>().not.toHaveProperty("body");
+});
+
+test("a component with its own props goes in `components`", () => {
+  const trail = { stats: [] as Trail["stats"] };
+
+  const ReactCard = ({ title, children }: ReactProps<Trail>): ReactNode =>
+    createElement("article", null, title, children);
+  createElement(ReactNodes, { of: trail.stats[0]!.value, components: { "trail-card": ReactCard } });
+
+  const VueCard = defineComponent((props: Trail) => () => h("article", props.title), {
+    props: ["title"],
+  });
+  h(VueNodes, { of: trail.stats[0]!.value, components: { "trail-card": VueCard } });
+
+  expectTypeOf<Component<SvelteProps<Trail>>>().toExtend<
+    NonNullable<SvelteNodesProps["components"]>[string]
+  >();
+});

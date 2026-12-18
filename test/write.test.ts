@@ -19,7 +19,7 @@ function capture(): m.Adapter & { blocks: m.Block[] } {
 function roundTrip<S extends m.BlockSchema>(schema: S, data: m.InferOutput<S>) {
   const adapter = capture();
   m.write(schema, data, { adapter });
-  return m.safeParse(schema, adapter.read("")[0] ?? { name: "", props: {}, children: [] });
+  return m.safeParse(schema, adapter.blocks[0] ?? { name: "", props: {}, children: [] });
 }
 
 test("writes the trail card as a Comark fence", () => {
@@ -107,7 +107,7 @@ test("every fragment atom writes a node that reads back", () => {
   expect(roundTrip(Guide, data)).toEqual({ success: true, output: data, issues: [], pending: [] });
   expect(m.write(Guide, data)).toBe(
     [
-      '::guide{days="2" loop level="hard"}',
+      '::guide{:days="2" loop level="hard"}',
       "### Marmot Ridge",
       "",
       "Two days, **one** hut.",

@@ -24,12 +24,13 @@ test("every export and the bin has a pack entry with a source file", () => {
   }
 });
 
-test("the core imports no parser and no framework", () => {
-  const seen = new Set<string>();
+/** Every file an entry reaches through relative imports, and the packages those files name. */
+function graph(entry: URL): { files: Set<string>; packages: string[] } {
+  const files = new Set<string>();
   const packages = new Set<string>();
   const visit = (file: string): void => {
-    if (seen.has(file)) return;
-    seen.add(file);
+    if (files.has(file)) return;
+    files.add(file);
     for (const [, specifier = ""] of readFileSync(file, "utf8").matchAll(
       /(?:from|import)\s*\(?\s*"([^"]+)"/g,
     )) {
@@ -37,8 +38,27 @@ test("the core imports no parser and no framework", () => {
       else packages.add(specifier);
     }
   };
-  visit(fileURLToPath(new URL("../src/index.ts", import.meta.url)));
+  visit(fileURLToPath(entry));
+  return { files, packages: [...packages] };
+}
 
-  expect(seen.size).toBeGreaterThan(5);
-  expect([...packages]).toEqual([]);
+test("the core imports no parser and no framework", () => {
+  const source = graph(new URL("../src/index.ts", import.meta.url));
+
+  expect(source.files.size).toBeGreaterThan(5);
+  expect(source.packages).toEqual([]);
+});
+
+// The source graph can be clean while the bundler pulls a shared chunk into the entry, so the file
+// an app loads is checked too. `pnpm ready` builds before it tests.
+test("the built core loads no package", () => {
+  const entry = new URL("../dist/index.mjs", import.meta.url);
+  expect(existsSync(entry), "dist/index.mjs is missing: run `pnpm build` first").toBe(true);
+  const built = graph(entry);
+
+  expect(built.files.size).toBeGreaterThan(5);
+  expect(built.packages).toEqual([]);
+  expect(
+    [...built.files].filter((file) => /\/(comark|markdown|vue|react|svelte)\.mjs$/.test(file)),
+  ).toEqual([]);
 });
