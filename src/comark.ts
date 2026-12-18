@@ -38,9 +38,9 @@ export interface ComarkAdapter extends Adapter {
 /** What `:prop="frontmatter.title"` reads from. */
 export type Data = Record<string, unknown>;
 
-// Comark's parser removes a bound value it refuses before anyone reads the tree, so each binding
-// is noted first, under the `$` key Comark keeps for its own notes on an element. A user plugin
-// runs before Comark's `security`, which is what removes them.
+// Comark's parser removes a value it refuses before anyone reads the tree, so the attributes of an
+// element are noted first, under the `$` key Comark keeps for its own notes on an element. A user
+// plugin runs before Comark's `security`, which is what removes them.
 const noteBindings = defineComarkPlugin(() => ({
   name: "markshape-bindings",
   post(state) {
@@ -53,12 +53,10 @@ function note(children: readonly ComarkChild[]): void {
   for (const child of children) {
     if (!isElement(child)) continue;
     const [, attrs, ...inner] = child;
-    const bound = Object.entries(attrs).filter(
-      ([key, value]) => key.startsWith(":") && typeof value === "string",
-    );
-    if (bound.length > 0) {
+    const written = Object.entries(attrs).filter(([key]) => key !== "$");
+    if (written.length > 0) {
       const notes: Record<string, unknown> = (attrs.$ ??= {});
-      notes.bound = Object.fromEntries(bound);
+      notes.written = Object.fromEntries(written);
     }
     note(inner);
   }
@@ -123,6 +121,8 @@ function toNode(block: Block): Node {
       props: block.props,
       unbound: block.unbound,
       unsafe: block.unsafe,
+      bound: block.bound,
+      written: block.written,
     }),
     children: block.children,
   };
@@ -273,13 +273,17 @@ function element(node: ElementNode, inline: boolean, data: Data): Node[] {
     case "input":
       return [];
     default: {
-      const [read, unbound, refused] = props(tag, attrs, data);
+      const { read, unbound, refused, bound, written } = props(tag, attrs, data);
+      const left = Object.keys(unbound).length + Object.keys(refused).length > 0;
       const block: Block = {
         name: tag,
         props: read,
         children: inline ? phrasing(children, data) : flow(children, data),
         ...(Object.keys(unbound).length === 0 ? {} : { unbound }),
         ...(Object.keys(refused).length === 0 ? {} : { unsafe: refused }),
+        ...(Object.keys(bound).length === 0 ? {} : { bound }),
+        // `props` holds the others in the order they are written, so only these need a note.
+        ...(left ? { written } : {}),
       };
       const made = toNode(block);
       blockOf.set(made, block);
@@ -394,20 +398,23 @@ function ranges(lines: readonly unknown[]): string {
   return spans.map(([start, end]) => (start === end ? `${start}` : `${start}-${end}`)).join(",");
 }
 
-// The props of a block, the bound ones that name nothing in `data`, by the path they gave, and the
-// bound ones Comark refuses, by the value they gave.
+// The props of a block, the bound ones that name nothing in `data`, by the path they gave, the ones
+// Comark refuses, by the value they gave, the ones bound to a path, and every name as written.
 function props(
   tag: string,
   attrs: ElementNode[1],
   data: Data,
-): [
-  props: Record<string, unknown>,
-  unbound: Record<string, string>,
-  unsafe: Record<string, unknown>,
-] {
+): {
+  read: Record<string, unknown>;
+  unbound: Record<string, string>;
+  refused: Record<string, unknown>;
+  bound: Record<string, string>;
+  written: string[];
+} {
   const out: Record<string, unknown> = {};
   const unbound: Record<string, string> = {};
   const refused: Record<string, unknown> = {};
+  const bound: Record<string, string> = {};
   for (const [key, value] of Object.entries(attrs)) {
     if (key === "$") continue;
     if (!key.startsWith(":")) own(out, key, value);
@@ -417,17 +424,32 @@ function props(
       const read = binding(value, data);
       if (read === undefined) own(unbound, name, value);
       else if (unsafe(tag, name, read)) own(refused, name, read);
-      else own(out, name, read);
+      else {
+        own(out, name, read);
+        if (!isJson(value)) own(bound, name, value);
+      }
     }
   }
-  // A binding noted before Comark's parser removed it: the parser refused it.
+  // An attribute noted before Comark's parser removed it: the parser refused it.
   const notes: Record<string, unknown> = attrs.$ ?? {};
-  for (const [key, value] of entriesOf(notes.bound)) {
-    if (!Object.hasOwn(attrs, key) && typeof value === "string") {
-      own(refused, key.slice(1), binding(value, data) ?? value);
-    }
+  const noted = entriesOf(notes.written);
+  for (const [key, value] of noted) {
+    if (Object.hasOwn(attrs, key)) continue;
+    if (!key.startsWith(":")) own(refused, key, value);
+    else if (typeof value === "string") own(refused, key.slice(1), binding(value, data) ?? value);
   }
-  return [out, unbound, refused];
+  const written = noted.size > 0 ? [...noted.keys()] : Object.keys(attrs);
+  return { read: out, unbound, refused, bound, written: written.filter((key) => key !== "$") };
+}
+
+function isJson(value: string): boolean {
+  try {
+    JSON.parse(value);
+    return true;
+  } catch {
+    // Not JSON, so the binding is a path into the data.
+    return false;
+  }
 }
 
 // Assigning `__proto__` would set the prototype and lose the prop, so every key is defined as its own.

@@ -55,8 +55,15 @@ export interface Block {
   open?: boolean;
   /** Bound props that resolved to nothing: the prop's name and the path its `:name="…"` gave. */
   unbound?: Record<string, string>;
-  /** Bound props the adapter left out as unsafe where they land: the prop's name and the value refused. */
+  /** Props the adapter left out as unsafe where they land, bound or not: the prop's name and the value refused. */
   unsafe?: Record<string, unknown>;
+  /** Props written as a binding to a path, as in `:author="frontmatter.author"`: the prop's name and the path. */
+  bound?: Record<string, string>;
+  /**
+   * The attribute names in the order they are written, a bound one with its colon, as in
+   * `["src", ":href"]`. Set when `props` alone does not hold them all.
+   */
+  written?: string[];
 }
 
 /** Says where a block sits in a file. */
@@ -76,9 +83,11 @@ export type IssueCode =
   | "prop-unknown"
   | "prop-unbound"
   | "prop-unsafe"
+  | "prop-literal"
   | "fragment-missing"
   | "fragment-invalid"
   | "content-unexpected"
+  | "block-unknown"
   | "entry-separator"
   | "too-short"
   | "too-long"
@@ -107,11 +116,11 @@ export interface Issue {
   fix?: string;
   /** The value that was refused, when there is one. */
   received?: unknown;
-  /** The `id` of the `pattern` or `custom` that raised it, when it was given one. */
+  /** The `id` of the `pattern`, `custom` or `required` that raised it, when it was given one. */
   rule?: string;
   /**
-   * On `content-unexpected`, the node that fits no fragment: its type, and the tag the adapter read
-   * it from when it has one, such as Comark's `ul`.
+   * On `content-unexpected` and `block-unknown`, the node that does not belong: its type, and the
+   * tag the adapter read it from when it has one, such as Comark's `ul`.
    */
   node?: { type: NodeType; tag?: string };
   file?: string;

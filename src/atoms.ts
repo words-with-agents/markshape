@@ -5,6 +5,7 @@ import type {
   Atom,
   BlockSchema,
   CheckIssue,
+  CheckSource,
   Fragment,
   InferFailed,
   InferOutput,
@@ -40,10 +41,20 @@ export function picklist<const T extends string>(options: readonly T[]): Scalar<
 }
 
 /**
- * A prop that is a bare flag or a value: `log` is `true`, and `log="x"` is read by `schema`.
+ * A prop that is a bare flag or a value: `log` is `true`, `log="false"` is `false`, and `log="x"`
+ * is read by `schema`.
  */
-export function flag<O>(schema: Scalar<O>): Scalar<true | O> {
+export function flag<O>(schema: Scalar<O>): Scalar<boolean | O> {
   return Object.freeze({ kind: "scalar", type: "flag", of: schema });
+}
+
+/**
+ * A prop that must be written as a binding to the data, as in `:author="frontmatter.author"`. A
+ * value written in its place is `prop-literal`. With a schema, the value the binding gives is read
+ * by it; without one, any value passes.
+ */
+export function bound<O = unknown>(schema?: Scalar<O>): Scalar<O> {
+  return Object.freeze({ kind: "scalar", type: "bound", of: schema });
 }
 
 /** The text of the inline content, marks dropped. */
@@ -176,9 +187,17 @@ export function quote(): Fragment<Nodes> {
   return Object.freeze({ kind: "fragment", type: "quote" });
 }
 
-/** Every node no other fragment claimed, in document order. */
-export function rest(): Fragment<Rest> {
-  return Object.freeze({ kind: "fragment", type: "rest" });
+/**
+ * Every node no other fragment claimed, in document order. With `blocks`, a nested block left in
+ * the rest must have one of those names: `[]` takes none. Any other is `block-unknown`.
+ */
+export function rest(options?: { blocks?: readonly string[] }): Fragment<Rest> {
+  const blocks = options?.blocks;
+  return Object.freeze({
+    kind: "fragment",
+    type: "rest",
+    blocks: blocks === undefined ? undefined : Object.freeze([...blocks]),
+  });
 }
 
 /** Without a fallback the output may be `undefined`; with one it never is. */
@@ -258,6 +277,14 @@ export function url(): Action<string> {
   return Object.freeze({ kind: "action", type: "url" });
 }
 
+/**
+ * The sentence of a prop or a fragment that is missing: `fix` is the `fix` of its `prop-missing`
+ * or `fragment-missing` issue, and `id` its `rule`.
+ */
+export function required(fix: string, options?: { id?: string }): Action<unknown> {
+  return Object.freeze({ kind: "action", type: "required", fix, id: options?.id });
+}
+
 type Path = readonly (string | number)[];
 
 /**
@@ -265,10 +292,11 @@ type Path = readonly (string | number)[];
  * `id` is the issue's `rule`, which tells a consumer which of its checks failed. `path` says where
  * in the value the problem is, which a check on a whole block needs. A check that finds several
  * problems returns one `{ path, fix, received, id }` each, and what one leaves out comes from
- * here. A check on a string, a number or a boolean gives that value as `received`.
+ * here. A check on a string, a number or a boolean gives that value as `received`, and gets the
+ * text it was read from as `raw`, which tells `+5` from `5`.
  */
 export function custom<I>(
-  check: (value: I) => boolean | readonly CheckIssue[],
+  check: (value: I, source: CheckSource) => boolean | readonly CheckIssue[],
   fix: string | ((value: I) => string),
   options?: { id?: string; path?: Path | ((value: I) => Path) },
 ): Action<I> {

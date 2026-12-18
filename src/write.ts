@@ -29,9 +29,7 @@ export function write<S extends BlockSchema>(
  */
 export function printBlock(block: Block, adapter: Adapter | undefined): string {
   if (adapter) return adapter.write(block);
-  return stringify([
-    { type: "block", attrs: { name: block.name, props: block.props }, children: block.children },
-  ]);
+  return stringify([blockNode(block)]);
 }
 
 /**
@@ -57,22 +55,25 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
   }
 
   const props: Record<string, unknown> = {};
+  const bound: Record<string, string> = {};
   for (const [name, prop] of Object.entries(shape.props ?? {})) {
     const value = values.get(name);
     // A value equal to the default is left out, so the Markdown says only what the writer chose.
     if (value === undefined || (!isStandardSchema(prop) && value === prop.fallback)) continue;
     props[name] = value;
+    // The data holds the value and no path, so the prop is bound to its own name in the reader's data.
+    if (!isStandardSchema(prop) && prop.type === "bound") bound[name] = name;
   }
   const children = Object.entries(shape.fragments ?? {}).flatMap(([name, fragment]) =>
     values.get(name) === undefined ? [] : fragmentNodes(view(fragment), values.get(name)),
   );
-  return { name: schema.name, props, children };
+  return { name: schema.name, props, children, ...(Object.keys(bound).length > 0 && { bound }) };
 }
 
 function blockNode(block: Block): Node {
   return {
     type: "block",
-    attrs: { name: block.name, props: block.props },
+    attrs: { name: block.name, props: block.props, ...(block.bound && { bound: block.bound }) },
     children: block.children,
   };
 }

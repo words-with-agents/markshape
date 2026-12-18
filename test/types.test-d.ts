@@ -46,6 +46,20 @@ test("each atom infers its output", () => {
     m.Fragment<{ leg: string; km?: number }[]>
   >();
   expectTypeOf(m.optional(m.string())).toEqualTypeOf<m.Scalar<string | undefined>>();
+  expectTypeOf(m.flag(m.picklist(["x", "y"]))).toEqualTypeOf<m.Scalar<boolean | "x" | "y">>();
+  expectTypeOf(m.bound(m.number())).toEqualTypeOf<m.Scalar<number>>();
+  expectTypeOf(m.bound()).toEqualTypeOf<m.Scalar<unknown>>();
+  expectTypeOf(m.rest({ blocks: ["note"] })).toEqualTypeOf<m.Fragment<m.Rest>>();
+  // `required` fits any pipe, and a check gets the text its value was read from.
+  expectTypeOf(m.pipe(m.code(), m.required("Add the code."))).toEqualTypeOf(m.code());
+  m.pipe(
+    m.number(),
+    m.custom((value, { raw }) => {
+      expectTypeOf(value).toEqualTypeOf<number>();
+      expectTypeOf(raw).toEqualTypeOf<string | undefined>();
+      return true;
+    }, ""),
+  );
   expectTypeOf(m.optional(m.picklist(["easy", "hard"]), "easy")).toEqualTypeOf<
     m.Scalar<"easy" | "hard">
   >();

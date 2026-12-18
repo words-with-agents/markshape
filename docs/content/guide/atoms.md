@@ -16,7 +16,8 @@ A scalar reads a prop. It also works as a part, inside `m.entry`, `m.table`, `m.
 | --- | --- | --- |
 | `m.string()` | `string` | `name: m.string()` |
 | `m.number()` | `number`, from `8` or `"8"`. Text is a number when it is decimal digits with an optional sign and fraction, so `0x10`, `1e3` and `1,200` are refused | `beds: m.number()` |
-| `m.flag(schema)` | `true` from a bare attribute, else what `schema` reads, as in `log` and `log="x"` | `log: m.flag(m.picklist(["x", "y"]))` |
+| `m.flag(schema)` | `true` from a bare attribute or `"true"`, `false` from `"false"`, else what `schema` reads, as in `log`, `log="false"` and `log="x"` | `log: m.flag(m.picklist(["x", "y"]))` |
+| `m.bound(schema?)` | what `schema` reads from a prop written as a [binding](/integrations/comark#bound-props), as in `:guide="frontmatter.guide"`. A value written in its place, as in `guide="Ada"`, is a `prop-literal` issue | `guide: m.bound(m.string())` |
 | `m.boolean()` | `boolean`, from `true`, `"true"`, `false`, `"false"` or a bare attribute | `open: m.boolean()` |
 | `m.picklist(options)` | one of the options | `level: m.picklist(["easy", "hard"])` |
 
@@ -54,7 +55,9 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 | `m.quote()` | a block quote | nodes | `tip: m.quote()` |
 | `m.child(schema)` | the first nested block with the schema's name | the output of that schema | `lead: m.child(Route)` |
 | `m.children(schema)` | every nested block with the schema's name | one output per block | `routes: m.children(Route)` |
-| `m.rest()` | every node no other fragment claimed | nodes, in document order | `body: m.rest()` |
+| `m.rest(options?)` | every node no other fragment claimed | nodes, in document order | `body: m.rest()` |
+
+`m.rest({ blocks: ["tip"] })` says which nested blocks the rest may hold, beside those of `m.child` and `m.children`. Any other is a [`block-unknown`](/guide/issues#codes) issue and is left out of the output. `m.rest({ blocks: [] })` takes prose only.
 
 ### Options
 
@@ -160,6 +163,7 @@ Actions run on a value that is there, so an optional atom takes them too.
 | `m.maxValue(n)` | a number of at most `n` | `too-large` | `m.pipe(m.number(), m.maxValue(100))` |
 | `m.pattern(regex, fix, options?)` | a string against a regular expression | `pattern` | `m.pattern(/^[A-Z]{3}$/, "Write three capital letters.")` |
 | `m.url()` | an `http`, `https` or `mailto` URL, or a path | `url` | `m.pipe(m.string(), m.url())` |
+| `m.required(fix, options?)` | nothing: it is the fix of the issue when the prop or fragment is missing | `prop-missing`, `fragment-missing` | `m.pipe(m.code(), m.required("Add the old track in a code block."))` |
 | `m.custom(check, fix, options?)` | your own function | `custom` | `m.custom((items) => items.length % 2 === 0, "Write an even number of steps.")` |
 
 The `fix` of `m.pattern` ends the issue message and the `fix` of `m.custom` is the whole problem, so write it as what the author should do. Either `fix` can be a function of the value, for a sentence that quotes it. `m.custom` takes `{ path }` on a block, to say which prop or fragment the issue is about. Both take `{ id }`, which the issue carries as [`rule`](/guide/issues#an-issue).
@@ -167,6 +171,19 @@ The `fix` of `m.pattern` ends the issue message and the `fix` of `m.custom` is t
 A check that finds several problems returns a list in place of `false`, one `{ path, fix, received, id }` per problem. Each becomes its own issue, in the order of the list. An entry without a `fix`, a `path` or an `id` takes the one `m.custom` was given, and an empty list passes.
 
 A check on a string, a number or a boolean gives that value as the `received` of its issue. An entry with its own `received` keeps it.
+
+A check gets the text as it was written as its second argument, `{ raw }`. `m.number()` reads `+320` as `320`, so a check that refuses the sign reads `raw`:
+
+```ts
+climb: m.pipe(
+  m.number(),
+  m.custom((_, { raw }) => !raw?.startsWith("+"), "Write the metres without a sign."),
+),
+```
+
+`raw` is there for a prop and for a part of a fragment. It is `undefined` when the value was not text, such as a number in front matter.
+
+`m.required` also takes `{ id }`. A missing `before` then reads `leg "Col", before: the code block is missing. Add the old track in a code block.`
 
 ## Next
 

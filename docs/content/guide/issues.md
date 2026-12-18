@@ -47,8 +47,8 @@ This is the issue for `- Climb 320 m` in a Markdown file, with every field:
 | `problem` | what is wrong, as one sentence |
 | `fix` | what to write, when markshape knows |
 | `received` | the value that was refused, when there was one: the text that was read, or the value an `m.custom` on a prop was given |
-| `rule` | the `id` given to the `m.pattern` or `m.custom` that raised it, or the `id` of the entry its check returned |
-| `node` | on `content-unexpected`, the node that fits no fragment: its `type`, and its `tag` when the adapter has one, as in `{ type: "list", tag: "ul" }` from a Comark fence |
+| `rule` | the `id` given to the `m.pattern`, `m.custom` or `m.required` that raised it, or the `id` of the entry its check returned |
+| `node` | on `content-unexpected` and `block-unknown`, the node that does not belong: its `type`, and its `tag` when the adapter has one, as in `{ type: "list", tag: "ul" }` from a Comark fence |
 | `file` | the file, when the adapter was given one |
 | `line` | the line in the file, when the adapter knows it. The Markdown adapter does and the Comark adapter does not |
 
@@ -77,11 +77,13 @@ Each sentence below is the output of a real run.
 | `prop-missing` | a required prop is not there | `hut "Marmot hut", beds: the prop is missing. Add it to the block.` |
 | `prop-invalid` | a prop has the wrong kind of value | `hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.` |
 | `prop-unbound` | a `:prop` points at a value the data does not have | ``card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.`` |
-| `prop-unsafe` | a `:prop` gives a value Comark leaves out as unsafe | ``screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out as unsafe. Bind an http or https URL, or a path.`` |
+| `prop-unsafe` | a prop has a value Comark leaves out as unsafe, written or bound | ``screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out as unsafe. Bind an http or https URL, or a path.`` |
+| `prop-literal` | an `m.bound` prop is written as a value | `leg "Col", guide: "Ada" is written as a value, and the prop takes a binding. Write :guide="…" with a path into the data, such as frontmatter.guide.` |
 | `prop-unknown` | the schema has no such prop | `hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.` |
 | `fragment-missing` | a required fragment is not there | `trail-card, title: the heading is missing. Add a heading.` |
 | `fragment-invalid` | a node is there and its options or content do not fit | `hut "Marmot hut", title: the heading is level 1. Write it with ##.` |
 | `content-unexpected` | a node fits no fragment and the schema has no `m.rest()` | `hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.` |
+| `block-unknown` | a nested block is not one the `m.rest({ blocks })` takes | `leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.` |
 | `entry-separator` | an `m.entry` item has no separator | `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` |
 | `too-short` | `m.minLength` | `hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.` |
 | `too-long` | `m.maxLength` | `trail-card "T", stats: it has 5 items and the limit is 4. Remove 1.` |
@@ -99,6 +101,61 @@ A picklist prop has its own `prop-invalid` sentence:
 ```txt
 trail-card "T", variant: "big" is not an option. Write "plain" or "outline".
 ```
+
+## The order of issues
+
+The issues of one block come in a fixed order:
+
+1. An unknown variant.
+2. The props that are written, in the order of the source.
+3. The props that are missing, in schema order.
+4. The fragments, in schema order. A nested block's issues sit at its fragment, in this same order.
+5. Content no fragment claimed, in document order.
+6. The block's own checks, in the order of `m.pipe`.
+
+This schema takes a bound `guide`, a `climb` with no sign, one code block and only `tip` blocks in its body:
+
+```ts [leg.ts]
+const Leg = m.block("leg", {
+  props: {
+    guide: m.bound(m.string()),
+    log: m.optional(m.flag(m.picklist(["short", "full"])), false),
+    climb: m.pipe(
+      m.number(),
+      m.custom((_, { raw }) => !raw?.startsWith("+"), "Write the metres without a sign."),
+    ),
+    href: m.optional(m.pipe(m.string(), m.url())),
+  },
+  fragments: {
+    title: m.heading(),
+    before: m.pipe(m.code(), m.required("Add the old track in a code block.", { id: "track" })),
+    after: m.optional(m.code()),
+    body: m.rest({ blocks: ["tip"] }),
+  },
+});
+```
+
+This fence has three props with a problem, no code block and a block the schema does not take:
+
+```md
+::leg{href="javascript:alert(1)" climb="+320" guide="Ada" log="false"}
+## Col
+
+:::warning
+Snow.
+:::
+::
+```
+
+```txt
+leg "Col", href: `href` is "javascript:alert(1)", which Comark leaves out as unsafe. Write an http or https URL, or a path.
+leg "Col", climb: Write the metres without a sign.
+leg "Col", guide: "Ada" is written as a value, and the prop takes a binding. Write :guide="…" with a path into the data, such as frontmatter.guide.
+leg "Col", before: the code block is missing. Add the old track in a code block.
+leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.
+```
+
+The fourth sentence ends with the fix the schema gave with [`m.required`](/guide/atoms#actions), and its `rule` is the `id` given there. The last has `received: "warning"` and the `node` of the block.
 
 ## Hints
 

@@ -342,6 +342,7 @@ test("resolves a bound prop from the front matter and from the data it is given"
     name: "card",
     props: { title: "Marmot Ridge", count: 3 },
     children: [],
+    bound: { title: "frontmatter.title", count: "stats.count" },
   });
   expect(safeParse(Card, bound!).output).toEqual({ title: "Marmot Ridge", count: 3 });
   expect(unbound).toEqual({
@@ -349,6 +350,7 @@ test("resolves a bound prop from the front matter and from the data it is given"
     props: {},
     children: [],
     unbound: { title: "frontmatter.name" },
+    written: [":title"],
   });
 });
 
@@ -384,6 +386,7 @@ test("`from` resolves the bound props of a node with the renderer's data", () =>
     props: { count: 2 },
     children: [],
     unbound: { title: "data.trail.name" },
+    written: [":title", ":count"],
   });
 });
 
@@ -528,4 +531,92 @@ test("an unsafe bound value is a `prop-unsafe` issue and stays out of the output
   const [safe] = await adapter.read(fence(`:href='"https://safe.example"'`));
   expect(safe?.unsafe).toBeUndefined();
   expect(safeParse(Linked, safe!).success).toBe(true);
+});
+
+test("a static unsafe value is a `prop-unsafe` issue, and issues follow the order of the fence", async () => {
+  const Shot = m.block("screenshot", {
+    props: { src: m.string(), width: m.optional(m.number()), href: m.optional(m.string()) },
+  });
+  const source =
+    '::screenshot{colour="red" href="javascript:alert(1)" width="wide" :src="frontmatter.shot"}\n::';
+  const [block] = await adapter.read(source);
+
+  expect(block).toEqual({
+    name: "screenshot",
+    props: { colour: "red", width: "wide" },
+    children: [],
+    unbound: { src: "frontmatter.shot" },
+    unsafe: { href: "javascript:alert(1)" },
+    written: ["colour", "href", "width", ":src"],
+  });
+  const result = safeParse(Shot, block!);
+  expect(result.output).toEqual({});
+  expect(result.issues.map(({ code, message }) => [code, message])).toEqual([
+    [
+      "prop-unknown",
+      "screenshot, colour: the block has no such prop. Remove it, or use one of src, width, href.",
+    ],
+    [
+      "prop-unsafe",
+      'screenshot, href: `href` is "javascript:alert(1)", which Comark leaves out as unsafe. Write an http or https URL, or a path.',
+    ],
+    ["prop-invalid", 'screenshot, width: "wide" is not a number. Write a number such as 8.'],
+    [
+      "prop-unbound",
+      'screenshot, src: `:src` points at frontmatter.shot, which is not in the data. Fix the path, or write src="…" with the value.',
+    ],
+  ]);
+
+  // A handler is left out by the same rule, and a safe fence has no note at all.
+  const [handler] = await adapter.read('::screenshot{src="a.png" onclick="steal()"}\n::');
+  expect(safeParse(Shot, handler!).issues.map(({ code, path }) => [code, path])).toEqual([
+    ["prop-unsafe", ["onclick"]],
+  ]);
+  const [safe] = await adapter.read('::screenshot{src="a.png" href="/a"}\n::');
+  expect(safe).toEqual({ name: "screenshot", props: { src: "a.png", href: "/a" }, children: [] });
+});
+
+test("a prop that must be bound reads a binding and refuses a value, and `write` reads back", async () => {
+  const Byline = m.block("byline", {
+    props: { author: m.bound(m.string()), role: m.optional(m.string()) },
+  });
+  const page = (attrs: string): string => `---\nauthor: Ada\n---\n\n::byline{${attrs}}\n::`;
+
+  const [bound] = await adapter.read(page(':author="frontmatter.author" role="Guide"'));
+  expect(bound).toEqual({
+    name: "byline",
+    props: { author: "Ada", role: "Guide" },
+    children: [],
+    bound: { author: "frontmatter.author" },
+  });
+  expect(safeParse(Byline, bound!)).toMatchObject({ success: true, output: { author: "Ada" } });
+
+  // Text, and JSON in a `:prop`, are both a value written in the fence.
+  for (const attrs of ['author="Ada"', `:author='"Ada"'`]) {
+    const [literal] = await adapter.read(page(attrs));
+    expect(safeParse(Byline, literal!).issues.map(({ code, path }) => [code, path])).toEqual([
+      ["prop-literal", ["author"]],
+    ]);
+  }
+  // A binding that names nothing is unbound, and not also a literal or missing.
+  const [lost] = await adapter.read(page(':author="frontmatter.writer"'));
+  expect(safeParse(Byline, lost!).issues.map(({ code }) => code)).toEqual(["prop-unbound"]);
+
+  // Inside a parent the note travels with the node.
+  const Post = m.block("post", { fragments: { by: m.child(Byline) } });
+  const [post] = await adapter.read(
+    `---\nauthor: Ada\n---\n\n::post\n:::byline{:author="frontmatter.author"}\n:::\n::`,
+  );
+  expect(safeParse(Post, post!)).toMatchObject({
+    success: true,
+    output: { by: { author: "Ada" } },
+  });
+
+  const written = m.write(Byline, { author: "Ada", role: "Guide" });
+  expect(written).toBe('::byline{:author="author" role="Guide"}\n::');
+  const [back] = await adapter.read(written, { data: { author: "Ada" } });
+  expect(safeParse(Byline, back!)).toMatchObject({
+    success: true,
+    output: { author: "Ada", role: "Guide" },
+  });
 });

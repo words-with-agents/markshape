@@ -800,6 +800,146 @@ test("annotate: compares the pair beside an issue inside one of the two", async 
   );
 });
 
+// What the two ports still wrote by hand beside their schemas, each said in the schema here.
+const unsigned = m.custom<number>(
+  (_, { raw }) => !raw?.trim().startsWith("+"),
+  "Write the number without a plus sign.",
+  { id: "number-format" },
+);
+const Pin = m.block("annotation", {
+  props: { x: m.pipe(m.number(), unsigned), y: m.pipe(m.number(), unsigned) },
+  fragments: { note: m.pipe(m.rest({ blocks: [] }), m.minLength(1)) },
+});
+const Shot = m.block("screenshot", {
+  props: {
+    src: m.pipe(m.string(), m.url(), m.required('Name the image, as in src="/shot.png".')),
+    alt: m.string(),
+    href: m.optional(m.string()),
+    // comark-blocks: `":author": { format: "reference" }`.
+    author: m.optional(m.bound(m.string())),
+    log: m.optional(m.flag(m.picklist(["x", "y"]))),
+  },
+  fragments: {
+    annotations: m.children(Pin),
+    title: m.optional(m.heading(m.text(), { depth: 2 })),
+    credit: m.optional(m.heading(m.text(), { depth: 2 })),
+    sample: m.optional(m.code()),
+    caption: m.rest({ blocks: ["badge"] }),
+  },
+});
+const Recipe = m.block("recipe", {
+  fragments: {
+    title: m.heading(),
+    command: m.pipe(
+      m.code({ lang: "sh" }),
+      m.required("Show the command to run in a ```sh block.", { id: "recipe-command" }),
+    ),
+  },
+});
+
+test("ports: the schema alone refuses what the hand-written readers refused", async () => {
+  const shot = [
+    "---",
+    "author: Ada",
+    "---",
+    "",
+    '::screenshot{src="/shot.png" alt="The toolbar" :author="frontmatter.author" log="false"}',
+    ":::annotation{x=4.5 y=28.7}",
+    "The toolbar wraps.",
+    ":::",
+    "## The toolbar",
+    "## Captured on a phone",
+    "A caption.",
+    ":::badge",
+    "New",
+    ":::",
+    "::",
+  ];
+  const good = await parse(Shot, ...shot);
+  expect(good.success).toBe(true);
+  // The second `##` is the second fragment of its kind, and a flag written off is off.
+  expect(good.output).toMatchObject({
+    author: "Ada",
+    log: false,
+    title: "The toolbar",
+    credit: "Captured on a phone",
+  });
+  expect(good.output.caption).toHaveLength(2);
+
+  const wrong = await parse(
+    Shot,
+    ...shot.map((line) =>
+      line
+        .replace('src="/shot.png" alt="The toolbar"', 'href="javascript:alert(1)" colour="red"')
+        .replace(':author="frontmatter.author"', 'author="Ada"')
+        .replace("x=4.5", "x=+4.5")
+        .replace(":::badge", ":::tabs")
+        .replace("The toolbar wraps.", "::::badge\nNew\n::::"),
+    ),
+  );
+  expect(wrong.issues.map(({ code, rule, message }) => [code, rule, message])).toEqual([
+    [
+      "prop-unsafe",
+      undefined,
+      'screenshot "The toolbar", href: `href` is "javascript:alert(1)", which Comark leaves out as unsafe. Write an http or https URL, or a path.',
+    ],
+    [
+      "prop-unknown",
+      undefined,
+      'screenshot "The toolbar", colour: the block has no such prop. Remove it, or use one of src, alt, href, author, log.',
+    ],
+    [
+      "prop-literal",
+      undefined,
+      'screenshot "The toolbar", author: "Ada" is written as a value, and the prop takes a binding. Write :author="…" with a path into the data, such as frontmatter.author.',
+    ],
+    [
+      "prop-missing",
+      undefined,
+      'screenshot "The toolbar", src: the prop is missing. Name the image, as in src="/shot.png".',
+    ],
+    [
+      "prop-missing",
+      undefined,
+      'screenshot "The toolbar", alt: the prop is missing. Add it to the block.',
+    ],
+    [
+      "custom",
+      "number-format",
+      'screenshot "The toolbar", annotation 1, x: Write the number without a plus sign.',
+    ],
+    [
+      "block-unknown",
+      undefined,
+      'screenshot "The toolbar", annotation 1, note: the badge block is not one this block takes. Remove it: this block takes no nested block.',
+    ],
+    [
+      "too-short",
+      undefined,
+      'screenshot "The toolbar", annotation 1, note: it has 0 items and needs at least 1. Add 1 more.',
+    ],
+    [
+      "block-unknown",
+      undefined,
+      'screenshot "The toolbar", caption: the tabs block is not one this block takes. Remove it, or use one of the blocks annotation, badge.',
+    ],
+  ]);
+  const unknown = wrong.issues.at(-1);
+  expect(unknown).toMatchObject({ received: "tabs", node: { type: "block", tag: "tabs" } });
+  expect(wrong.output.caption).toHaveLength(1);
+
+  const recipe = await parse(Recipe, "::recipe", "## Deploy", "::");
+  expect(recipe.issues).toMatchObject([
+    {
+      code: "fragment-missing",
+      rule: "recipe-command",
+      fix: "Show the command to run in a ```sh block.",
+      message:
+        'recipe "Deploy", command: the code block is missing. Show the command to run in a ```sh block.',
+    },
+  ]);
+});
+
 test("the three schemas write the instructions their packages keep by hand", () => {
   expect(m.library([Diff, Chart, Compare]).prompt({ only: ["diff"] })).toBe(
     [

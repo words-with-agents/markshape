@@ -844,9 +844,14 @@ test("a node a reader holds goes through the same schema", async () => {
   expect(result.issues.map((issue) => issue.message)).toEqual([
     'bars "Longest trails", rows row 2, km: "three" is not a number. Write a number such as 8.',
   ]);
-  expect(
-    (await trail('::trail-card{href="javascript:alert(1)"}\n## T\n- A: 1\n::')).href,
-  ).toBeUndefined();
+  const unsafe = m.safeParse(
+    TrailCard,
+    await one('::trail-card{href="javascript:alert(1)"}\n## T\n- A: 1\n::'),
+  );
+  expect(unsafe.output.href).toBeUndefined();
+  expect(unsafe.issues.map((issue) => issue.message)).toEqual([
+    'trail-card "T", href: `href` is "javascript:alert(1)", which Comark leaves out as unsafe. Write an http or https URL, or a path.',
+  ]);
 });
 
 test("a nested block is a fragment of its parent", async () => {
@@ -875,8 +880,8 @@ test("a nested block is a fragment of its parent", async () => {
 
   expect(m.safeParse(Routes, await one(source)).output).toEqual(output);
   expect(await issuesOf(Routes, source.replace('label="Long"', 'labl="Long"'))).toEqual([
-    'prop-missing ["routes",1,"label"] routes "Routes", route 2, label: the prop is missing. Add it to the block.',
     'prop-unknown ["routes",1,"labl"] routes "Routes", route 2, labl: the block has no such prop. Did you mean `label`?',
+    'prop-missing ["routes",1,"label"] routes "Routes", route 2, label: the prop is missing. Add it to the block.',
   ]);
   expect(m.write(Routes, output)).toBe(source);
 
@@ -954,11 +959,13 @@ test("a bound prop reads its value from the data", async () => {
   const [bound, unbound] = await comark().read(page, { data: { stats: { count: 3 } } });
 
   expect(bound?.props).toEqual({ title: "Marmot Ridge", count: 3 });
+  expect(bound?.bound).toEqual({ title: "frontmatter.title", count: "stats.count" });
   expect(unbound).toEqual({
     name: "card",
     props: {},
     children: [],
     unbound: { title: "frontmatter.name" },
+    written: [":title"],
   });
   expect(m.safeParse(Card, unbound!).issues).toEqual([
     {
@@ -1226,4 +1233,99 @@ test("an unsafe bound value is reported, and loose text leads to Comark's own ch
   const { output } = m.safeParse(Annotation, comark().from(node as ComarkElement));
   expect(sourcesOf(output.note ?? [])).toEqual(["Note ", ["strong", {}, "b"]]);
   expect(output.note?.map((one) => sourceOf(one))).toEqual([undefined]);
+});
+
+test("a leg takes a binding, a flag that is off, one kind of nested block and its own fix", async () => {
+  const Leg = m.block("leg", {
+    props: {
+      guide: m.bound(m.string()),
+      log: m.optional(m.flag(m.picklist(["short", "full"])), false),
+      climb: m.pipe(
+        m.number(),
+        m.custom((_, { raw }) => !raw?.startsWith("+"), "Write the metres without a sign."),
+      ),
+      href: m.optional(m.pipe(m.string(), m.url())),
+    },
+    fragments: {
+      title: m.heading(),
+      before: m.pipe(m.code(), m.required("Add the old track in a code block.", { id: "track" })),
+      after: m.optional(m.code()),
+      body: m.rest({ blocks: ["tip"] }),
+    },
+  });
+  const data = { frontmatter: { guide: "Ada" } };
+  const [wrong] = await comark().read(
+    '::leg{href="javascript:alert(1)" climb="+320" guide="Ada" log="false"}\n## Col\n\n:::warning\nSnow.\n:::\n::',
+    { data },
+  );
+  const told = m.safeParse(Leg, wrong!);
+
+  expect(wrong?.unsafe).toEqual({ href: "javascript:alert(1)" });
+  expect(wrong?.written).toEqual(["href", "climb", "guide", "log"]);
+  expect(told.output).toEqual({ log: false, title: "Col", body: [] });
+  expect(told.issues.map(({ code, message }) => [code, message])).toEqual([
+    [
+      "prop-unsafe",
+      'leg "Col", href: `href` is "javascript:alert(1)", which Comark leaves out as unsafe. Write an http or https URL, or a path.',
+    ],
+    ["custom", 'leg "Col", climb: Write the metres without a sign.'],
+    [
+      "prop-literal",
+      'leg "Col", guide: "Ada" is written as a value, and the prop takes a binding. Write :guide="…" with a path into the data, such as frontmatter.guide.',
+    ],
+    [
+      "fragment-missing",
+      'leg "Col", before: the code block is missing. Add the old track in a code block.',
+    ],
+    [
+      "block-unknown",
+      'leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.',
+    ],
+  ]);
+  expect(told.issues[3]?.rule).toBe("track");
+  expect(told.issues[4]).toMatchObject({
+    received: "warning",
+    node: { type: "block", tag: "warning" },
+    path: ["body"],
+  });
+
+  const [right] = await comark().read(
+    '::leg{climb="320" :guide="frontmatter.guide" log}\n## Col\n\n```gpx\nold\n```\n\n```gpx\nnew\n```\n\n:::tip\nSnow.\n:::\n::',
+    { data },
+  );
+  const read = m.safeParse(Leg, right!);
+  expect(right?.bound).toEqual({ guide: "frontmatter.guide" });
+  expect(read.issues).toEqual([]);
+  expect(read.output).toMatchObject({
+    guide: "Ada",
+    log: true,
+    climb: 320,
+    before: { lang: "gpx", value: "old" },
+    after: { lang: "gpx", value: "new" },
+  });
+  expect(m.library([Leg]).prompt()).toContain(
+    'Props: `guide` (bound as `:guide="…"`, text), `log` (bare, or `"short"` | `"full"`, default `false`), `climb` (number), `href` (optional URL).\nFragments: heading (`title`), code block (`before`), optional code block (`after`), optional body with only `tip` blocks nested (`body`).',
+  );
+  expect(m.toJsonSchema(Leg).properties).toMatchObject({
+    guide: { type: "string", format: "reference" },
+    log: { anyOf: [{ type: "boolean" }, { type: "string", enum: ["short", "full"] }] },
+  });
+
+  const Signed = m.block("signed", { props: { guide: m.bound(m.string()) } });
+  const fence = m.write(Signed, { guide: "Ada" });
+  expect(fence).toBe('::signed{:guide="guide"}\n::');
+  const [back] = await comark().read(fence, { data: { guide: "Ada" } });
+  expect(m.safeParse(Signed, back!).output).toEqual({ guide: "Ada" });
+
+  const Pair = m.block("pair", {
+    fragments: { intro: m.paragraph(), lead: m.paragraph(m.text()) },
+  });
+  const [single] = await comark().read("::pair\nOne.\n::");
+  expect(m.safeParse(Pair, single!).issues.map(({ path }) => path)).toEqual([["lead"]]);
+
+  const none = m.block("plain", { fragments: { body: m.rest({ blocks: [] }) } });
+  const [nested] = await comark().read("::plain\nText.\n\n:::tip\nSnow.\n:::\n::");
+  expect(m.safeParse(none, nested!).issues.map(({ message }) => message)).toEqual([
+    "plain, body: the tip block is not one this block takes. Remove it: this block takes no nested block.",
+  ]);
 });

@@ -308,3 +308,43 @@ test("a tag inside a heading or a cell stays in its inline value", () => {
     pending: [],
   });
 });
+
+test("a file fills two fragments of one kind in order, and a missing one says the schema's sentence", () => {
+  const Guide = m.block("guide", {
+    props: {
+      days: m.pipe(
+        m.number(),
+        m.custom((_, { raw }) => raw === undefined, "Write days as a number."),
+      ),
+    },
+    fragments: {
+      title: m.heading(m.text(), { depth: 1 }),
+      before: m.heading(m.text(), { depth: 2 }),
+      after: m.heading(m.text(), { depth: 2 }),
+      track: m.pipe(m.code(), m.required("Add the GPX track in a code block.", { id: "no-track" })),
+      body: m.rest({ blocks: [] }),
+    },
+  });
+  const page =
+    "---\ndays: 2\n---\n# Marmot Ridge\n\n## Pack\n\nTwo litres.\n\n## Walk\n\nStart early.\n";
+  const result = m.safeParse(
+    Guide,
+    first(markdown({ name: "guide" }).read(page, { file: "ridge.md" })),
+  );
+
+  // YAML gives `days` as a number, so its check has no text to read.
+  expect(result.output).toMatchObject({
+    days: 2,
+    title: "Marmot Ridge",
+    before: "Pack",
+    after: "Walk",
+  });
+  expect(result.output.body).toHaveLength(2);
+  expect(result.issues.map(({ code, rule, message }) => [code, rule, message])).toEqual([
+    [
+      "fragment-missing",
+      "no-track",
+      'guide "Marmot Ridge", track: the code block is missing. Add the GPX track in a code block.',
+    ],
+  ]);
+});

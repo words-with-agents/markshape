@@ -188,13 +188,13 @@ test("suggests the name a typo meant, for a prop and for an option", () => {
     m.safeParse(Callout, block("callout", props)).issues.map((issue) => issue.message);
 
   expect(messages({ title: "Fog", titel: "Fog", tone: "warnin" })).toEqual([
-    'callout "Fog", tone: "warnin" is not an option. Did you mean "warning"?',
     'callout "Fog", titel: the block has no such prop. Did you mean `title`?',
+    'callout "Fog", tone: "warnin" is not an option. Did you mean "warning"?',
   ]);
   // Nothing close enough: the fix lists what there is.
   expect(messages({ title: "Fog", colour: "red", tone: "loud" })).toEqual([
-    'callout "Fog", tone: "loud" is not an option. Write "note" or "warning".',
     'callout "Fog", colour: the block has no such prop. Remove it, or use one of title, tone.',
+    'callout "Fog", tone: "loud" is not an option. Write "note" or "warning".',
   ]);
   expect(
     m

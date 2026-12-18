@@ -31,7 +31,7 @@ The sidebar has two sections, `guide/` and `integrations/`. The pages of `guide/
 | `guide/streaming.md` | guide | Tasks | `partial` on `read` and on `safeParse`, `pending`, and one stream row by row. |
 | `guide/standard-schema.md` | guide | Tasks | A block as a Standard Schema, a Standard Schema as a prop, and `toJsonSchema`. |
 | `guide/atoms.md` | reference | Lookup | Every scalar, part, fragment, wrapper and action in tables, with options. |
-| `guide/issues.md` | reference | Lookup | The result, the fields of an issue, the message format, every code with its sentence, and hints. Every code is here and nowhere else. |
+| `guide/issues.md` | reference | Lookup | The result, the fields of an issue, the message format, every code with its sentence, the order of the issues, and hints. Every code is here and nowhere else. |
 | `integrations/comark.md` | guide | | `comark().read`, nested fences, bound props, what the adapter does not know, `from(node)`, `nodesOf` and `sourceOf` for highlighted code, `sourcesOf` for loose text, and writing a fence. |
 | `integrations/markdown.md` | guide | | A whole file, files and lines, `split: "h2"`, writing a file, and the options. |
 | `integrations/frontmatter.md` | guide | | `m.frontmatter` on a `SKILL.md`. |
