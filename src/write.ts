@@ -7,8 +7,10 @@ import {
   type BlockSchema,
   type InferOutput,
 } from "./model.ts";
-import { inlineOf, isRecord, soundNodes, tidyInline } from "./nodes.ts";
+import { isRecord } from "./attrs.ts";
+import { soundNodes, tidyInline } from "./nodes.ts";
 import { isStandardSchema } from "./standard.ts";
+import { stringify } from "./stringify.ts";
 import type { Adapter, Block, Node } from "./types.ts";
 
 /** Without an adapter it writes a Comark fence. */
@@ -20,8 +22,15 @@ export function write<S extends BlockSchema>(
   return printBlock(toBlock(schema, data), options?.adapter);
 }
 
+/**
+ * The fence is printed here and not by `markshape/comark`, whose module loads Comark's parser.
+ * `stringify` writes a `block` node as a fence, which is all that adapter's `write` does too.
+ */
 export function printBlock(block: Block, adapter: Adapter | undefined): string {
-  return adapter ? adapter.write(block) : fence(block, 2);
+  if (adapter) return adapter.write(block);
+  return stringify([
+    { type: "block", attrs: { name: block.name, props: block.props }, children: block.children },
+  ]);
 }
 
 /**
@@ -95,7 +104,8 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "list" && part) {
     const children = items(value).map((item): Node => ({
       type: "item",
-      children: partNodes(part, item),
+      // An item holds block nodes, as it does when an adapter reads it.
+      children: [{ type: "paragraph", children: partNodes(part, item) }],
     }));
     return [{ type: "list", attrs: { ordered: atom.ordered === true }, children }];
   }
@@ -128,105 +138,4 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
       ? { type: "image", attrs }
       : { type: "link", attrs, children: [textNode(text)] };
   return [{ type: "paragraph", children: [inner] }];
-}
-
-// A private stringifier, enough for the fence `write` gives without an adapter. `stringify` of
-// `./stringify.ts` replaces `markdown` below when that module lands.
-function fence(block: Block, colons: number): string {
-  const attrs = Object.entries(block.props).map(([key, value]) => attribute(key, value));
-  const mark = ":".repeat(colons);
-  const body = markdown(block.children, colons);
-  return [
-    `${mark}${block.name}${attrs.length > 0 ? `{${attrs.join(" ")}}` : ""}`,
-    ...(body === "" ? [] : [body]),
-    mark,
-  ].join("\n");
-}
-
-function attribute(key: string, value: unknown): string {
-  if (value === true) return key;
-  if (typeof value === "string")
-    return value.includes('"') ? `${key}='${value}'` : `${key}="${value}"`;
-  if (typeof value === "number" || value === false) return `${key}="${String(value)}"`;
-  // A prop with a Standard Schema validator can hold a list or an object, which Comark reads as JSON.
-  return `:${key}='${JSON.stringify(value)}'`;
-}
-
-function markdown(nodes: readonly Node[], colons: number): string {
-  return nodes.map((node) => blockMarkdown(node, colons)).join("\n\n");
-}
-
-function blockMarkdown(node: Node, colons: number): string {
-  const children = node.children ?? [];
-  const { depth, ordered, lang, meta, name, props } = node.attrs ?? {};
-  switch (node.type) {
-    case "heading":
-      return `${"#".repeat(typeof depth === "number" ? depth : 2)} ${inlineMarkdown(children)}`;
-    case "list":
-      return children
-        .map(
-          (item, index) =>
-            `${ordered === true ? `${index + 1}.` : "-"} ${inlineMarkdown(inlineOf(item))}`,
-        )
-        .join("\n");
-    case "table":
-      return children
-        .map(
-          (row) =>
-            `| ${(row.children ?? []).map((cell) => inlineMarkdown(inlineOf(cell))).join(" | ")} |`,
-        )
-        .toSpliced(1, 0, `|${" --- |".repeat(children[0]?.children?.length ?? 0)}`)
-        .join("\n");
-    case "code":
-      return `\`\`\`${[lang, meta].filter((part) => typeof part === "string").join(" ")}\n${node.value ?? ""}\n\`\`\``;
-    case "quote":
-      return markdown(children, colons)
-        .split("\n")
-        .map((line) => `> ${line}`.trimEnd())
-        .join("\n");
-    case "rule":
-      return "---";
-    case "html":
-      return node.value ?? "";
-    case "block":
-      // A fence inside a fence takes one more colon than the one around it.
-      return fence(
-        {
-          name: typeof name === "string" ? name : "",
-          props: typeof props === "object" && props !== null ? { ...props } : {},
-          children,
-        },
-        colons + 1,
-      );
-    default:
-      return inlineMarkdown(node.type === "paragraph" ? children : [node]);
-  }
-}
-
-function inlineMarkdown(nodes: readonly Node[]): string {
-  return nodes
-    .map((node) => {
-      const inner = inlineMarkdown(node.children ?? []);
-      const { href, src, alt, title } = node.attrs ?? {};
-      const end = typeof title === "string" ? ` "${title}"` : "";
-      switch (node.type) {
-        case "strong":
-          return `**${inner}**`;
-        case "emphasis":
-          return `*${inner}*`;
-        case "delete":
-          return `~~${inner}~~`;
-        case "inlineCode":
-          return `\`${node.value ?? ""}\``;
-        case "link":
-          return `[${inner}](${String(href)}${end})`;
-        case "image":
-          return `![${String(alt)}](${String(src)}${end})`;
-        case "break":
-          return "\\\n";
-        default:
-          return node.value ?? inner;
-      }
-    })
-    .join("");
 }

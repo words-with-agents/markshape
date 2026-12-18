@@ -107,7 +107,7 @@ test("every fragment atom writes a node that reads back", () => {
   expect(roundTrip(Guide, data)).toEqual({ success: true, output: data, issues: [], pending: [] });
   expect(m.write(Guide, data)).toBe(
     [
-      '::guide{days="2" loop level="hard"}',
+      '::guide{:days="2" loop level="hard"}',
       "### Marmot Ridge",
       "",
       "Two days, **one** hut.",
