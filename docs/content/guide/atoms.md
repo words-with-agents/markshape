@@ -61,11 +61,7 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 
 ### Tables
 
-`m.table` finds a column by its header text, in any case, so the key `grams` reads the column `Grams`. A column of an optional part can be left out of the table.
-
-::warning
-An optional column that is in the table with an empty cell is reported as `fragment-invalid`, and the row is dropped. Leave the column out, or fill every cell.
-::
+`m.table` finds a column by its header text, in any case, so the key `grams` reads the column `Grams`. A column of an optional part can be left out of the table, and so can one of its cells: an empty cell reads as a column left out, so the row has no such key, or the fallback when the part has one.
 
 ### One file with every fragment
 

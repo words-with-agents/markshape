@@ -99,7 +99,7 @@ entry<S extends Record<string, Part<unknown>>>(shape: S, options?: { separator?:
 heading<P = Part<string>>(part?: P, options?: { depth?: 1 | 2 | 3 | 4 | 5 | 6 }): Fragment<InferOutput<P>>
 paragraph<P = Part<Nodes>>(part?: P): Fragment<InferOutput<P>>
 list<P = Part<Nodes>>(item?: P, options?: { ordered?: boolean }): Fragment<InferOutput<P>[]>
-table<S extends Record<string, Part<unknown>>>(columns: S): Fragment<{ [K in keyof S]: InferOutput<S[K]> }[]> // a column is found by its header text, any case
+table<S extends Record<string, Part<unknown>>>(columns: S): Fragment<{ [K in keyof S]: InferOutput<S[K]> }[]> // a column is found by its header text, any case; an optional column may be left out, and so may one of its cells
 code(options?: { lang?: string | readonly string[] }): Fragment<{ lang?: string, meta?: string, value: string }>
 image(): Fragment<{ src: string, alt: string, title?: string }> // a paragraph holding one image
 link(): Fragment<{ href: string, text: string, title?: string }> // a paragraph holding one link

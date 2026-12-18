@@ -357,16 +357,22 @@ test("entry splits at its separator and may leave an optional part off the end",
   ]);
 });
 
-// Reported with the docs unit: an optional column that is there with an empty cell is an issue,
-// while the same column left out of the table is fine. Remove `.fails` when a blank cell reads as absent.
-test.fails("an empty cell of an optional table column is left out", async () => {
+test("an empty cell of an optional table column is left out", async () => {
   const Gear = m.block("gear", {
-    fragments: { gear: m.table({ item: m.text(), packed: m.optional(m.boolean()) }) },
+    fragments: {
+      gear: m.table({
+        item: m.text(),
+        packed: m.optional(m.boolean()),
+        grams: m.optional(m.number(), 0),
+      }),
+    },
   });
+  const source = "::gear\n| Item | Packed | Grams |\n| --- | --- | --- |\n| Stove | | |\n::";
 
-  expect(await issuesOf(Gear, "::gear\n| Item | Packed |\n| --- | --- |\n| Stove | |\n::")).toEqual(
-    [],
-  );
+  expect(await issuesOf(Gear, source)).toEqual([]);
+  expect(m.safeParse(Gear, await one(source)).output).toEqual({
+    gear: [{ item: "Stove", grams: 0 }],
+  });
 });
 
 test("a variant picks its shape by one prop", async () => {

@@ -461,16 +461,13 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
     const rowPlace = at(place, rowIndex, `${place.words} row ${rowIndex + 1}`, row);
     for (const [key, part, index] of columns) {
       const cell = cells(row)[index];
-      if (!cell) {
+      const inline = cell && inlineOf(cell);
+      // An optional column with nothing in its cell reads as a column left out of the table.
+      if (!inline || (part.optional && plainText(inline).trim() === "")) {
         if (part.fallback !== undefined) out[key] = part.fallback;
         continue;
       }
-      const value = readPart(
-        part,
-        inlineOf(cell),
-        at(rowPlace, key, `${rowPlace.words}, ${key}`),
-        emit,
-      );
+      const value = readPart(part, inline, at(rowPlace, key, `${rowPlace.words}, ${key}`), emit);
       if (value === undefined) valid = false;
       else out[key] = value;
     }
