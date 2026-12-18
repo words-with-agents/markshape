@@ -1307,6 +1307,46 @@ test("schemas: an array of a fragment reads every node of one kind", async () =>
   expect(() => m.array(m.richText())).toThrow(TypeError);
 });
 
+test("schemas: an array of several schemas tags each block with its name", async () => {
+  const Hero = m.block("hero", { fragments: { title: m.heading() } });
+  const Cta = m.block("cta", {
+    props: { to: m.string() },
+    fragments: { label: m.paragraph(m.text()) },
+  });
+  const Page = m.block("page", {
+    fragments: { sections: m.pipe(m.array([Hero, Cta]), m.minLength(1)) },
+  });
+  const hero = (title: string) => `:::hero\n## ${title}\n:::`;
+  const source = (cta: string) =>
+    [
+      "::page",
+      hero("A day on the ridge"),
+      "",
+      `${cta}\nSee the routes\n:::`,
+      "",
+      hero("And a night"),
+      "::",
+    ].join("\n");
+  const written = source(':::cta{to="/routes"}');
+  const output = {
+    sections: [
+      { block: "hero", title: "A day on the ridge" },
+      { block: "cta", to: "/routes", label: "See the routes" },
+      { block: "hero", title: "And a night" },
+    ],
+  };
+  const result = m.safeParse(Page, await one(written));
+
+  expect(result).toMatchObject({ success: true, output });
+  expect(m.write(Page, result.success ? result.output : { sections: [] })).toBe(written);
+  expect(m.safeParse(Page, await one(source(":::cta"))).issues[0]?.message).toBe(
+    "page, sections item 2 (cta), to: the prop is missing. Add it to the block.",
+  );
+  expect(() => m.array([m.block("card", { props: { block: m.string() }, fragments: {} })])).toThrow(
+    TypeError,
+  );
+});
+
 test("schemas: a check that throws is an issue that names it", () => {
   const Stage = m.pipe(
     m.block("stage", { fragments: { title: m.heading() } }),

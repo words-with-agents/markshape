@@ -67,6 +67,18 @@ test("each atom infers its output", () => {
   >().toEqualTypeOf<{ files: { value: string }[] }>();
   // @ts-expect-error a scalar item makes a prop, which is no fragment
   m.block("install", { fragments: { tags: m.array(m.string()) } });
+  // `array` of several schemas is a union told apart by `block`.
+  const Hero = m.block("hero", {
+    fragments: { title: m.heading(), lead: m.optional(m.paragraph(m.text())) },
+  });
+  const Cta = m.block("cta", { props: { to: m.string() }, fragments: {} });
+  const Page = m.block("page", { fragments: { sections: m.array([Hero, Cta]) } });
+  expectTypeOf<m.InferOutput<typeof Page>>().toEqualTypeOf<{
+    sections: ({ block: "hero"; title: string; lead?: string } | { block: "cta"; to: string })[];
+  }>();
+  expectTypeOf<m.InferFailed<typeof Page>>().toEqualTypeOf<{
+    sections?: ({ block: "hero"; title?: string; lead?: string } | { block: "cta"; to?: string })[];
+  }>();
   // `image` and `link` are a fragment and a part.
   expectTypeOf(m.link()).toExtend<m.Fragment<{ href: string; text: string; title?: string }>>();
   expectTypeOf(m.image()).toExtend<m.Part<{ src: string; alt: string; title?: string }>>();

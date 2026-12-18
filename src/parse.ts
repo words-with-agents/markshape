@@ -17,6 +17,7 @@ import {
 } from "./issues.ts";
 import {
   byFragment,
+  nestedOf,
   variantOptions,
   view,
   type ActionView,
@@ -86,6 +87,7 @@ export function readBlock(
   input: unknown,
   partial: boolean,
   trustedChildren = false,
+  tag?: string,
 ): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
   // A block can come from an adapter outside this package or from a model's half-written output,
   // so its shape is checked once here and the readers below trust it.
@@ -116,7 +118,8 @@ export function readBlock(
 
   let issues: Issue[] | undefined;
   let pending: string[] | undefined;
-  const output: Record<string, unknown> = {};
+  // An item of `array([A, B])` says which of the blocks it is.
+  const output: Record<string, unknown> = tag === undefined ? {} : { block: tag };
   const emit: Emit = (code, place, problem, fix, received, more) => {
     issues ??= [];
     issues.push(issue(getContext(), code, resolvePlace(place), problem, fix, received, more));
@@ -976,7 +979,11 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
     return node.type === "paragraph" && sole(node.children ?? [], atom.type) !== undefined;
   }
   if (atom.type === "block" || atom.type === "array") {
-    return node.type === "block" && node.attrs?.name === atom.schema?.name;
+    if (node.type !== "block") return false;
+    const name = node.attrs?.name;
+    return atom.schemas
+      ? atom.schemas.some((one) => one.name === name)
+      : name === atom.schema?.name;
   }
   return node.type === atom.type;
 }
@@ -1146,22 +1153,28 @@ function readNested(
   partial: boolean,
   emit: Emit,
 ): Read & { pending: boolean } {
-  const schema = atom.schema;
+  const { schemas } = atom;
   const kept: unknown[] = [];
   let pending = false;
-  if (!schema) return { value: atom.type === "array" ? kept : undefined, whole: true, pending };
   const many = atom.type === "array";
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index];
-    if (!node) continue;
+    const schema = atom.schema ?? schemas?.find((one) => one.name === node?.attrs?.name);
+    if (!node || !schema) continue;
     const inner = readBlock(
       schema,
       { name: schema.name, ...node.attrs, children: node.children ?? [], line: node.line },
       partial,
       true,
+      schemas && schema.name,
     );
     if (inner.issues.length > 0) {
-      const name = many ? `${schema.name} ${index + 1}` : schema.name;
+      // Among blocks of several names the number is the item's, and the name says which block it is.
+      const name = schemas
+        ? `${place.words} item ${index + 1} (${schema.name})`
+        : many
+          ? `${schema.name} ${index + 1}`
+          : schema.name;
       for (const found of inner.issues) {
         emit(
           found.code,
@@ -1477,7 +1490,7 @@ function readFragments(
       if (unknown) {
         const names: string[] = [];
         for (const [, other] of fragments) {
-          if (other.schema) names.push(other.schema.name);
+          for (const one of nestedOf(other)) names.push(one.name);
         }
         if (allowed) names.push(...allowed);
         for (const one of unknown) {
@@ -1627,7 +1640,13 @@ function planOf(shapeFragments: Shape["fragments"]): Plan {
     atom.type === "array" && atom.item ? view(atom.item) : atom,
   );
   const kinds = atoms.map((atom) =>
-    atom.schema ? `block ${atom.schema.name}` : atom.type === "richText" ? "" : atom.type,
+    atom.type === "richText"
+      ? ""
+      : atom.schema || atom.schemas
+        ? `block ${nestedOf(atom)
+            .map((one) => one.name)
+            .join(" ")}`
+        : atom.type,
   );
   const sided = kinds.map((kind) => kind !== "" && kinds.indexOf(kind) !== kinds.lastIndexOf(kind));
   const claiming = kinds.flatMap((kind, index) => (kind === "" ? [] : [index]));

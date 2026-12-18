@@ -71,6 +71,7 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 | `m.quote()` | a block quote | nodes | `tip: m.quote()` |
 | a block schema | the first nested block with the schema's name | the output of that schema | `lead: Route` |
 | `m.array(schema)` | every nested block with the schema's name | one output per block | `routes: m.array(Route)` |
+| `m.array([A, B])` | every nested block with the name of one of the schemas. See [blocks of several names](/guide/schemas#blocks-of-several-names) | one output per block, with its name as `block` | `sections: m.array([Hero, Cta])` |
 | `m.array(fragment)` | every node the fragment can claim. See [every node of one kind](/guide/schemas#every-node-of-one-kind) | one output per node | `files: m.array(m.code())` |
 | `m.richText(options?)` | every node no other fragment claimed | nodes, in document order | `body: m.richText()` |
 

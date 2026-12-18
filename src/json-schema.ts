@@ -1,6 +1,7 @@
 // `toJsonSchema`: the props of a block, for an editor's attribute panel. The Markdown inside a block
 // has no JSON form, so fragments are left to the atoms.
 import {
+  nestedOf,
   shapesOf,
   view,
   type ActionView,
@@ -60,10 +61,11 @@ function bodySchema(schema: BlockSchema): JsonSchema {
 function collect(schema: BlockSchema, found: Map<string, JsonSchema>): void {
   for (const shape of shapesOf(schema)) {
     for (const fragment of Object.values(shape.fragments ?? {})) {
-      const nested = view(fragment).schema;
-      if (!nested || found.has(nested.name)) continue;
-      found.set(nested.name, { title: nested.name, ...bodySchema(nested) });
-      collect(nested, found);
+      for (const nested of nestedOf(view(fragment))) {
+        if (found.has(nested.name)) continue;
+        found.set(nested.name, { title: nested.name, ...bodySchema(nested) });
+        collect(nested, found);
+      }
     }
   }
 }

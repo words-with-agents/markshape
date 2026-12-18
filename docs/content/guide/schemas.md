@@ -329,6 +329,56 @@ hero "Marmot Ridge", lead: the route block is missing. Add a nested route block 
 
 The instructions, the JSON Schema and the props of the three renderers follow the nesting. Nested blocks come from the [Comark adapter](/integrations/comark); a plain Markdown file has none.
 
+### Blocks of several names
+
+`m.array([A, B])` takes a list of schemas and reads every nested block with the name of one of them, in the order they are written. Each output has the name of its block as `block`, so a component draws the list with one `switch`.
+
+```ts [page.ts]
+const Hero = m.block("hero", { fragments: { title: m.heading() } });
+const Cta = m.block("cta", {
+  props: { to: m.string() },
+  fragments: { label: m.paragraph(m.text()) },
+});
+
+export const Page = m.block("page", {
+  fragments: { sections: m.pipe(m.array([Hero, Cta]), m.minLength(1)) },
+});
+```
+
+```md [page.md]
+::page
+:::hero
+## A day on the ridge
+:::
+
+:::cta{to="/routes"}
+See the routes
+:::
+
+:::hero
+## And a night
+:::
+::
+```
+
+```json
+{
+  "sections": [
+    { "block": "hero", "title": "A day on the ridge" },
+    { "block": "cta", "to": "/routes", "label": "See the routes" },
+    { "block": "hero", "title": "And a night" }
+  ]
+}
+```
+
+`m.write` takes the same items and prints each as the block its `block` names. An issue counts the item and names its block:
+
+```txt
+page, sections item 2 (cta), to: the prop is missing. Add it to the block.
+```
+
+A schema in the list cannot have a prop or a fragment named `block`: `m.array` throws when the schema is built.
+
 ## Block checks
 
 An action on an atom sees one value. A rule about two of them goes on the block: `m.pipe(block, ...actions)` runs each `m.check` on the whole output.

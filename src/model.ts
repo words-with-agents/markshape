@@ -140,6 +140,12 @@ export type InferInput<S> =
       : never
     : never;
 
+type Tag<N, O> = O extends unknown ? Flat<{ block: N } & O> : never;
+/** One item of `array([A, B])`: the output of its schema with the name of its block as `block`. */
+export type Tagged<S> = S extends BlockSchema<infer N, infer O> ? Tag<N, O> : never;
+/** What such an item keeps beside an issue. */
+export type TaggedFailed<S> = S extends BlockSchema<infer N, unknown, infer F> ? Tag<N, F> : never;
+
 type Outputs<T> = { [K in keyof T]: InferOutput<T[K]> };
 type OptionalKeys<T> = { [K in keyof T]: undefined extends T[K] ? K : never }[keyof T];
 type Flat<T> = { [K in keyof T]: T[K] } & {};
@@ -201,6 +207,8 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly blocks?: readonly string[];
   /** The schema of the nested block a block schema claims as a fragment, and of those `array` claims. */
   readonly schema?: BlockSchema;
+  /** The schemas of `array([A, B])`: it claims every nested block that has the name of one of them. */
+  readonly schemas?: readonly BlockSchema[];
 }
 
 /**
@@ -228,6 +236,11 @@ export interface ActionView extends Action<never> {
   /** The `rule` of the issue a `regex`, `check` or `missing` raises. */
   readonly id?: string;
   readonly path?: readonly (string | number)[] | ((value: never) => readonly (string | number)[]);
+}
+
+/** The schemas of the nested blocks a fragment claims. */
+export function nestedOf(atom: AtomView): readonly BlockSchema[] {
+  return atom.schemas ?? (atom.schema ? [atom.schema] : []);
 }
 
 /** A block schema placed in `fragments` reads as the fragment that claims one nested block. */

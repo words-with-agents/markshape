@@ -193,6 +193,17 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
     const item = view(atom.item);
     return items(value).flatMap((one) => fragmentNodes(item, one));
   }
+  if (atom.type === "array" && atom.schemas) {
+    const { schemas } = atom;
+    return items(value).map((item) => {
+      const name = propOf(isRecord(item) ? item : undefined, "block");
+      const schema = schemas.find((one) => one.name === name);
+      if (schema) return blockNode(toBlock(schema, item));
+      throw new TypeError(
+        `An item has the block ${JSON.stringify(name)}, and its array takes ${schemas.map((one) => one.name).join(", ")}. Set \`block\` to one of them.`,
+      );
+    });
+  }
   if (atom.type === "array" && atom.schema) {
     const schema = atom.schema;
     return items(value).map((item) => blockNode(toBlock(schema, item)));

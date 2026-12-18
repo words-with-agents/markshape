@@ -1,6 +1,7 @@
 // `prompt`: the instructions an agent reads before it writes a block.
 import {
   byFragment,
+  nestedOf,
   shapesOf,
   variantOptions,
   view,
@@ -58,10 +59,13 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
     lines.push(...shapeLines(shape, mark !== ""));
     for (const fragment of Object.values(shape.fragments ?? {})) {
       // What goes inside a nested block is said under its parent, where the agent writes it.
-      const nested = view(fragment).schema;
-      if (!nested) continue;
-      for (const inner of shapesOf(nested)) {
-        lines.push(`Inside it, each \`${mark}${nested.name}\`:`, ...shapeLines(inner, mark !== ""));
+      for (const nested of nestedOf(view(fragment))) {
+        for (const inner of shapesOf(nested)) {
+          lines.push(
+            `Inside it, each \`${mark}${nested.name}\`:`,
+            ...shapeLines(inner, mark !== ""),
+          );
+        }
       }
     }
     if (shape.example === undefined) continue;
@@ -213,6 +217,10 @@ function describeFragment(atom: AtomView): string {
     case "array":
       if (atom.item) {
         return `${describeFragment(view(atom.item))}, ${count === "" ? "any number" : count} of them`;
+      }
+      if (atom.schemas) {
+        const names = atom.schemas.map((one) => `\`${one.name}\``);
+        return `${count === "" ? "any number of" : count} nested ${names.slice(0, -1).join(", ")} or ${names.at(-1) ?? ""} blocks, in any order`;
       }
       return `${count === "" ? "any number of" : count} nested \`${atom.schema?.name ?? ""}\` blocks`;
     case "code":

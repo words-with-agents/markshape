@@ -16,8 +16,10 @@ import type {
   Scalar,
   Shape,
   ShapeOutput,
+  Tagged,
+  TaggedFailed,
 } from "./model.ts";
-import { view } from "./model.ts";
+import { shapesOf, view } from "./model.ts";
 import type { Nodes } from "./types.ts";
 
 const STRING: Scalar<string> = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "string" });
@@ -196,17 +198,45 @@ export function table(
   });
 }
 
+function isList(value: unknown): value is readonly BlockSchema[] {
+  return Array.isArray(value);
+}
+
 /**
  * Zero or more of one thing, as a list. Of a scalar it is a list in a prop, from YAML or from a
  * `:key='["a","b"]'` attribute, each item read by the scalar. Of a block schema it is every nested
- * block of the schema's name, in document order. None is an empty list, so `minLength` asks for one.
+ * block of the schema's name, of a fragment every node that fragment can claim, and of a list of
+ * block schemas every nested block of one of their names, each output with that name as `block`. All
+ * in document order. None is an empty list, so `minLength` asks for one.
  */
 export function array<O>(item: Scalar<O>): Scalar<O[]>;
 export function array<S extends BlockSchema>(
   schema: S,
 ): Fragment<InferOutput<S>[], InferFailed<S>[]>;
 export function array<O, F>(item: Fragment<O, F>): Fragment<O[], F[]>;
-export function array(item: Atom<Kind, unknown> | BlockSchema): Atom<Kind, unknown> {
+export function array<const L extends readonly BlockSchema[]>(
+  schemas: L,
+): Fragment<Tagged<L[number]>[], TaggedFailed<L[number]>[]>;
+export function array(
+  item: Atom<Kind, unknown> | BlockSchema | readonly BlockSchema[],
+): Atom<Kind, unknown> {
+  // `Array.isArray` does not narrow a readonly list out of the union.
+  if (isList(item)) {
+    for (const schema of item) {
+      for (const { props, fragments } of shapesOf(schema)) {
+        const taken = Object.hasOwn(props ?? {}, "block")
+          ? "prop"
+          : Object.hasOwn(fragments ?? {}, "block")
+            ? "fragment"
+            : undefined;
+        if (taken === undefined) continue;
+        throw new TypeError(
+          `${schema.name} has a ${taken} named "block", which is where \`array([…])\` puts the name of each block. Rename the ${taken}.`,
+        );
+      }
+    }
+    return Object.freeze({ kind: "fragment", type: "array", schemas: Object.freeze([...item]) });
+  }
   const one = view(item);
   if (one.schema) return Object.freeze({ kind: "fragment", type: "array", schema: one.schema });
   if (one.type === "array") {
