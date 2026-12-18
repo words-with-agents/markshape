@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://markshape.wordswithagents.com/spec/block-description.schema.json",
+  "title": "Block Description (draft)",
+  "description": "One Markdown component as JSON. Version 0 is a draft and may change in any release.",
+  "type": "object",
+  "required": ["markshape", "name"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "markshape": { "const": 0 },
+    "blocks": { "type": "object", "additionalProperties": { "$ref": "#/$defs/body" } },
+    "partial": { "const": true }
+  },
+  "allOf": [{ "$ref": "#/$defs/body" }],
+  "$defs": {
+    "body": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "const": "frontmatter" },
+        "variant": {
+          "type": "object",
+          "required": ["key", "shapes"],
+          "properties": {
+            "key": { "type": "string" },
+            "shapes": { "type": "array", "items": { "$ref": "#/$defs/shape" } }
+          }
+        }
+      },
+      "allOf": [{ "$ref": "#/$defs/shape" }]
+    },
+    "shape": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "props": { "type": "object", "additionalProperties": { "$ref": "#/$defs/atom" } },
+        "fragments": { "type": "object", "additionalProperties": { "$ref": "#/$defs/atom" } },
+        "slots": { "type": "array", "items": { "type": "string" } },
+        "sections": { "type": "array", "items": { "type": "string" } },
+        "loose": { "const": true },
+        "example": {},
+        "pipe": { "type": "array", "items": { "$ref": "#/$defs/action" } }
+      }
+    },
+    "atom": {
+      "description": "A consumer reads an unknown type as rich text and ignores an option it does not know.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string" },
+        "optional": { "const": true },
+        "fallback": {},
+        "pipe": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "name": { "type": "string" },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "separator": { "type": "string" },
+        "depth": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "ordered": { "type": "boolean" },
+        "lang": { "type": "array", "items": { "type": "string" } },
+        "blocks": { "type": "array", "items": { "type": "string" } },
+        "required": { "type": "boolean" },
+        "jsonSchema": { "type": "object" },
+        "part": { "$ref": "#/$defs/atom" },
+        "rest": { "$ref": "#/$defs/atom" },
+        "shape": { "type": "object", "additionalProperties": { "$ref": "#/$defs/atom" } },
+        "columns": { "type": "object", "additionalProperties": { "$ref": "#/$defs/atom" } },
+        "of": {
+          "oneOf": [
+            { "$ref": "#/$defs/atom" },
+            { "type": "array", "items": { "$ref": "#/$defs/atom" } }
+          ]
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string" },
+        "value": { "type": "number" },
+        "source": { "type": "string" },
+        "flags": { "type": "string" },
+        "fix": { "type": "string" },
+        "id": { "type": "string" },
+        "meta": { "type": "object" }
+      }
+    }
+  }
+}

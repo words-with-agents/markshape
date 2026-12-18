@@ -25,7 +25,8 @@
   },
   "files": [
     "dist",
-    "skills"
+    "skills",
+    "spec"
   ],
   "type": "module",
   "sideEffects": false,
@@ -63,6 +64,12 @@
       "types": "./dist/doctor.d.mts",
       "default": "./dist/doctor.mjs"
     },
+    "./description": {
+      "types": "./dist/description.d.mts",
+      "default": "./dist/description.mjs"
+    },
+    "./spec/block-description.md": "./spec/block-description.md",
+    "./spec/block-description.schema.json": "./spec/block-description.schema.json",
     "./json-render": {
       "types": "./dist/json-render.d.mts",
       "default": "./dist/json-render.mjs"
