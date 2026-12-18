@@ -392,7 +392,16 @@ function act(
   } catch (error) {
     // Reading a key with an issue ends the check, its fix and its path alike: that key is reported.
     if (error === UNREAD) return true;
-    throw error;
+    // `safeParse` never throws, so an error of the check's own is an issue that names the check.
+    emit(
+      "custom",
+      place,
+      `${action.id === undefined ? "a check" : `the check \`${action.id}\``} threw ${quoted(error instanceof Error ? error.message : error)}.`,
+      "Fix the check in the schema: it returns what it finds and does not throw.",
+      undefined,
+      { rule: action.id },
+    );
+    return false;
   }
   for (const [code, problem, fix, received, path] of problems) {
     const where: Place = path
