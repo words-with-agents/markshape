@@ -1283,6 +1283,30 @@ test("atoms: a link or an image fills a list item", async () => {
   ]);
 });
 
+test("schemas: an array of a fragment reads every node of one kind", async () => {
+  const Install = m.block("install", {
+    fragments: {
+      title: m.heading(),
+      files: m.pipe(m.array(m.code()), m.minLength(2)),
+      actions: m.array(m.link()),
+    },
+  });
+  const pnpm = "```sh [pnpm]\npnpm add markshape\n```";
+  const npm = "```sh [npm]\nnpm install markshape\n```";
+  const whole = m.safeParse(
+    Install,
+    await one(`::install\n## Install\n\n${pnpm}\n\n${npm}\n\n[Read the guide](/guide)\n::`),
+  );
+
+  expect(whole.issues).toEqual([]);
+  expect(whole.output.files?.map((file) => file.filename)).toEqual(["pnpm", "npm"]);
+  expect(whole.output.actions).toEqual([{ href: "/guide", text: "Read the guide" }]);
+  expect(
+    m.safeParse(Install, await one(`::install\n## Install\n\n${pnpm}\n::`)).issues[0]?.message,
+  ).toBe('install "Install", files: it has 1 item and needs at least 2. Add 1 more.');
+  expect(() => m.array(m.richText())).toThrow(TypeError);
+});
+
 test("schemas: a check that throws is an issue that names it", () => {
   const Stage = m.pipe(
     m.block("stage", { fragments: { title: m.heading() } }),

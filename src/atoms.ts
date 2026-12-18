@@ -205,9 +205,25 @@ export function array<O>(item: Scalar<O>): Scalar<O[]>;
 export function array<S extends BlockSchema>(
   schema: S,
 ): Fragment<InferOutput<S>[], InferFailed<S>[]>;
-export function array(item: Scalar<unknown> | BlockSchema): Atom<Kind, unknown> {
-  if ("~standard" in item) return Object.freeze({ kind: "fragment", type: "array", schema: item });
-  return Object.freeze({ kind: "scalar", type: "array", item });
+export function array<O, F>(item: Fragment<O, F>): Fragment<O[], F[]>;
+export function array(item: Atom<Kind, unknown> | BlockSchema): Atom<Kind, unknown> {
+  const one = view(item);
+  if (one.schema) return Object.freeze({ kind: "fragment", type: "array", schema: one.schema });
+  if (one.type === "array") {
+    throw new TypeError(
+      "`array` takes no `array`: Markdown has no list of lists. Write `array(…)` once, or `array(list(…))` for one item per list.",
+    );
+  }
+  if (one.type === "richText") {
+    throw new TypeError(
+      "`array` takes no `richText()`, which claims every node at once. Write `richText()` alone, or `array(paragraph())` for one item per paragraph.",
+    );
+  }
+  return Object.freeze({
+    kind: one.kind === "scalar" ? "scalar" : "fragment",
+    type: "array",
+    item,
+  });
 }
 
 export function code(options?: { lang?: string | readonly string[] }): Fragment<{

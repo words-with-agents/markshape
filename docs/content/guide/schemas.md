@@ -177,6 +177,44 @@ snippet "Title", steps: the list has bullets. Number its items, as in 1. and 2.
 
 A node no fragment claims, in a schema with no `m.richText()`, is a `content-unexpected` issue. `m.richText()` takes any nested block unless it [names the ones it takes](/guide/atoms#fragments).
 
+### Every node of one kind
+
+`m.array(fragment)` claims every node its fragment can claim and gives one value per node, in the order they are written. With none it gives `[]`, and `m.minLength` and `m.maxLength` on the array count the nodes.
+
+```ts [install.ts]
+const Install = m.block("install", {
+  fragments: {
+    title: m.heading(),
+    files: m.pipe(m.array(m.code()), m.minLength(2)),
+    actions: m.array(m.link()),
+  },
+});
+```
+
+````md [install.md]
+::install
+## Install
+
+```sh [pnpm]
+pnpm add markshape
+```
+
+```sh [npm]
+npm install markshape
+```
+
+[Read the guide](/guide)
+::
+````
+
+`files` has two objects, `filename` is `"pnpm"` and `"npm"`, and `actions` has one link. With one code block the issue counts them:
+
+```txt
+install "Install", files: it has 1 item and needs at least 2. Add 1 more.
+```
+
+The array claims as its fragment does: `m.array(m.code({ lang: "ts" }))` takes only the `ts` blocks, and `m.array(m.link())` takes a paragraph that holds one link before any `m.paragraph()`. An issue in one node is at its index, as in `files item 2`. `m.array(m.richText())` and an array inside an array throw when the schema is built, since `m.richText()` already takes every node.
+
 ## Variants
 
 `m.variant(prop, shapes)` gives one block several shapes and picks one by the value of a prop. When the name is a fragment of one shape, the block is read by the first shape whose fragment of that name is there, and by the first shape without it otherwise.

@@ -50,6 +50,23 @@ test("each atom infers its output", () => {
   expectTypeOf(m.bound(m.number())).toEqualTypeOf<m.Scalar<number>>();
   expectTypeOf(m.bound()).toEqualTypeOf<m.Scalar<unknown>>();
   expectTypeOf(m.richText({ blocks: ["note"] })).toEqualTypeOf<m.Atom<"richText", m.Nodes>>();
+  // `array` of a fragment is a list of what the fragment gives.
+  expectTypeOf(m.array(m.link())).toEqualTypeOf<
+    m.Fragment<{ href: string; text: string; title?: string }[]>
+  >();
+  expectTypeOf(m.pipe(m.array(m.heading()), m.minLength(1))).toExtend<m.Fragment<string[]>>();
+  expectTypeOf<
+    m.InferOutput<
+      ReturnType<
+        typeof m.block<
+          "install",
+          { fragments: { files: ReturnType<typeof m.array<{ value: string }, { value: string }>> } }
+        >
+      >
+    >
+  >().toEqualTypeOf<{ files: { value: string }[] }>();
+  // @ts-expect-error a scalar item makes a prop, which is no fragment
+  m.block("install", { fragments: { tags: m.array(m.string()) } });
   // `image` and `link` are a fragment and a part.
   expectTypeOf(m.link()).toExtend<m.Fragment<{ href: string; text: string; title?: string }>>();
   expectTypeOf(m.image()).toExtend<m.Part<{ src: string; alt: string; title?: string }>>();

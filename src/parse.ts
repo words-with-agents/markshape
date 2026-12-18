@@ -981,6 +981,27 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
   return node.type === atom.type;
 }
 
+/** Every node an `array` of a fragment claimed, each read as that fragment with its own limits. */
+function readEvery(item: AtomView, nodes: readonly Node[], place: Place, emit: Emit): Read {
+  const kept: unknown[] = [];
+  let whole = true;
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index];
+    if (!node) continue;
+    const inner: Place = {
+      path: [...place.path, index],
+      words: `${place.words} item ${index + 1}`,
+      node,
+    };
+    const read = readFragment(item, node, inner, emit);
+    const sound = read?.whole === true && (!item.pipe || runPipe(item, read.value, inner, emit));
+    whole &&= sound;
+    // As a fragment alone does, a list or a table keeps the items and rows that read.
+    if (read && (sound || !read.whole)) kept.push(read.value);
+  }
+  return { value: kept, whole };
+}
+
 function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
   if (!matches(atom, node, true)) {
     emit("fragment-invalid", place, ...wrongOption(atom, node));
@@ -1336,7 +1357,9 @@ function readFragments(
   getContext: () => Context,
   getIssues: () => Issue[],
 ): void {
-  const { fragments, order, sided, kinds, specific, hasRest, allowed } = planOf(shape.fragments);
+  const { fragments, claimers, order, sided, kinds, specific, hasRest, allowed } = planOf(
+    shape.fragments,
+  );
 
   // Two rounds, so a fragment whose options fit claims its node before one that would only report it.
   const claimed = new Map<string, Node>();
@@ -1356,6 +1379,7 @@ function readFragments(
       const [name, atom] = entry;
       const every = atom.type === "array";
       if (!exact && (every || atom.optional || claimed.has(name))) continue;
+      const by = claimers[index] ?? atom;
       let low = 0;
       let high = children.length;
       if (spans && sided?.[index]) {
@@ -1371,9 +1395,9 @@ function readFragments(
       for (let i = low; i < high; i++) {
         if (taken[i] === 1) continue;
         const child = children[i];
-        if (!child || !matches(atom, child, exact)) continue;
+        if (!child || !matches(by, child, exact)) continue;
         // A paragraph that holds only a link is the link's, wherever the two are declared.
-        if (exact && atom.type === "paragraph" && specific.some((one) => matches(one, child, true)))
+        if (exact && by.type === "paragraph" && specific.some((one) => matches(one, child, true)))
           continue;
         taken[i] = 1;
         takenCount++;
@@ -1474,6 +1498,8 @@ function readFragments(
         }
       }
       read = { value: brand(kept), whole: true };
+    } else if (atom.type === "array" && atom.item) {
+      read = readEvery(view(atom.item), blocks ?? [], place, emit);
     } else if (atom.type === "array" || (atom.type === "block" && node)) {
       const inner = readNested(
         atom,
@@ -1564,6 +1590,8 @@ function readFragments(
 /** How the fragments of one shape claim. It depends on the shape alone, so it is built once. */
 interface Plan {
   fragments: readonly (readonly [string, AtomView])[];
+  /** What each fragment claims as: itself, or for an `array` of a fragment that fragment. */
+  claimers: readonly AtomView[];
   /** The fragments that claim, by index: first those alone of their kind, whose node the others are held to. */
   order: readonly number[];
   /** The fragments that share their kind with another, and so keep their side. None when no kind is declared twice. */
@@ -1577,6 +1605,7 @@ interface Plan {
 
 const NO_FRAGMENTS: Plan = {
   fragments: [],
+  claimers: [],
   order: [],
   sided: undefined,
   kinds: [],
@@ -1594,7 +1623,9 @@ function planOf(shapeFragments: Shape["fragments"]): Plan {
   const fragments = Object.entries(shapeFragments).map(
     ([name, fragment]) => [name, view(fragment)] as const,
   );
-  const atoms = fragments.map(([, atom]) => atom);
+  const atoms = fragments.map(([, atom]) =>
+    atom.type === "array" && atom.item ? view(atom.item) : atom,
+  );
   const kinds = atoms.map((atom) =>
     atom.schema ? `block ${atom.schema.name}` : atom.type === "richText" ? "" : atom.type,
   );
@@ -1606,6 +1637,7 @@ function planOf(shapeFragments: Shape["fragments"]): Plan {
     (sided[index] ? 2 : 0) + (atoms[index]?.type === "paragraph" ? 1 : 0);
   const plan: Plan = {
     fragments,
+    claimers: atoms,
     order: claiming.toSorted((a, b) => late(a) - late(b)),
     sided: sided.includes(true) ? sided : undefined,
     kinds,
@@ -1624,7 +1656,7 @@ type KeyOf<O> = O extends unknown ? keyof O & string : never;
 
 /**
  * The top-level nodes a fragment of `output` claimed, in document order: one for most fragments,
- * every nested block for `array`, what is left for `richText`. A prop, or a fragment with no node, is
+ * every one of its items for `array`, what is left for `richText`. A prop, or a fragment with no node, is
  * `[]`. The output must be the object `safeParse` returned, or a nested block's inside it.
  */
 export function nodesOf<O extends object>(output: O, key: KeyOf<O>): Nodes {

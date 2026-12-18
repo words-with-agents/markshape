@@ -164,3 +164,19 @@ test("says that an item is one link or one image", () => {
     ].join("\n"),
   );
 });
+
+test("says how many of a fragment an array takes", () => {
+  const Install = m.block("install", {
+    fragments: {
+      files: m.pipe(m.array(m.code({ lang: "sh" })), m.minLength(2)),
+      actions: m.array(m.link()),
+    },
+  });
+
+  expect(m.prompt([Install])).toBe(
+    [
+      "### `::install`",
+      "Fragments, in this order: `sh` code block, at least 2 of them (`files`), link, any number of them (`actions`).",
+    ].join("\n"),
+  );
+});

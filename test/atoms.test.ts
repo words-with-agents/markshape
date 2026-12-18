@@ -760,3 +760,93 @@ test("an item that is not exactly one link or image is an issue at its index", (
     read(m.list(m.image()), { type: "list", children: [item(text("The ridge"))] }).issues[0]?.fix,
   ).toBe("Write one image and nothing else, as in ![The ridge](/ridge.jpg).");
 });
+
+function codeBlock(lang: string, value: string): m.Node {
+  return { type: "code", value, attrs: { lang } };
+}
+
+test("array reads every node its fragment can claim, in document order", () => {
+  const pnpm = codeBlock("sh", "pnpm add markshape");
+  const npm = codeBlock("sh", "npm install markshape");
+  const config = codeBlock("ts", "export default {};");
+
+  expect(read(m.array(m.code()), pnpm, paragraph("or"), npm).value).toEqual([
+    { lang: "sh", value: "pnpm add markshape" },
+    { lang: "sh", value: "npm install markshape" },
+  ]);
+  expect(read(m.array(m.code()))).toMatchObject({ value: [], codes: [] });
+  expect(read(m.array(m.heading()), heading("Day one"), heading("Day two")).value).toEqual([
+    "Day one",
+    "Day two",
+  ]);
+
+  // Its options pick the nodes: a code block in another language is not one of its items.
+  const typed = read(m.array(m.code({ lang: "ts" })), pnpm, config);
+  expect(typed.value).toEqual([{ lang: "ts", value: "export default {};" }]);
+  expect(typed.issues).toMatchObject([{ code: "content-unexpected", path: [] }]);
+
+  const short = read(m.pipe(m.array(m.code()), m.minLength(2)), pnpm);
+  expect(short.value).toBeUndefined();
+  expect(short.issues.map(({ code, path, message }) => [code, path, message])).toEqual([
+    ["too-short", ["value"], "demo, value: it has 1 item and needs at least 2. Add 1 more."],
+  ]);
+});
+
+test("array reads each item with its fragment's part and limits, and tells an issue by its index", () => {
+  const days = read(
+    m.array(m.pipe(m.heading(m.text()), m.maxWords(2))),
+    heading("Day one"),
+    heading("The second day"),
+    heading("Day three"),
+  );
+  expect(days.value).toEqual(["Day one", "Day three"]);
+  expect(days.issues.map(({ code, path, where }) => [code, path, where])).toEqual([
+    ["too-many-words", ["value", 1], "value item 2"],
+  ]);
+
+  const stages = read(m.array(m.list(m.number())), list("8", "far"), list("12"));
+  expect(stages.value).toEqual([[8], [12]]);
+  expect(stages.issues.map(({ code, path }) => [code, path])).toEqual([
+    ["fragment-invalid", ["value", 0, 1]],
+  ]);
+});
+
+test("array claims as its fragment does: a link's paragraph, and its side of the others", () => {
+  const Actions = m.block("demo", {
+    fragments: {
+      intro: m.paragraph(m.text()),
+      actions: m.array(m.link()),
+      outro: m.optional(m.paragraph(m.text())),
+    },
+  });
+  const map = paragraph(link("the map", "/map.pdf"));
+  const track = paragraph(link("the track", "/track.gpx"));
+  const actions = [
+    { href: "/map.pdf", text: "the map" },
+    { href: "/track.gpx", text: "the track" },
+  ];
+
+  expect(
+    m.safeParse(Actions, block("demo", {}, paragraph("Start early."), map, track)).output,
+  ).toEqual({ intro: "Start early.", actions });
+  const both = m.safeParse(
+    Actions,
+    block("demo", {}, paragraph("Start early."), map, track, paragraph("Bring water.")),
+  );
+  expect(both.output).toEqual({ intro: "Start early.", actions, outro: "Bring water." });
+  expect(m.nodesOf(both.output, "actions")).toEqual([map, track]);
+});
+
+test("array refuses rich text and another array when the schema is built", () => {
+  expect(() => m.array(m.richText())).toThrow(
+    new TypeError(
+      "`array` takes no `richText()`, which claims every node at once. Write `richText()` alone, or `array(paragraph())` for one item per paragraph.",
+    ),
+  );
+  expect(() => m.array(m.array(m.code()))).toThrow(
+    new TypeError(
+      "`array` takes no `array`: Markdown has no list of lists. Write `array(…)` once, or `array(list(…))` for one item per list.",
+    ),
+  );
+  expect(() => m.array(m.array(m.string()))).toThrow(TypeError);
+});

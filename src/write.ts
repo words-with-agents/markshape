@@ -189,6 +189,10 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
     }));
     return [{ type: "list", attrs: { ordered: atom.ordered === true }, children }];
   }
+  if (atom.type === "array" && atom.item) {
+    const item = view(atom.item);
+    return items(value).flatMap((one) => fragmentNodes(item, one));
+  }
   if (atom.type === "array" && atom.schema) {
     const schema = atom.schema;
     return items(value).map((item) => blockNode(toBlock(schema, item)));

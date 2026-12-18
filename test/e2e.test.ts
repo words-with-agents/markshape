@@ -754,3 +754,48 @@ test("a link or an image fills a list item, a table cell and an entry's piece in
     { ...issue, line: 4 },
   ]);
 });
+
+test("array of a fragment reads a code group and a row of links in both adapters", async () => {
+  const Install = m.block("install", {
+    fragments: {
+      title: m.heading(),
+      files: m.pipe(m.array(m.code()), m.minLength(2)),
+      actions: m.array(m.link()),
+    },
+  });
+  const pnpm = ["```sh [pnpm]", "pnpm add markshape", "```"];
+  const npm = ["```sh [npm]", "npm install markshape", "```"];
+  const links = ["[Read the guide](/guide)", "", "[See the source](/source)"];
+  const body = ["## Install", "", ...pnpm, "", ...npm, "", ...links];
+  const data: m.InferOutput<typeof Install> = {
+    title: "Install",
+    files: [
+      { lang: "sh", meta: "[pnpm]", filename: "pnpm", value: "pnpm add markshape" },
+      { lang: "sh", meta: "[npm]", filename: "npm", value: "npm install markshape" },
+    ],
+    actions: [
+      { href: "/guide", text: "Read the guide" },
+      { href: "/source", text: "See the source" },
+    ],
+  };
+  const expected = { success: true, output: data, issues: [], pending: [] };
+  const files = markdown({ name: "install" });
+  const fenced = async (source: string) => m.safeParse(Install, first(await comark().read(source)));
+  const filed = (source: string) => unlined(m.safeParse(Install, first(files.read(source))));
+
+  expect(await fenced(["::install", ...body, "::"].join("\n"))).toEqual(expected);
+  expect(filed([...body, ""].join("\n"))).toEqual(expected);
+  expect(await fenced(m.write(Install, data))).toEqual(expected);
+  expect(filed(m.write(Install, data, { adapter: files }))).toEqual(expected);
+
+  const one = ["## Install", "", ...pnpm];
+  const issue = {
+    code: "too-short",
+    path: ["files"],
+    message: 'install "Install", files: it has 1 item and needs at least 2. Add 1 more.',
+  };
+  const short = await fenced(["::install", ...one, "::"].join("\n"));
+  expect(short.output).toEqual({ title: "Install", actions: [] });
+  expect(short.issues).toMatchObject([issue]);
+  expect(m.safeParse(Install, first(files.read(one.join("\n")))).issues).toMatchObject([issue]);
+});

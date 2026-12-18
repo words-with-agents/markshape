@@ -211,6 +211,9 @@ function describeFragment(atom: AtomView): string {
     case "block":
       return `${optional}nested \`${atom.schema?.name ?? ""}\` block`;
     case "array":
+      if (atom.item) {
+        return `${describeFragment(view(atom.item))}, ${count === "" ? "any number" : count} of them`;
+      }
       return `${count === "" ? "any number of" : count} nested \`${atom.schema?.name ?? ""}\` blocks`;
     case "code":
       return `${optional}${atom.lang ? `${atom.lang.map((lang) => `\`${lang}\``).join(" or ")} ` : ""}code block`;
