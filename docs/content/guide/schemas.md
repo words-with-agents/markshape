@@ -56,7 +56,7 @@ Short intro.
 }
 ```
 
-A prop that is not optional and is not there is a `prop-missing` issue. A prop the schema does not name is `prop-unknown`. `id`, `class`, `style` and every `data-*` and `aria-*` attribute are always allowed, so `::hut{#marmot .wide data-test="hut" aria-label="Hut"}` raises nothing for them. A prop also takes any [Standard Schema](/guide/standard-schema), such as a Valibot or Zod schema.
+A prop that is not optional and is not there is a `prop-missing` issue. A prop the schema does not name is `prop-unknown`, unless the shape says `loose: true`: the prop is then left out of the output and raises nothing. `id`, `class`, `style` and every `data-*` and `aria-*` attribute are always allowed, so `::hut{#marmot .wide data-test="hut" aria-label="Hut"}` raises nothing for them. A prop also takes any [Standard Schema](/guide/standard-schema), such as a Valibot or Zod schema.
 
 ## Fragments
 

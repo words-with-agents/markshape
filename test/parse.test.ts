@@ -537,3 +537,48 @@ test("a block with no fragments takes any Markdown as its body", () => {
   );
   expect(m.block("card", { props: { body: m.string() }, fragments: {} }).fragments).toEqual({});
 });
+
+test("a loose shape leaves out the props it does not name, and raises no issue", () => {
+  const shape = { props: { tone: m.picklist(["info", "warn"]) }, fragments: {} };
+  const Strict = m.block("note", shape);
+  const Loose = m.block("note", { ...shape, loose: true });
+  const note: m.Block = {
+    name: "note",
+    props: { tone: "warn", colour: "red", tags: ["a"] },
+    children: [],
+  };
+
+  expect(m.safeParse(Strict, note).issues.map(({ code, path }) => [code, path])).toEqual([
+    ["prop-unknown", ["colour"]],
+    ["prop-unknown", ["tags"]],
+  ]);
+  expect(Loose.loose).toBe(true);
+  expect(Strict).not.toHaveProperty("loose");
+  expect(m.safeParse(Loose, note)).toEqual({
+    success: true,
+    output: { tone: "warn" },
+    issues: [],
+    pending: [],
+  });
+  // The props it names are still checked.
+  expect(
+    m
+      .safeParse(Loose, { ...note, props: { tone: "loud", colour: "red" } })
+      .issues.map(({ code, path }) => [code, path]),
+  ).toEqual([["prop-invalid", ["tone"]]]);
+
+  // Each shape of a variant says so for itself.
+  const Notice = m.block(
+    "notice",
+    m.variant("type", [
+      { props: { type: m.picklist(["tip"]) }, loose: true },
+      { props: { type: m.picklist(["closed"]) } },
+    ]),
+  );
+  const codes = (type: string): string[] =>
+    m
+      .safeParse(Notice, { name: "notice", props: { type, colour: "red" }, children: [] })
+      .issues.map((one) => one.code);
+  expect(codes("tip")).toEqual([]);
+  expect(codes("closed")).toEqual(["prop-unknown"]);
+});

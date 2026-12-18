@@ -49,6 +49,8 @@ export interface Shape {
    */
   readonly fragments?: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
   readonly example?: unknown;
+  /** A prop the shape does not name is left out of the output, with no `prop-unknown` issue. */
+  readonly loose?: true;
   /** Checks on the output of this shape of a variant, set by `pipe`. */
   readonly pipe?: readonly Action<never>[];
 }
@@ -74,6 +76,8 @@ export interface BlockSchema<
   readonly props: Readonly<Record<string, Prop>>;
   readonly fragments: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
   readonly example?: unknown;
+  /** Set when a prop the schema does not name raises no issue. With `variant`, each shape says so. */
+  readonly loose?: true;
   /** Set when the shape depends on a prop. `props` and `fragments` are then empty. */
   readonly variant?: Variant;
   /** Checks on the whole output, set by `pipe`. One is left out when it reads a key that has an issue. */

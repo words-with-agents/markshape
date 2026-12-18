@@ -68,6 +68,23 @@ YAML has its own types, so a prop arrives as a string, a number, a boolean, a li
 
 A key the schema does not name is a `prop-unknown` issue, which catches a misspelled key such as `desciption`. Add the key as `m.optional(...)` when files may carry it.
 
+## Keys the schema does not name
+
+Some files carry keys that belong to another tool, such as a site's `layout`. Pass `{ loose: true }` and a key the schema does not name raises nothing and stays out of the output. The keys it names are checked as before.
+
+```ts [skill.ts]
+export const Skill = m.frontmatter(
+  {
+    name: m.pipe(m.string(), m.regex(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes.")),
+    description: m.pipe(m.string(), m.maxLength(1024)),
+    license: m.optional(m.string()),
+  },
+  { loose: true },
+);
+```
+
+The file above then gives one issue, for `name`. A block takes the same option in its shape: `m.block("post", { loose: true, props })`.
+
 ## Front matter and a body
 
 When the body has a shape too, use [`m.block`](/guide/schemas) with both `props` and `fragments`, and the same adapter. The trail card on [Plain Markdown](/integrations/markdown#a-whole-file) does that.

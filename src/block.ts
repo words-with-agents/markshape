@@ -42,15 +42,20 @@ export function block<const N extends string, S extends Shape | Variant>(
   return define(name, "block", shape) as BlockSchema<N, BlockOutput<S>, BlockFailed<S>>;
 }
 
-/** For a file where only the front matter matters: it checks the props and ignores the Markdown. */
+/**
+ * For a file where only the front matter matters: it checks the props and ignores the Markdown.
+ * With `loose`, a key the props do not name raises no issue.
+ */
 export function frontmatter<P extends Record<string, Prop>>(
   props: P,
+  options?: { loose?: true },
 ): BlockSchema<"frontmatter", RecordOutput<P>> {
   // SAFETY: `readBlock` builds the output from these props, and `RecordOutput` is the type of that.
-  return define("frontmatter", "frontmatter", { props, fragments: {} }) as BlockSchema<
-    "frontmatter",
-    RecordOutput<P>
-  >;
+  return define("frontmatter", "frontmatter", {
+    props,
+    fragments: {},
+    loose: options?.loose,
+  }) as BlockSchema<"frontmatter", RecordOutput<P>>;
 }
 
 function define<N extends string>(
@@ -85,6 +90,7 @@ function define<N extends string>(
     props: Object.freeze({ ...plain.props }),
     fragments: Object.freeze({ ...(variants ? {} : withBody(plain).fragments) }),
     ...(plain.example === undefined ? {} : { example: plain.example }),
+    ...(plain.loose === true ? { loose: true as const } : {}),
     ...(variants
       ? { variant: Object.freeze({ ...variants, shapes: variants.shapes.map(withBody) }) }
       : {}),

@@ -287,7 +287,7 @@ function readProps(
   }
 
   const names = Object.keys(known);
-  for (const key of props.keys()) {
+  for (const key of shape.loose === true ? [] : props.keys()) {
     current = key;
     if (Object.hasOwn(known, key) || PASS_THROUGH.test(key)) continue;
     const near = nearest(key, names);

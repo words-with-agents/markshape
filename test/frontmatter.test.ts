@@ -77,3 +77,19 @@ test("a front matter schema has no body, and a block with props alone has the fi
     body: [paragraph(text("Bring water."))],
   });
 });
+
+test("a loose front matter schema takes the keys it does not name", () => {
+  const props = { name: m.string(), description: m.string() };
+  const [block] = adapter.read(source);
+
+  expect(m.safeParse(m.frontmatter(props), block!).issues.map((one) => one.message)).toEqual([
+    'frontmatter "Trail notes", tags: the block has no such prop. Remove it, or use one of name, description.',
+    'frontmatter "Trail notes", draft: the block has no such prop. Remove it, or use one of name, description.',
+  ]);
+  expect(m.safeParse(m.frontmatter(props, { loose: true }), block!)).toEqual({
+    success: true,
+    output: { name: "trail-notes", description: "Use when writing a trail card." },
+    issues: [],
+    pending: [],
+  });
+});

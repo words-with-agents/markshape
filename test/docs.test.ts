@@ -671,6 +671,15 @@ The body can say anything.
     'skills/trail-notes/SKILL.md:1 frontmatter "Trail notes", name: "Trail Notes" does not match. Use lowercase letters, digits and dashes.',
     'skills/trail-notes/SKILL.md:1 frontmatter "Trail notes", tags: the block has no such prop. Remove it, or use one of name, description, license.',
   ]);
+
+  const Loose = m.frontmatter(Skill.props, { loose: true });
+  expect(m.safeParse(Loose, block!).issues.map((issue) => issue.message)).toEqual([
+    'frontmatter "Trail notes", name: "Trail Notes" does not match. Use lowercase letters, digits and dashes.',
+  ]);
+  const Post = m.block("post", { loose: true, props: { title: m.string() } });
+  expect(
+    m.safeParse(Post, { name: "post", props: { title: "A", layout: "wide" }, children: [] }),
+  ).toMatchObject({ success: true, output: { title: "A" } });
 });
 
 test("the Comark adapter reads nested fences and a node a renderer holds", async () => {

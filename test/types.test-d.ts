@@ -224,3 +224,15 @@ test("a shape with no fragments key has a rich text body, and an empty record ha
     { type: "tip"; body: m.RichText } | { type: "closed" }
   >();
 });
+
+test("a loose shape infers the props it names, and no others", () => {
+  const Post = m.block("post", { loose: true, props: { title: m.string() }, fragments: {} });
+  const Meta = m.frontmatter({ title: m.string() }, { loose: true });
+
+  expectTypeOf<m.InferOutput<typeof Post>>().toEqualTypeOf<{ title: string }>();
+  expectTypeOf<m.InferOutput<typeof Meta>>().toEqualTypeOf<{ title: string }>();
+  expectTypeOf(Post.loose).toEqualTypeOf<true | undefined>();
+  // Strict is the default and has no spelling of its own.
+  // @ts-expect-error `loose` is `true` or left out.
+  m.block("post", { loose: false });
+});

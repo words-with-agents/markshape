@@ -525,3 +525,27 @@ test("a block with no fragments gives its Markdown as the body, in both adapters
     ["content-unexpected", 'divider: the paragraph "Bring water." fits no fragment. Remove it.'],
   ]);
 });
+
+test("a loose block reads the props it names and leaves the others, in both adapters", async () => {
+  const Post = m.block("post", { loose: true, props: { title: m.string() } });
+  const Strict = m.block("post", { props: { title: m.string() } });
+  const fence = '::post{title="Marmot Ridge" layout="wide" :order="3"}\nBring water.\n::';
+  const file = "---\ntitle: Marmot Ridge\nlayout: wide\norder: 3\n---\n\nBring water.\n";
+  const expected = { title: "Marmot Ridge", body: [paragraph("Bring water.")] };
+
+  for (const block of [
+    first(await comark().read(fence)),
+    first(markdown({ name: "post" }).read(file)),
+  ]) {
+    expect(unlined(m.safeParse(Post, block))).toEqual({
+      success: true,
+      output: expected,
+      issues: [],
+      pending: [],
+    });
+    expect(m.safeParse(Strict, block).issues.map(({ code, path }) => [code, path])).toEqual([
+      ["prop-unknown", ["layout"]],
+      ["prop-unknown", ["order"]],
+    ]);
+  }
+});
