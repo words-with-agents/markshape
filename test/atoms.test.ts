@@ -633,3 +633,58 @@ test("a check on a prop or on text says what it received, unless its entry does"
     "received",
   );
 });
+
+test("array reads a list in a prop, each item by its scalar", () => {
+  const tags = m.pipe(m.array(m.pipe(m.string(), m.maxLength(6))), m.minLength(1), m.maxLength(3));
+
+  expect(prop(tags, ["hut", "pass"])).toMatchObject({ value: ["hut", "pass"], codes: [] });
+  expect(prop(m.array(m.number()), ["8", 320]).value).toEqual([8, 320]);
+  expect(prop(m.array(m.picklist(["easy", "hard"])), ["easy"]).value).toEqual(["easy"]);
+  // An item with an issue is named by its place, and the prop is left out.
+  expect(
+    prop(tags, ["hut", 7, "glacier"]).issues.map(({ code, path, message }) => [
+      code,
+      path,
+      message,
+    ]),
+  ).toEqual([
+    ["prop-invalid", ["value", 1], "demo, value item 2: 7 is not text. Put it in quotes."],
+    [
+      "too-long",
+      ["value", 2],
+      "demo, value item 3: it has 7 characters and the limit is 6. Remove 1.",
+    ],
+  ]);
+  expect(prop(tags, ["hut", 7]).value).toBeUndefined();
+  expect(prop(tags, ["a", "b", "c", "d"]).issues[0]?.message).toBe(
+    "demo, value: it has 4 items and the limit is 3. Remove 1.",
+  );
+});
+
+test("array takes no item as an empty list, and says how to write one", () => {
+  const read = (scalar: m.Scalar<unknown>, props: Record<string, unknown> = {}) =>
+    m.safeParse(m.block("demo", { props: { value: scalar } }), block("demo", props));
+
+  expect(read(m.array(m.string()))).toMatchObject({ success: true, output: { value: [] } });
+  expect(read(m.optional(m.array(m.string()))).output).toEqual({ body: [] });
+  expect(read(m.pipe(m.array(m.string()), m.minLength(1))).issues[0]?.message).toBe(
+    "demo, value: it has 0 items and needs at least 1. Add 1 more.",
+  );
+  expect(prop(m.array(m.string()), "hut").issues[0]).toMatchObject({
+    code: "prop-invalid",
+    message:
+      'demo, value: "hut" is not a list. Write a list: :value=\'["a", "b"]\' on a fence, or a YAML list under value.',
+    received: "hut",
+  });
+  expect(prop(m.array(m.string()), true).issues[0]?.problem).toBe("it has no value.");
+  // A check on the list places its issue by item.
+  const unique = m.check<string[]>(
+    (list) =>
+      list.flatMap((tag, index) => (list.indexOf(tag) === index ? [] : [{ path: [index] }])),
+    "Write each tag once.",
+  );
+  expect(prop(m.pipe(m.array(m.string()), unique), ["hut", "hut"]).issues[0]).toMatchObject({
+    path: ["value", 1],
+    message: "demo, value item 2: Write each tag once.",
+  });
+});

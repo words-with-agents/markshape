@@ -55,13 +55,13 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
           : `When \`${key}\` is ${variantOptions(shape, key).map(literal).join(" or ")}:`,
       );
     }
-    lines.push(...shapeLines(shape));
+    lines.push(...shapeLines(shape, mark !== ""));
     for (const fragment of Object.values(shape.fragments ?? {})) {
       // What goes inside a nested block is said under its parent, where the agent writes it.
       const nested = view(fragment).schema;
       if (!nested) continue;
       for (const inner of shapesOf(nested)) {
-        lines.push(`Inside it, each \`${mark}${nested.name}\`:`, ...shapeLines(inner));
+        lines.push(`Inside it, each \`${mark}${nested.name}\`:`, ...shapeLines(inner, mark !== ""));
       }
     }
     if (shape.example === undefined) continue;
@@ -72,9 +72,10 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
   return lines.join("\n");
 }
 
-function shapeLines(shape: Shape): string[] {
+/** `fence` says the block is written as a Comark fence, whose attributes are text unless marked. */
+function shapeLines(shape: Shape, fence: boolean): string[] {
   const props = Object.entries(shape.props ?? {}).map(
-    ([name, prop]) => `\`${name}\` (${describeProp(name, prop)})`,
+    ([name, prop]) => `\`${name}\` (${describeProp(name, prop, fence)})`,
   );
   const fragments = Object.entries(shape.fragments ?? {}).map(
     ([name, fragment]) => `${describeFragment(view(fragment))} (\`${name}\`)`,
@@ -119,7 +120,7 @@ function size(atom: AtomView): string {
   return all.length === 0 ? "" : ` of ${all.join(" and ")}`;
 }
 
-function describeProp(name: string, prop: Prop): string {
+function describeProp(name: string, prop: Prop, fence: boolean): string {
   if (isStandardSchema(prop)) {
     const described = jsonSchemaOf(prop, "input");
     const shape = described ? ` with the JSON Schema \`${JSON.stringify(described)}\`` : "";
@@ -137,6 +138,10 @@ function describeProp(name: string, prop: Prop): string {
   return [
     `${atom.optional && atom.fallback === undefined ? "optional " : ""}${kind}`,
     ...(regex ? [`matching \`${String(regex)}\``] : []),
+    // A plain attribute is text, so the instructions name the two ways a fence holds a list.
+    ...(fence && read.type === "array"
+      ? [`written as \`:${name}='[…]'\` or under \`${name}:\` in the YAML props`]
+      : []),
     ...(atom.fallback === undefined ? [] : [`default ${literal(atom.fallback)}`]),
   ].join(", ");
 }
@@ -145,6 +150,10 @@ function describeScalar(atom: AtomView): string {
   const actions: readonly ActionView[] = atom.pipe ?? [];
   if (atom.type === "flag") return `bare, or ${atom.of ? describeScalar(view(atom.of)) : "text"}`;
   if (atom.type === "richText") return "one line of Markdown";
+  if (atom.type === "array" && atom.item) {
+    const count = range(atom);
+    return `list${count === "" ? "" : ` of ${count}`}, each ${describeScalar(view(atom.item))}`;
+  }
   if (atom.type === "picklist") return (atom.options ?? []).map(literal).join(" | ");
   if (atom.type === "boolean") return "`true` or `false`";
   if (atom.type === "number") {

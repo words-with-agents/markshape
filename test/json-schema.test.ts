@@ -93,3 +93,26 @@ test("describes front matter the same way", () => {
     required: ["name", "description"],
   });
 });
+
+test("an array prop is a list of its items, required only when it needs one", () => {
+  const Post = m.block("post", {
+    props: {
+      tags: m.pipe(m.array(m.pipe(m.string(), m.maxLength(12))), m.minLength(1), m.maxLength(5)),
+      days: m.array(m.pipe(m.number(), m.integer())),
+      levels: m.optional(m.array(m.picklist(["easy", "hard"])), ["easy"]),
+    },
+  });
+
+  expect(m.toJsonSchema(Post)).toMatchObject({
+    properties: {
+      tags: { type: "array", items: { type: "string", maxLength: 12 }, minItems: 1, maxItems: 5 },
+      days: { type: "array", items: { type: "integer" } },
+      levels: {
+        type: "array",
+        items: { type: "string", enum: ["easy", "hard"] },
+        default: ["easy"],
+      },
+    },
+    required: ["tags"],
+  });
+});

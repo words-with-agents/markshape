@@ -20,6 +20,7 @@ A scalar reads a prop. It also works as a part, inside `m.entry`, `m.table`, `m.
 | `m.bound(schema?)` | what `schema` reads from a prop written as a [binding](/integrations/comark#bound-props), as in `:guide="frontmatter.guide"`. A value written in its place, as in `guide="Ada"`, is a `prop-literal` issue | `guide: m.bound(m.string())` |
 | `m.boolean()` | `boolean`, from `true`, `"true"`, `false`, `"false"` or a bare attribute | `open: m.boolean()` |
 | `m.picklist(options)` | one of the options | `level: m.picklist(["easy", "hard"])` |
+| `m.array(scalar)` | a list with one value per item, from YAML or a `:key='[…]'` attribute. See [a list in a prop](/guide/schemas#a-list-in-a-prop) | `tags: m.array(m.string())` |
 
 ## Parts
 

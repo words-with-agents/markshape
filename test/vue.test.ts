@@ -80,6 +80,11 @@ test("propsOf declares every prop and fragment but the rich text", () => {
   expect(
     propsOf(m.block("card", { props: { title: m.richText(), note: m.optional(m.richText()) } })),
   ).toEqual({ title: { type: Array, required: true }, note: { type: Array, required: false } });
+  expect(propsOf(m.block("post", { props: { tags: m.array(m.string()) }, fragments: {} }))).toEqual(
+    {
+      tags: { type: Array, required: true },
+    },
+  );
   expect(propsOf(TrailCardSchema)).toEqual({
     href: { type: String, required: false },
     variant: { type: String, required: false, default: "plain" },

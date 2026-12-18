@@ -614,3 +614,76 @@ test("a fragment keeps its side of the heading, and a link its paragraph, in bot
     }
   }
 });
+
+test("a list in a prop reads from a JSON attribute, the YAML props and front matter, and is written back", async () => {
+  const Post = m.block("post", {
+    props: {
+      tags: m.pipe(m.array(m.string()), m.minLength(1)),
+      days: m.array(m.pipe(m.number(), m.integer())),
+      levels: m.optional(m.array(m.picklist(["easy", "hard"]))),
+    },
+    fragments: {},
+  });
+  const data: m.InferOutput<typeof Post> = {
+    tags: ["hut", "pass"],
+    days: [1, 2],
+    levels: ["easy"],
+  };
+  const expected = { success: true, output: data, issues: [], pending: [] };
+  const attribute = `::post{:tags='["hut","pass"]' :days='[1,2]' :levels='["easy"]'}\n::`;
+  const yaml = ["---", "tags:", "  - hut", "  - pass", "days: [1, 2]", "levels: [easy]", "---"];
+  const files = markdown({ name: "post" });
+
+  expect(m.safeParse(Post, first(await comark().read(attribute)))).toEqual(expected);
+  expect(
+    m.safeParse(Post, first(await comark().read(["::post", ...yaml, "::"].join("\n")))),
+  ).toEqual(expected);
+  expect(m.safeParse(Post, first(files.read([...yaml, ""].join("\n"))))).toEqual(expected);
+
+  const written = m.write(Post, data);
+  expect(written).toBe(
+    [
+      "::post",
+      "---",
+      "tags:",
+      "  - hut",
+      "  - pass",
+      "days:",
+      "  - 1",
+      "  - 2",
+      "levels:",
+      "  - easy",
+      "---",
+      "::",
+    ].join("\n"),
+  );
+  expect(m.safeParse(Post, first(await comark().read(written)))).toEqual(expected);
+  expect(m.safeParse(Post, first(files.read(m.write(Post, data, { adapter: files }))))).toEqual(
+    expected,
+  );
+  // A list with no item is left out, and reads back as one.
+  const bare = m.write(Post, { tags: ["hut"], days: [] });
+  expect(bare).not.toContain("days");
+  expect(m.safeParse(Post, first(await comark().read(bare))).output).toEqual({
+    tags: ["hut"],
+    days: [],
+  });
+
+  const wrong = [`::post{tags="hut" :days='[1,2.5]'}`, "::"].join("\n");
+  const bad = ["---", "tags: hut", "days: [1, 2.5]", "---", ""].join("\n");
+  const issues = [
+    {
+      code: "prop-invalid",
+      path: ["tags"],
+      message:
+        'post, tags: "hut" is not a list. Write a list: :tags=\'["a", "b"]\' on a fence, or a YAML list under tags.',
+    },
+    {
+      code: "not-integer",
+      path: ["days", 1],
+      message: "post, days item 2: 2.5 is not a whole number. Write it without a fraction.",
+    },
+  ];
+  expect(m.safeParse(Post, first(await comark().read(wrong))).issues).toMatchObject(issues);
+  expect(m.safeParse(Post, first(files.read(bad))).issues).toMatchObject(issues);
+});

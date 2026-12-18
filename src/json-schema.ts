@@ -4,17 +4,18 @@ import {
   shapesOf,
   view,
   type ActionView,
+  type AtomView,
   type BlockSchema,
   type Prop,
   type Shape,
 } from "./model.ts";
-import { isRequired, isStandardSchema, jsonSchemaOf } from "./standard.ts";
+import { isRequired, isStandardSchema, jsonSchemaOf, type StandardSchemaV1 } from "./standard.ts";
 
 export interface JsonSchema {
   $schema?: string;
   title?: string;
   description?: string;
-  type?: "object" | "string" | "number" | "integer" | "boolean";
+  type?: "object" | "array" | "string" | "number" | "integer" | "boolean";
   properties?: Record<string, JsonSchema>;
   required?: string[];
   enum?: readonly string[];
@@ -24,6 +25,10 @@ export interface JsonSchema {
   contentMediaType?: string;
   minLength?: number;
   maxLength?: number;
+  /** What each item of an `array` prop is. */
+  items?: JsonSchema;
+  minItems?: number;
+  maxItems?: number;
   pattern?: string;
   minimum?: number;
   maximum?: number;
@@ -70,12 +75,22 @@ function shapeSchema(shape: Shape): JsonSchema {
     type: "object",
     properties: Object.fromEntries(props.map(([key, prop]) => [key, propSchema(prop)])),
     required: props
-      .filter(([, prop]) => (isStandardSchema(prop) ? isRequired(prop) : !prop.optional))
+      .filter(([, prop]) => (isStandardSchema(prop) ? isRequired(prop) : mustBeWritten(prop)))
       .map(([key]) => key),
   };
 }
 
-function propSchema(prop: Prop): JsonSchema {
+/** An `array` prop that is not written is an empty list, so only a `minLength` asks for it. */
+function mustBeWritten(prop: Exclude<Prop, StandardSchemaV1>): boolean {
+  if (prop.optional) return false;
+  const { type, pipe = [] } = view(prop);
+  const actions: readonly ActionView[] = pipe;
+  return (
+    type !== "array" || actions.some((one) => one.type === "minLength" && (one.value ?? 0) > 0)
+  );
+}
+
+function propSchema(prop: Prop | AtomView): JsonSchema {
   // Only the validator's own library can describe it: the value as it is written, and any value
   // when the library gives no JSON Schema. It may use keywords `JsonSchema` does not list.
   if (isStandardSchema(prop)) return jsonSchemaOf(prop, "input") ?? {};
@@ -95,6 +110,20 @@ function propSchema(prop: Prop): JsonSchema {
     };
   }
   if (atom.type === "richText") return { type: "string", contentMediaType: "text/markdown" };
+  if (atom.type === "array" && atom.item) {
+    const actions: readonly ActionView[] = atom.pipe ?? [];
+    const limit = (type: string): number | undefined =>
+      actions.find((action) => action.type === type)?.value;
+    const min = limit("minLength");
+    const max = limit("maxLength");
+    return {
+      type: "array",
+      items: propSchema(atom.item),
+      ...(min === undefined ? {} : { minItems: min }),
+      ...(max === undefined ? {} : { maxItems: max }),
+      ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
+    };
+  }
   const out: JsonSchema =
     atom.type === "picklist"
       ? { type: "string", enum: atom.options ?? [] }

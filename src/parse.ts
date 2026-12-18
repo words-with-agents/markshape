@@ -347,8 +347,13 @@ function readProps(
       }
       const atom = view(prop);
       if (raw === undefined || raw === null) {
-        if (!atom.optional) missing(key, atom);
-        else if (atom.fallback !== undefined) output[key] = atom.fallback;
+        if (atom.optional) {
+          if (atom.fallback !== undefined) output[key] = atom.fallback;
+        } else if (atom.type !== "array") missing(key, atom);
+        // A list that is not written is an empty one, and its limits count it as that.
+        else if (!atom.pipe || runPipe(atom, [], propPlace, partial ? () => {} : emit)) {
+          output[key] = [];
+        } else if (partial) addPending(key);
         continue;
       }
       if (atom.type === "bound" && !bound.has(key)) {
@@ -480,6 +485,7 @@ function readScalar(
     if (raw === false || raw === "false") return false;
     return readInner(view(atom.of), raw, place, emit, code);
   }
+  if (atom.type === "array" && atom.item) return readItems(view(atom.item), raw, place, emit, code);
   // Whether it was written as a binding is the block's to say; the value it gave is read here.
   if (atom.type === "bound")
     return atom.of ? readInner(view(atom.of), raw, place, emit, code) : raw;
@@ -526,6 +532,35 @@ function readInner(
   return value !== undefined && (!inner.pipe || runPipe(inner, value, place, emit, textOf(raw)))
     ? value
     : undefined;
+}
+
+/** A list in a prop, each item read by the scalar. An item with an issue leaves the prop out. */
+function readItems(
+  item: AtomView,
+  raw: unknown,
+  place: PlaceInput,
+  emit: Emit,
+  code: "prop-invalid" | "fragment-invalid",
+): unknown[] | undefined {
+  const base = resolvePlace(place);
+  if (!Array.isArray(raw)) {
+    const key = String(base.path[0]);
+    emit(
+      code,
+      base,
+      raw === true ? "it has no value." : `${kindOf(raw) ?? quoted(raw)} is not a list.`,
+      `Write a list: :${key}='["a", "b"]' on a fence, or a YAML list under ${key}.`,
+      raw === true ? undefined : raw,
+    );
+    return undefined;
+  }
+  const kept: unknown[] = [];
+  for (let index = 0; index < raw.length; index++) {
+    const where = at(base, index, `${base.words} item ${index + 1}`);
+    const value = readInner(item, raw[index], where, emit, code);
+    if (value !== undefined) kept.push(value);
+  }
+  return kept.length === raw.length ? kept : undefined;
 }
 
 // What a person writes for a number: digits, with a sign or a fraction. `Number()` would also read
@@ -760,9 +795,10 @@ function below(
   let words = start;
   for (const key of path) {
     if (typeof key === "string") words = words === "" ? key : `${words}, ${key}`;
-    else if (atom?.type === "array") words = `${atom.schema?.name ?? ""} ${key + 1}`;
+    else if (atom?.schema) words = `${atom.schema.name} ${key + 1}`;
     else {
-      const unit = atom?.type === "list" ? "item " : atom?.type === "table" ? "row " : "";
+      const counted = atom?.type === "list" || atom?.type === "array";
+      const unit = counted ? "item " : atom?.type === "table" ? "row " : "";
       words = `${words} ${unit}${key + 1}`.trim();
     }
     // Only the first number counts items, rows or nested blocks; what is under it has no name here.

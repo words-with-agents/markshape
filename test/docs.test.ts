@@ -1243,6 +1243,24 @@ test("schemas: a rich text prop is one line of Markdown, parsed by an adapter th
   expect(m.safeParse(Banner, file!).output).toEqual({ title });
 });
 
+test("schemas: a list in a prop is read item by item", async () => {
+  const Post = m.block("post", {
+    props: { tags: m.pipe(m.array(m.string()), m.minLength(1)) },
+    fragments: {},
+  });
+
+  expect(m.safeParse(Post, await one(`::post{:tags='["hut", "pass"]'}\n::`)).output).toEqual({
+    tags: ["hut", "pass"],
+  });
+  expect(m.safeParse(Post, await one(`::post{:tags='["hut", 7]'}\n::`)).issues[0]?.message).toBe(
+    "post, tags item 2: 7 is not text. Put it in quotes.",
+  );
+  expect(m.safeParse(Post, await one("::post\n::")).issues[0]?.code).toBe("too-short");
+  expect(m.write(Post, { tags: ["hut", "pass"] })).toBe(
+    "::post\n---\ntags:\n  - hut\n  - pass\n---\n::",
+  );
+});
+
 test("schemas: a check that throws is an issue that names it", () => {
   const Stage = m.pipe(
     m.block("stage", { fragments: { title: m.heading() } }),

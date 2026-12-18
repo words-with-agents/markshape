@@ -90,6 +90,36 @@ m.safeParse(Banner, block).output;
 
 Without `blocks` the adapter leaves the string as it is, and the output is one text node that holds it. [`markdown()`](/integrations/markdown) takes the same option for a key of the front matter.
 
+### A list in a prop
+
+`m.array(scalar)` is a list. Each item is read by the scalar, with its limits, and `m.minLength` and `m.maxLength` on the array count the items.
+
+```ts [post.ts]
+export const Post = m.block("post", {
+  props: { tags: m.pipe(m.array(m.string()), m.minLength(1)) },
+  fragments: {},
+});
+```
+
+A plain attribute is text, so a fence holds a list in Comark's `:key` form, which is JSON, or in the YAML props under its opening line. Front matter holds it as YAML.
+
+```md
+::post{:tags='["hut", "pass"]'}
+::
+```
+
+```txt [Output]
+{ tags: [ 'hut', 'pass' ] }
+```
+
+An item the scalar refuses is an issue at its place, and the prop is left out of the output:
+
+```txt
+post, tags item 2: 7 is not text. Put it in quotes.
+```
+
+A list that is not written reads as `[]`, never as `prop-missing`, so `m.minLength(1)` is what asks for an item. [`m.write`](/guide/writing#props-that-are-not-strings) prints the list in the YAML props. An object or a list of objects is still a [Standard Schema](/guide/standard-schema) prop.
+
 ## Fragments
 
 A fragment is one top-level Markdown node inside the block: a heading, a paragraph, a list, a table, a code block, an image, a link or a quote. Most fragment atoms take a part, which says how to read the inline content: `m.text()` gives a string with the marks dropped, and `m.richText()` gives nodes so bold and links reach the component. [Atoms](/guide/atoms) lists them all.

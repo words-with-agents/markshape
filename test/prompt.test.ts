@@ -3,6 +3,7 @@ import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
 import { z } from "zod";
 import * as m from "../src/index.ts";
+import { markdown } from "../src/markdown.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
 
 const Summary = m.block("summary", {
@@ -107,4 +108,34 @@ test("defineConfig returns the config it is given", () => {
   };
 
   expect(m.defineConfig(config)).toBe(config);
+});
+
+test("says how a list in a prop is written, in a fence and in a file", () => {
+  const Post = m.block("post", {
+    props: {
+      tags: m.pipe(m.array(m.string()), m.minLength(1), m.maxLength(5)),
+      levels: m.optional(m.array(m.picklist(["easy", "hard"]))),
+    },
+    fragments: {},
+    example: { tags: ["hut", "pass"] },
+  });
+
+  expect(m.prompt([Post])).toBe(
+    [
+      "### `::post`",
+      "Props: `tags` (list of 1 to 5, each text, written as `:tags='[…]'` or under `tags:` in the YAML props), `levels` (optional list, each `\"easy\"` | `\"hard\"`, written as `:levels='[…]'` or under `levels:` in the YAML props).",
+      "```md",
+      "::post",
+      "---",
+      "tags:",
+      "  - hut",
+      "  - pass",
+      "---",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+  expect(m.prompt([Post], { adapter: markdown({ name: "post" }) }).split("\n")[1]).toBe(
+    'Props: `tags` (list of 1 to 5, each text), `levels` (optional list, each `"easy"` | `"hard"`).',
+  );
 });

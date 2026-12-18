@@ -197,11 +197,18 @@ export function table(
   });
 }
 
-/** Every nested block of the schema's name, in document order. None is an empty list. */
+/**
+ * Zero or more of one thing, as a list. Of a scalar it is a list in a prop, from YAML or from a
+ * `:key='["a","b"]'` attribute, each item read by the scalar. Of a block schema it is every nested
+ * block of the schema's name, in document order. None is an empty list, so `minLength` asks for one.
+ */
+export function array<O>(item: Scalar<O>): Scalar<O[]>;
 export function array<S extends BlockSchema>(
   schema: S,
-): Fragment<InferOutput<S>[], InferFailed<S>[]> {
-  return Object.freeze({ kind: "fragment", type: "array", schema });
+): Fragment<InferOutput<S>[], InferFailed<S>[]>;
+export function array(item: Scalar<unknown> | BlockSchema): Atom<Kind, unknown> {
+  if ("~standard" in item) return Object.freeze({ kind: "fragment", type: "array", schema: item });
+  return Object.freeze({ kind: "scalar", type: "array", item });
 }
 
 export function code(options?: { lang?: string | readonly string[] }): Fragment<{

@@ -65,6 +65,9 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
       const value = propOf(record, name);
       // A value equal to the default is left out, so the Markdown says only what the writer chose.
       if (value === undefined || (!isStandardSchema(prop) && value === prop.fallback)) continue;
+      // An `array` prop with no item reads back from nothing.
+      if (!isStandardSchema(prop) && prop.type === "array" && !prop.optional && isEmpty(value))
+        continue;
       // A rich text prop is written as its line of Markdown.
       const rich = !isStandardSchema(prop) && prop.type === "richText" && Array.isArray(value);
       props[name] = rich ? stringify(tidyInline(soundNodes(value))) : value;
@@ -132,6 +135,10 @@ function freeTable(atom: AtomView, free: AtomView, value: unknown): Node {
 
 function propOf(record: Record<string, unknown> | undefined, key: string): unknown {
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function isEmpty(value: unknown): boolean {
+  return Array.isArray(value) && value.length === 0;
 }
 
 function items(value: unknown): readonly unknown[] {

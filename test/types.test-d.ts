@@ -50,6 +50,18 @@ test("each atom infers its output", () => {
   expectTypeOf(m.bound(m.number())).toEqualTypeOf<m.Scalar<number>>();
   expectTypeOf(m.bound()).toEqualTypeOf<m.Scalar<unknown>>();
   expectTypeOf(m.richText({ blocks: ["note"] })).toEqualTypeOf<m.Atom<"richText", m.Nodes>>();
+  expectTypeOf(m.array(m.string())).toEqualTypeOf<m.Scalar<string[]>>();
+  expectTypeOf(m.array(m.picklist(["easy", "hard"]))).toEqualTypeOf<
+    m.Scalar<("easy" | "hard")[]>
+  >();
+  const Tagged = m.block("post", {
+    props: {
+      tags: m.pipe(m.array(m.string()), m.minLength(1)),
+      days: m.optional(m.array(m.number())),
+    },
+    fragments: {},
+  });
+  expectTypeOf<m.InferOutput<typeof Tagged>>().toEqualTypeOf<{ tags: string[]; days?: number[] }>();
   // `missing` fits any pipe, and a check gets the text its value was read from.
   expectTypeOf(m.pipe(m.code(), m.missing("Add the code."))).toEqualTypeOf(m.code());
   m.pipe(

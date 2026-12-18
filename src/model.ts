@@ -188,6 +188,8 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly rest?: Part<unknown>;
   /** What a `flag` reads when it has a value, and what a `bound` reads from its binding. */
   readonly of?: Scalar<unknown>;
+  /** What each item of an `array` is read by, when it is not a nested block. */
+  readonly item?: Atom<Kind, unknown>;
   /** The names of the nested blocks a `richText` fragment takes, when it limits them. */
   readonly blocks?: readonly string[];
   /** The schema of the nested block a block schema claims as a fragment, and of those `array` claims. */
