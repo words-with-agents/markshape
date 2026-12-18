@@ -77,12 +77,21 @@ export type InferOutput<S> =
       ? Output
       : never;
 
-/** A plain node list where `rest()` gives a branded one. `any`, from a loosely typed validator, stays as it is. */
+/**
+ * A plain node list where `rest()` gives a branded one, at any depth: a nested block has a rest of
+ * its own. `any`, from a loosely typed validator, stays as it is.
+ */
 type Unbranded<V> = 0 extends 1 & V
   ? V
-  : [NonNullable<V>] extends [Rest]
-    ? Exclude<V, Rest> | Nodes
-    : V;
+  : V extends Rest
+    ? Nodes
+    : V extends Nodes | ((...args: never[]) => unknown) | Date
+      ? V
+      : V extends readonly (infer Item)[]
+        ? Unbranded<Item>[]
+        : V extends object
+          ? { [K in keyof V]: Unbranded<V[K]> }
+          : V;
 
 /**
  * What `write` takes: the output, with a plain node list where `rest()` gives a branded one. The

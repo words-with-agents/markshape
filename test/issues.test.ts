@@ -144,3 +144,99 @@ test.each([
   expect(result.issues.length).toBeGreaterThan(0);
   expect(result.issues.every((issue) => issue.block === "trail-card")).toBe(true);
 });
+
+test("suggests the name a typo meant, for a prop and for an option", () => {
+  const Callout = m.block("callout", {
+    props: { title: m.string(), tone: m.optional(m.picklist(["note", "warning"])) },
+  });
+  const messages = (props: Record<string, unknown>): string[] =>
+    m.safeParse(Callout, block("callout", props)).issues.map((issue) => issue.message);
+
+  expect(messages({ title: "Fog", titel: "Fog", tone: "warnin" })).toEqual([
+    'callout "Fog", tone: "warnin" is not an option. Did you mean "warning"?',
+    'callout "Fog", titel: the block has no such prop. Did you mean `title`?',
+  ]);
+  // Nothing close enough: the fix lists what there is.
+  expect(messages({ title: "Fog", colour: "red", tone: "loud" })).toEqual([
+    'callout "Fog", tone: "loud" is not an option. Write "note" or "warning".',
+    'callout "Fog", colour: the block has no such prop. Remove it, or use one of title, tone.',
+  ]);
+  expect(
+    m
+      .safeParse(m.block("rule", {}), block("rule", { size: 2 }))
+      .issues.map((issue) => issue.message),
+  ).toEqual(["rule, size: the block takes no props. Remove it."]);
+});
+
+test("builds the fix from the value that failed", () => {
+  const slug = (value: string): string => value.toLowerCase().replaceAll(" ", "-");
+  const Page = m.block("page", {
+    props: {
+      slug: m.pipe(
+        m.string(),
+        m.pattern(/^[a-z-]+$/, (value) => `Write it as "${slug(value)}".`),
+      ),
+      owner: m.pipe(
+        m.string(),
+        m.custom(
+          (value) => value.startsWith("@"),
+          (value) => `Write "@${value}".`,
+        ),
+      ),
+    },
+  });
+  const { issues } = m.safeParse(Page, block("page", { slug: "Marmot Ridge", owner: "maxi" }));
+
+  expect(issues).toEqual([
+    {
+      code: "pattern",
+      message: 'page, slug: "Marmot Ridge" does not match. Write it as "marmot-ridge".',
+      path: ["slug"],
+      block: "page",
+      where: "slug",
+      problem: '"Marmot Ridge" does not match.',
+      fix: 'Write it as "marmot-ridge".',
+      received: "Marmot Ridge",
+    },
+    {
+      code: "custom",
+      message: 'page, owner: Write "@maxi".',
+      path: ["owner"],
+      block: "page",
+      where: "owner",
+      problem: "",
+      fix: 'Write "@maxi".',
+    },
+  ]);
+});
+
+test("says what a missing fragment is and where it goes", () => {
+  const Guide = m.block("guide", {
+    fragments: {
+      title: m.heading(m.text(), { depth: 2 }),
+      intro: m.paragraph(),
+      steps: m.list(m.text(), { ordered: true }),
+      sample: m.code({ lang: "ts" }),
+      prices: m.table({ hut: m.text(), price: m.number() }),
+      map: m.image(),
+    },
+  });
+  const messages = (...children: m.Node[]): string[] =>
+    m.safeParse(Guide, block("guide", {}, ...children)).issues.map((issue) => issue.message);
+
+  expect(messages(paragraph("Start early."))).toEqual([
+    "guide, title: the heading is missing. Add a level 2 heading before the paragraph.",
+    "guide, steps: the list is missing. Add a numbered list after the paragraph.",
+    "guide, sample: the code block is missing. Add a ```ts code block after the paragraph.",
+    "guide, prices: the table is missing. Add a table with the columns hut, price after the paragraph.",
+    "guide, map: the image is missing. Add an image after the paragraph.",
+  ]);
+  expect(
+    messages(heading("Marmot Ridge"), { type: "code", attrs: { lang: "ts" }, value: "" }),
+  ).toEqual([
+    'guide "Marmot Ridge", intro: the paragraph is missing. Add a paragraph after the heading.',
+    'guide "Marmot Ridge", steps: the list is missing. Add a numbered list after the heading.',
+    'guide "Marmot Ridge", prices: the table is missing. Add a table with the columns hut, price after the code block.',
+    'guide "Marmot Ridge", map: the image is missing. Add an image after the code block.',
+  ]);
+});

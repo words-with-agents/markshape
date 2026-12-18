@@ -317,30 +317,51 @@ function readEntry(atom: AtomView, nodes: readonly Node[], place: Place, emit: E
   return valid ? out : undefined;
 }
 
-function runPipe(
-  atom: { readonly pipe?: readonly ActionView[] },
-  value: unknown,
-  place: Place,
-  emit: Emit,
-): boolean {
+function runPipe(atom: AtomView | BlockSchema, value: unknown, place: Place, emit: Emit): boolean {
   let passed = true;
-  for (const action of atom.pipe ?? []) {
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  for (const action of actions) {
     const problem = check(action, value);
     if (!problem) continue;
     // SAFETY: `pipe` types a path function for the value of its atom.
     const path = typeof action.path === "function" ? action.path(value as never) : action.path;
-    const steps = (path ?? []).map((key) => (typeof key === "number" ? `${key + 1}` : key));
     const where: Place = path
-      ? {
-          ...place,
-          path: [...place.path, ...path],
-          words: [place.words, ...steps].filter(Boolean).join(" "),
-        }
+      ? { ...place, path: [...place.path, ...path], words: below(atom, place.words, path) }
       : place;
     emit(problem[0], where, problem[1], problem[2], problem[3]);
     passed = false;
   }
   return passed;
+}
+
+/**
+ * A path under a place in the words the readers use for it: `stats item 2`, `data row 3, before`,
+ * `route 2, label`. On a block the first key names the fragment that says what a number counts.
+ */
+function below(
+  owner: AtomView | BlockSchema,
+  start: string,
+  path: readonly (string | number)[],
+): string {
+  const [first] = path;
+  let atom: AtomView | undefined;
+  if (!("fragments" in owner)) atom = owner;
+  else if (typeof first === "string" && Object.hasOwn(owner.fragments, first)) {
+    const named = owner.fragments[first];
+    atom = named && view(named);
+  }
+  let words = start;
+  for (const key of path) {
+    if (typeof key === "string") words = words === "" ? key : `${words}, ${key}`;
+    else if (atom?.type === "children") words = `${atom.schema?.name ?? ""} ${key + 1}`;
+    else {
+      const unit = atom?.type === "list" ? "item " : atom?.type === "table" ? "row " : "";
+      words = `${words} ${unit}${key + 1}`.trim();
+    }
+    // Only the first number counts items, rows or nested blocks; what is under it has no name here.
+    if (typeof key === "number") atom = undefined;
+  }
+  return words;
 }
 
 /** The fix an action carries: a sentence, or one built from the value that failed. */
@@ -759,18 +780,20 @@ function readFragments(
         const there = ([other]: readonly [string, AtomView]): boolean => claimed.has(other);
         const before = fragments.slice(0, index).findLast(there);
         const after = fragments.slice(index + 1).find(there);
-        const where = before
-          ? ` after the ${kindName(before[1])}`
-          : after
-            ? ` before the ${kindName(after[1])}`
-            : "";
+        const beside = before ?? after;
+        const where = beside ? ` ${before ? "after" : "before"} the ${kindName(beside[1])}` : "";
+        // Beside one of its own kind, as the second code block of a diff, it is one more of them.
+        const what =
+          beside && kindName(beside[1]) === kindName(atom)
+            ? wanted(atom).replace(/^an? /, "another ")
+            : wanted(atom);
         issues.push(
           issue(
             context,
             "fragment-missing",
             place,
             `the ${kindName(atom)} is missing.`,
-            `Add ${wanted(atom)}${where}.`,
+            `Add ${what}${where}.`,
           ),
         );
       }
@@ -783,7 +806,10 @@ function readFragments(
       partial && found.length > 0 && (atom.type === "rest" ? left.at(-1) : node) === last;
     if (held) pending.push(name);
     else issues.push(...found);
-    if (read && (passed || held || !read.whole)) output[name] = read.value;
+    // A nested block that did not read leaves no value, and a key set to `undefined` is not a valid one.
+    if (read && read.value !== undefined && (passed || held || !read.whole)) {
+      output[name] = read.value;
+    }
   }
 
   if (fragments.some(([, atom]) => atom.type === "rest")) return;

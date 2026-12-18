@@ -87,3 +87,31 @@ test("a component with its own props goes in `components`", () => {
     NonNullable<SvelteNodesProps["components"]>[string]
   >();
 });
+
+test("a nested block is a prop in every renderer, with its own rest left as nodes", () => {
+  const Tab = m.block("tab", { props: { label: m.string() }, fragments: { body: m.rest() } });
+  const Tabs = m.block("tabs", {
+    fragments: { lead: m.optional(m.child(Tab)), tabs: m.children(Tab), body: m.rest() },
+  });
+  interface Tabbed {
+    lead?: { label: string; body: Rest };
+    tabs: { label: string; body: Rest }[];
+  }
+  type Output = m.InferOutput<typeof Tabs>;
+
+  expectTypeOf<VueProps<Output>>().toEqualTypeOf<Tabbed>();
+  expectTypeOf<Omit<ReactProps<Output>, "children">>().toEqualTypeOf<Tabbed>();
+  expectTypeOf<Omit<SvelteProps<Output>, "children">>().toEqualTypeOf<Tabbed>();
+  // Only the parent's own rest is the slot: a nested block's body is drawn with `Nodes`.
+  expectTypeOf<ReactProps<Output>["tabs"][number]["body"]>().toExtend<Nodes>();
+  defineComponent({
+    props: propsOf(Tabs),
+    setup(props) {
+      expectTypeOf(props.lead).toEqualTypeOf<{ label: string; body: Rest } | undefined>();
+      expectTypeOf(props.tabs).toEqualTypeOf<{ label: string; body: Rest }[]>();
+      return () => h("section", props.tabs.length);
+    },
+  });
+  // What `write` takes has plain node lists all the way down.
+  expectTypeOf<m.InferInput<typeof Tabs>["tabs"]>().toExtend<{ label: string; body: Nodes }[]>();
+});

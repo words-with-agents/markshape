@@ -301,3 +301,79 @@ test("reads the source of a code block a highlighter already processed", () => {
   // The highlighted lines stay reachable for a renderer that draws them.
   expect(code && sourceOf(code)).toBe(highlighted[2]);
 });
+
+const Card = m.block("card", {
+  props: { title: m.string(), count: m.optional(m.number()) },
+});
+const page = [
+  "---",
+  "title: Marmot Ridge",
+  "---",
+  "",
+  '::card{:title="frontmatter.title" :count="stats.count"}',
+  "::",
+  "",
+  '::card{:title="frontmatter.name"}',
+  "::",
+].join("\n");
+
+test("resolves a bound prop from the front matter and from the data it is given", async () => {
+  const [bound, unbound] = await adapter.read(page, { data: { stats: { count: 3 } } });
+
+  expect(bound).toEqual({
+    name: "card",
+    props: { title: "Marmot Ridge", count: 3 },
+    children: [],
+  });
+  expect(safeParse(Card, bound!).output).toEqual({ title: "Marmot Ridge", count: 3 });
+  expect(unbound).toEqual({
+    name: "card",
+    props: {},
+    children: [],
+    unbound: { title: "frontmatter.name" },
+  });
+});
+
+test("names the path of a bound prop that is not in the data", async () => {
+  const [, unbound] = await adapter.read(page);
+  const result = safeParse(Card, unbound!);
+
+  // One issue: the prop is not also reported as missing.
+  expect(result.issues).toEqual([
+    {
+      code: "prop-unbound",
+      message:
+        'card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.',
+      path: ["title"],
+      block: "card",
+      where: "title",
+      problem: "`:title` points at frontmatter.name, which is not in the data.",
+      fix: 'Fix the path, or write title="…" with the value.',
+      received: "frontmatter.name",
+    },
+  ]);
+  expect(result.output).toEqual({});
+});
+
+test("`from` resolves the bound props of a node with the renderer's data", () => {
+  const node: ComarkNode = ["card", { ":title": "data.trail.name", ":count": "2" }];
+
+  expect(adapter.from(node, { data: { data: { trail: { name: "Marmot Ridge" } } } }).props).toEqual(
+    { title: "Marmot Ridge", count: 2 },
+  );
+  expect(adapter.from(node)).toEqual({
+    name: "card",
+    props: { count: 2 },
+    children: [],
+    unbound: { title: "data.trail.name" },
+  });
+});
+
+test("keeps what did not resolve when a block with a nested one is written and read again", async () => {
+  const Deck = m.block("deck", { fragments: { cards: m.children(Card) } });
+  const [deck] = await adapter.read('::deck\n:::card{:title="frontmatter.name"}\n:::\n::');
+
+  expect(safeParse(Deck, deck!).issues.map((issue) => issue.message)).toEqual([
+    'deck, card 1, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.',
+  ]);
+});
