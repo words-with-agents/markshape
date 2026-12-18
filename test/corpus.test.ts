@@ -41,15 +41,15 @@ const inlineCode = (value: string): m.Node => ({ type: "inlineCode", value });
 
 const Details = m.block("details", {
   props: { summary: m.string() },
-  fragments: { body: m.rest() },
+  fragments: { body: m.richText() },
 });
 const TutorialStep = m.block("tutorial-step", {
   props: { title: m.string() },
   fragments: {
     heading: m.heading(m.text(), { depth: 2 }),
     install: m.code({ lang: "bash" }),
-    details: m.optional(m.child(Details)),
-    body: m.rest(),
+    details: m.optional(Details),
+    body: m.richText(),
   },
 });
 
@@ -69,7 +69,7 @@ test("vitehub tutorial step: a heading, prose, a command and a nested details bl
   expect(result.output.body).toHaveLength(1);
 });
 
-test.fails("fix 4 vitehub tutorial step: a file name after a word of the code meta (U2)", async () => {
+test("fix 4 vitehub tutorial step: a file name after a word of the code meta (U2)", async () => {
   const result = m.safeParse(
     TutorialStep,
     await fence("vitehub-tutorial-step.md", "tutorial-step"),
@@ -79,11 +79,11 @@ test.fails("fix 4 vitehub tutorial step: a file name after a word of the code me
 });
 
 const HeadingStep = m.block("step", {
-  fragments: { title: m.heading(m.text(), { depth: 3 }), body: m.rest() },
+  fragments: { title: m.heading(m.text(), { depth: 3 }), body: m.richText() },
 });
 const HeadingSteps = m.block("steps", {
   props: { level: m.optional(m.number()) },
-  fragments: { steps: m.children(HeadingStep) },
+  fragments: { steps: m.array(HeadingStep) },
 });
 
 test.fails("G5 vitehub steps: one step per ### heading inside a fence (U10)", async () => {
@@ -103,8 +103,8 @@ const SlotHero = m.block("markshape-hero", {
     title: m.heading(m.text(), { depth: 1 }),
     lead: m.paragraph(m.text()),
     // The page writes `#agents` first. A slot is found by its name, so the order here is free.
-    humans: m.child(slot("humans")),
-    agents: m.child(slot("agents")),
+    humans: slot("humans"),
+    agents: slot("agents"),
   },
 });
 
@@ -138,15 +138,19 @@ test("vitehub front matter: dotted keys are prop names, and a YAML number is a n
   });
 });
 
-test.fails("G11 vitehub front matter: a schema may let unknown keys through (U6)", () => {
-  const Loose = m.frontmatter({ title: m.string(), description: m.string() });
+test("G11 vitehub front matter: a schema may let unknown keys through (U6)", () => {
+  const Loose = m.frontmatter({ title: m.string(), description: m.string() }, { loose: true });
   const result = m.safeParse(Loose, file("vitehub-frontmatter.md", "frontmatter"));
 
   expect(result.issues).toEqual([]);
 });
 
-test.fails("G9 vitehub front matter: a description that holds Markdown is read as nodes (U6)", () => {
-  const result = m.safeParse(DocsFrontMatter, file("vitehub-frontmatter.md", "frontmatter"));
+test("G9 vitehub front matter: a description that holds Markdown is read as nodes (U6)", () => {
+  const Described = m.frontmatter({ description: m.richText() }, { loose: true });
+  const [read] = markdown({ name: "frontmatter" }).read(sample("vitehub-frontmatter.md"), {
+    blocks: [Described],
+  });
+  const result = m.safeParse(Described, read ?? { name: "", props: {}, children: [] });
 
   expect(result.output.description).toEqual([
     text("Route every model call through "),
@@ -183,7 +187,7 @@ test.fails("G7 nuxt page hero: a slot is written back as #title (U10)", async ()
 test("nuxt code group: today the files are raw nodes behind a closed rest", async () => {
   const CodeGroup = m.block("code-group", {
     props: { sync: m.optional(m.string()) },
-    fragments: { files: m.rest({ blocks: [] }) },
+    fragments: { files: m.richText({ blocks: [] }) },
   });
   const result = m.safeParse(CodeGroup, await fence("nuxt-code-group.md", "code-group"));
 
@@ -195,10 +199,10 @@ test("nuxt code group: today the files are raw nodes behind a closed rest", asyn
   ]);
 });
 
-test.fails("G4 nuxt code group: every code block of a group (U7)", async () => {
+test("G4 nuxt code group: every code block of a group (U7)", async () => {
   const CodeGroup = m.block("code-group", {
     props: { sync: m.optional(m.string()) },
-    fragments: { files: m.code({ lang: "bash" }) },
+    fragments: { files: m.array(m.code({ lang: "bash" })) },
   });
   const result = m.safeParse(CodeGroup, await fence("nuxt-code-group.md", "code-group"));
 
@@ -241,7 +245,7 @@ test("nuxt component code: lists and objects of a YAML props block", async () =>
   });
 });
 
-test.fails("G2 nuxt component code: a validator's prop is described by its JSON Schema (U1)", () => {
+test("G2 nuxt component code: a validator's prop is described by its JSON Schema (U1)", () => {
   expect(m.toJsonSchema(ComponentCode).properties).toMatchObject({
     ignore: { type: "array", items: { type: "string" } },
     props: { type: "object" },
@@ -252,7 +256,7 @@ test("nuxt component code: a prop its validator makes optional is not required",
   expect(m.toJsonSchema(ComponentCode).required).toEqual([]);
 });
 
-test.fails("G18 nuxt component code: a list prop is written back in the YAML block (U3)", async () => {
+test("G18 nuxt component code: a list prop is written back in the YAML block (U3)", async () => {
   const adapter = comark();
 
   expect(adapter.write(await fence("nuxt-component-code.md", "component-code"))).toContain(
@@ -263,7 +267,7 @@ test.fails("G18 nuxt component code: a list prop is written back in the YAML blo
 test("nuxt inline badge: the label is loose text, which only a rest takes", async () => {
   const Badge = m.block("badge", {
     props: { color: m.optional(m.string()) },
-    fragments: { label: m.rest() },
+    fragments: { label: m.richText() },
   });
   const result = m.safeParse(Badge, await fence("nuxt-inline-badge.md", "badge"));
 
@@ -281,7 +285,7 @@ test.fails("G15 nuxt inline badge: the label of an inline component as text (U2)
   expect(result.output.label).toBe("New");
 });
 
-test.fails("fix 5 nuxt front matter: an issue inside a list of links is at its own path (U2)", () => {
+test("fix 5 nuxt front matter: an issue inside a list of links is at its own path (U2)", () => {
   const Page = m.frontmatter({
     title: m.string(),
     description: m.string(),
@@ -304,7 +308,7 @@ const Operate = m.block("operate", {
     eyebrow: m.optional(m.paragraph(m.text())),
     title: m.heading(m.text(), { depth: 2 }),
     description: m.optional(m.paragraph(m.text())),
-    figures: m.list(m.inline()),
+    figures: m.list(m.richText()),
   },
 });
 
@@ -327,7 +331,7 @@ test("landing section: an eyebrow, a title, a description and figures led by bol
   });
 });
 
-test.fails("G12 landing section: with no eyebrow, the paragraph under the title is the description (U8)", async () => {
+test("G12 landing section: with no eyebrow, the paragraph under the title is the description (U8)", async () => {
   const result = m.safeParse(Operate, await fence("landing-section-no-eyebrow.md", "operate"));
 
   expect(result.issues).toEqual([]);
@@ -343,7 +347,7 @@ const Impact = m.block("impact", {
     eyebrow: m.optional(m.paragraph(m.text())),
     title: m.heading(m.text(), { depth: 2 }),
     description: m.optional(m.paragraph(m.text())),
-    cards: m.pipe(m.children(ImpactCard), m.minLength(1)),
+    cards: m.pipe(m.array(ImpactCard), m.minLength(1)),
     note: m.optional(m.paragraph(m.text())),
   },
 });
@@ -358,7 +362,7 @@ test("landing impact: the cards, each a value and its label", async () => {
   ]);
 });
 
-test.fails("G12 landing impact: the paragraph under the last card is the note (U8)", async () => {
+test("G12 landing impact: the paragraph under the last card is the note (U8)", async () => {
   const result = m.safeParse(Impact, await fence("landing-impact.md", "impact"));
 
   expect(result.output.note).toBe("Figures from a sample of teams.");
@@ -380,7 +384,7 @@ const Problem = m.block("problem", {
   fragments: {
     eyebrow: m.paragraph(m.text()),
     title: m.heading(m.text(), { depth: 2 }),
-    cards: m.children(ProblemCard),
+    cards: m.array(ProblemCard),
   },
 });
 const Cta = m.block("cta", {
@@ -408,7 +412,7 @@ test("landing page: today each section is a fence read on its own", async () => 
   });
 });
 
-test.fails("G12 landing page: a link is claimed before a paragraph declared above it (U8)", async () => {
+test("G12 landing page: a link is claimed before a paragraph declared above it (U8)", async () => {
   const result = m.safeParse(Hero, await fence("landing-page.md", "hero"));
 
   expect(result.issues).toEqual([]);
@@ -419,7 +423,7 @@ test.fails("G12 landing page: a link is claimed before a paragraph declared abov
 test.fails("G1 G13 landing page: the page as typed sections in the order written (U13, U7)", () => {
   const Page = m.block("page", {
     props: { title: m.string(), description: m.string() },
-    fragments: { sections: m.rest({ blocks: ["hero", "logos", "problem", "cta"] }) },
+    fragments: { sections: m.richText({ blocks: ["hero", "logos", "problem", "cta"] }) },
   });
   const result = m.safeParse(Page, file("landing-page.md", "page"));
 
@@ -438,7 +442,7 @@ const Feature = m.block("feature", {
   fragments: {
     name: m.heading(m.text(), { depth: 3 }),
     summary: m.paragraph(m.text()),
-    benefits: m.optional(m.child(Benefits)),
+    benefits: m.optional(Benefits),
     capabilities: m.list(m.text()),
   },
 });
@@ -472,7 +476,7 @@ test.fails("G1 landing product area: front matter, a heading and Comark blocks a
     fragments: {
       tagline: m.heading(m.text(), { depth: 1 }),
       summary: m.paragraph(m.text()),
-      features: m.pipe(m.children(Feature), m.minLength(2)),
+      features: m.pipe(m.array(Feature), m.minLength(2)),
     },
   });
   const result = m.safeParse(ProductArea, file("landing-product-area.md", "product-area"));
@@ -486,7 +490,7 @@ test.fails("G1 landing product area: front matter, a heading and Comark blocks a
 
 test("landing logos: today each logo is the nodes of its item", async () => {
   const WorksWith = m.block("works-with", {
-    fragments: { title: m.paragraph(m.text()), logos: m.list(m.inline()) },
+    fragments: { title: m.paragraph(m.text()), logos: m.list(m.richText()) },
   });
   const result = m.safeParse(WorksWith, await fence("landing-logos.md", "works-with"));
 
@@ -498,9 +502,9 @@ test("landing logos: today each logo is the nodes of its item", async () => {
   ]);
 });
 
-test.fails("G14 landing logos: a list of images as data (U7)", async () => {
+test("G14 landing logos: a list of images as data (U7)", async () => {
   const WorksWith = m.block("works-with", {
-    fragments: { title: m.paragraph(m.text()), logos: m.list(m.inline()) },
+    fragments: { title: m.paragraph(m.text()), logos: m.list(m.image()) },
   });
   const result = m.safeParse(WorksWith, await fence("landing-logos.md", "works-with"));
 
@@ -511,13 +515,13 @@ test.fails("G14 landing logos: a list of images as data (U7)", async () => {
   ]);
 });
 
-test("landing hero buttons: today two links are two keys, declared above the paragraph", async () => {
+test("landing hero buttons: two links as two keys, declared in the order written", async () => {
   const Buttons = m.block("hero", {
     fragments: {
       title: m.heading(m.text(), { depth: 1 }),
+      lead: m.paragraph(m.text()),
       primary: m.link(),
       secondary: m.optional(m.link()),
-      lead: m.paragraph(m.text()),
     },
   });
   const result = m.safeParse(Buttons, await fence("landing-hero-buttons.md", "hero"));
@@ -532,12 +536,12 @@ test("landing hero buttons: today two links are two keys, declared above the par
   });
 });
 
-test.fails("G4 landing hero buttons: every link as one list of actions (U7)", async () => {
+test("G4 landing hero buttons: every link as one list of actions (U7)", async () => {
   const Buttons = m.block("hero", {
     fragments: {
       title: m.heading(m.text(), { depth: 1 }),
-      actions: m.link(),
       lead: m.paragraph(m.text()),
+      actions: m.array(m.link()),
     },
   });
   const result = m.safeParse(Buttons, await fence("landing-hero-buttons.md", "hero"));
@@ -555,14 +559,14 @@ test.fails("G5 landing skills: sub-headings that group the cards under them (U10
     fragments: { title: m.heading(m.text(), { depth: 4 }), description: m.paragraph(m.text()) },
   });
   const Group = m.block("group", {
-    fragments: { title: m.heading(m.text(), { depth: 3 }), cards: m.children(Card) },
+    fragments: { title: m.heading(m.text(), { depth: 3 }), cards: m.array(Card) },
   });
   const Skills = m.block("skills", {
     fragments: {
       eyebrow: m.paragraph(m.text()),
       title: m.heading(m.text(), { depth: 2 }),
       description: m.paragraph(m.text()),
-      groups: m.children(Group),
+      groups: m.array(Group),
     },
   });
   const result = m.safeParse(Skills, await fence("landing-skills-groups.md", "skills"));
@@ -583,7 +587,7 @@ test("landing prompt: a quote, a list of tools, an optional table and free prose
       question: m.quote(),
       tools: m.list(m.text()),
       table: m.optional(m.table({}, { rest: m.text() })),
-      answer: m.rest({ blocks: [] }),
+      answer: m.richText({ blocks: [] }),
     },
   });
   const result = m.safeParse(Prompt, await fence("landing-prompt.md", "prompt"));
@@ -606,7 +610,7 @@ test("landing prompt: a quote, a list of tools, an optional table and free prose
 // MDX sites, written as the Comark a migration gives
 
 const ListSteps = m.block("steps", {
-  fragments: { steps: m.list(m.inline(), { ordered: true }) },
+  fragments: { steps: m.list(m.richText(), { ordered: true }) },
 });
 
 test.fails("G6 starlight steps: the code block inside a step is in the output (U9)", async () => {
@@ -617,7 +621,7 @@ test.fails("G6 starlight steps: the code block inside a step is in the output (U
 });
 
 test.fails("G6 G16 starlight file tree: the entries of every level (U9, U11)", async () => {
-  const FileTree = m.block("file-tree", { fragments: { tree: m.list(m.inline()) } });
+  const FileTree = m.block("file-tree", { fragments: { tree: m.list(m.richText()) } });
   const result = m.safeParse(FileTree, await fence("starlight-file-tree.md", "file-tree"));
 
   expect(result.output.tree).toHaveLength(2);
@@ -632,15 +636,15 @@ const fieldProps = {
 // A block cannot name itself, so the nested fields are a second schema that stops at one level.
 const NestedField = m.block("response-field", {
   props: fieldProps,
-  fragments: { body: m.rest({ blocks: ["expandable"] }) },
+  fragments: { body: m.richText({ blocks: ["expandable"] }) },
 });
 const Expandable = m.block("expandable", {
   props: { title: m.optional(m.string()) },
-  fragments: { fields: m.children(NestedField) },
+  fragments: { fields: m.array(NestedField) },
 });
 const ResponseField = m.block("response-field", {
   props: fieldProps,
-  fragments: { properties: m.optional(m.child(Expandable)), body: m.rest() },
+  fragments: { properties: m.optional(Expandable), body: m.richText() },
 });
 
 test("mintlify response field: every nested field is a fence its own schema checks", async () => {
@@ -673,9 +677,9 @@ test.fails("G16 mintlify response field: a field inside a field is typed at ever
 });
 
 test("mintlify steps: one nested block per step, with its title and its code", async () => {
-  const Step = m.block("step", { props: { title: m.string() }, fragments: { body: m.rest() } });
+  const Step = m.block("step", { props: { title: m.string() }, fragments: { body: m.richText() } });
   const Steps = m.block("steps", {
-    fragments: { steps: m.pipe(m.children(Step), m.minLength(1)) },
+    fragments: { steps: m.pipe(m.array(Step), m.minLength(1)) },
   });
   const result = m.safeParse(Steps, await fence("mintlify-steps.md", "steps"));
 
@@ -705,7 +709,7 @@ test("fumadocs callout: a type, a title, prose and a code block", async () => {
   });
 });
 
-test.fails('fix 4 fumadocs callout: the file name of a code block from title="…" (U2)', async () => {
+test('fix 4 fumadocs callout: the file name of a code block from title="…" (U2)', async () => {
   const result = m.safeParse(Callout, await fence("fumadocs-callout.md", "callout"));
 
   expect(result.output.code?.filename).toBe("lib/source.ts");
@@ -718,7 +722,7 @@ const VersionTitle = m.heading(
     {
       version: m.text(),
       date: m.optional(
-        m.pipe(m.text(), m.pattern(/^\d{4}-\d{2}-\d{2}$/, "Write the date as YYYY-MM-DD.")),
+        m.pipe(m.text(), m.regex(/^\d{4}-\d{2}-\d{2}$/, "Write the date as YYYY-MM-DD.")),
       ),
     },
     { separator: " - " },
@@ -727,7 +731,7 @@ const VersionTitle = m.heading(
 );
 
 test("keep a changelog: today each ## section is a version, and its groups are free content", () => {
-  const Version = m.block("version", { fragments: { title: VersionTitle, body: m.rest() } });
+  const Version = m.block("version", { fragments: { title: VersionTitle, body: m.richText() } });
   const versions = markdown({ name: "version", split: "h2" })
     .read(sample("keep-a-changelog.md"))
     .map((block) => m.safeParse(Version, block));
@@ -753,13 +757,13 @@ test.fails("G5 keep a changelog: versions that hold their groups of changes (U10
     },
   });
   const Version = m.block("version", {
-    fragments: { title: VersionTitle, groups: m.children(Group) },
+    fragments: { title: VersionTitle, groups: m.array(Group) },
   });
   const Changelog = m.block("changelog", {
     fragments: {
       title: m.heading(m.picklist(["Changelog"]), { depth: 1 }),
       intro: m.paragraph(m.text()),
-      versions: m.pipe(m.children(Version), m.minLength(1)),
+      versions: m.pipe(m.array(Version), m.minLength(1)),
     },
   });
   const result = m.safeParse(Changelog, file("keep-a-changelog.md", "changelog"));
@@ -785,7 +789,7 @@ test.fails("G5 keep a changelog: versions that hold their groups of changes (U10
 
 const adrProps = {
   status: m.picklist(["proposed", "accepted", "rejected", "deprecated", "superseded"]),
-  date: m.pipe(m.string(), m.pattern(/^\d{4}-\d{2}-\d{2}$/, "Write the date as YYYY-MM-DD.")),
+  date: m.pipe(m.string(), m.regex(/^\d{4}-\d{2}-\d{2}$/, "Write the date as YYYY-MM-DD.")),
   "decision-makers": z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
 };
@@ -793,7 +797,7 @@ const adrProps = {
 test("madr: the front matter and the title, with the sections as free content", () => {
   const Adr = m.block("adr", {
     props: adrProps,
-    fragments: { title: m.heading(m.text(), { depth: 1 }), body: m.rest() },
+    fragments: { title: m.heading(m.text(), { depth: 1 }), body: m.richText() },
   });
   const result = m.safeParse(Adr, file("madr.md", "adr"));
 
@@ -812,15 +816,15 @@ test.fails("G5 madr: the section named Decision Outcome, wherever it is (U10)", 
     fragments: {
       title: m.heading(m.picklist(["Decision Outcome"]), { depth: 2 }),
       choice: m.paragraph(m.text()),
-      more: m.rest(),
+      more: m.richText(),
     },
   });
   const Adr = m.block("adr", {
     props: adrProps,
     fragments: {
       title: m.heading(m.text(), { depth: 1 }),
-      outcome: m.child(Outcome),
-      body: m.rest(),
+      outcome: Outcome,
+      body: m.richText(),
     },
   });
   const result = m.safeParse(Adr, file("madr.md", "adr"));
@@ -854,7 +858,7 @@ test("github docs procedure: the versions map and the first line of each step", 
   expect(result.output.steps?.[0]).toContain("{% data variables.product.prodname_dotcom %}");
 });
 
-test.fails("fix 2 github docs procedure: an alert or a code block a step would lose is an issue (U2)", () => {
+test("fix 2 github docs procedure: an alert or a code block a step would lose is an issue (U2)", () => {
   const result = m.safeParse(Procedure, file("github-docs-procedure.md", "procedure"));
 
   expect(result.issues.map((issue) => [issue.code, issue.path])).toEqual([
@@ -863,7 +867,7 @@ test.fails("fix 2 github docs procedure: an alert or a code block a step would l
   ]);
 });
 
-test.fails("fix 3 github docs alert: an alert, a footnote and a Liquid tag are written back as read (U3)", () => {
+test("fix 3 github docs alert: an alert, a footnote and a Liquid tag are written back as read (U3)", () => {
   const adapter = markdown({ name: "article" });
   const source = sample("github-docs-alert.md");
 
@@ -871,12 +875,12 @@ test.fails("fix 3 github docs alert: an alert, a footnote and a Liquid tag are w
 });
 
 test.fails("G10 github docs alert: an alert is a block named by its kind (U3)", () => {
-  const Note = m.block("note", { fragments: { body: m.rest() } });
+  const Note = m.block("note", { fragments: { body: m.richText() } });
   const Article = m.block("article", {
     fragments: {
       title: m.heading(m.text(), { depth: 2 }),
-      note: m.child(Note),
-      body: m.rest({ blocks: [] }),
+      note: Note,
+      body: m.richText({ blocks: [] }),
     },
   });
   const result = m.safeParse(Article, file("github-docs-alert.md", "article"));
@@ -932,7 +936,7 @@ test("vite changelog: a group of changes, each led by its scope in bold", () => 
   ]);
 });
 
-test.fails("fix 7 vite changelog: the text of a heading leaves out its HTML tags (U2)", () => {
+test("fix 7 vite changelog: the text of a heading leaves out its HTML tags (U2)", () => {
   const result = m.safeParse(Release, file("vite-changelog.md", "release"));
 
   expect(result.output.title).toBe("8.4.4 (2026-12-15)");
@@ -953,13 +957,13 @@ test("vue docs: a title, a paragraph and a code block with its meta", () => {
   expect(result.output.code).toMatchObject({ lang: "js", meta: "{1} [main.js]" });
 });
 
-test.fails("fix 7 vue docs: the {#id} of a heading is not part of its text (U3)", () => {
+test("fix 7 vue docs: the {#id} of a heading is not part of its text (U3)", () => {
   const result = m.safeParse(Guide, file("vue-docs-heading-id.md", "guide"));
 
   expect(result.output.title).toBe("Reactivity Fundamentals");
 });
 
-test.fails("fix 4 vue docs: a file name after the highlighted lines of the code meta (U2)", () => {
+test("fix 4 vue docs: a file name after the highlighted lines of the code meta (U2)", () => {
   const result = m.safeParse(Guide, file("vue-docs-heading-id.md", "guide"));
 
   expect(result.output.code).toMatchObject({ filename: "main.js", highlights: [1] });
@@ -968,7 +972,7 @@ test.fails("fix 4 vue docs: a file name after the highlighted lines of the code 
 const skillProps = {
   name: m.pipe(
     m.string(),
-    m.pattern(/^[a-z0-9-]+$/, "Use lower case letters, digits and hyphens."),
+    m.regex(/^[a-z0-9-]+$/, "Use lower case letters, digits and hyphens."),
   ),
   description: m.pipe(m.string(), m.maxLength(1024)),
   license: m.optional(m.string()),
@@ -994,7 +998,7 @@ test("skill file: the front matter of a SKILL.md, with its metadata map", () => 
 test.fails("G20 skill file: a check that compares the name with the folder of the file (U13)", () => {
   const Skill = m.pipe(
     m.frontmatter(skillProps),
-    m.custom(
+    m.check(
       (skill, source: { raw?: string; file?: string }) =>
         source.file?.split("/").at(-2) === skill.name,
       "Give the skill the name of its folder.",
@@ -1011,7 +1015,7 @@ test.fails("G20 skill file: a check that compares the name with the folder of th
 
 const Note = m.block("note", {
   props: { to: m.optional(m.pipe(m.string(), m.url())) },
-  fragments: { body: m.rest() },
+  fragments: { body: m.richText() },
 });
 const TabsItem = m.block("tabs-item", {
   props: { label: m.string(), icon: m.optional(m.string()) },
@@ -1019,7 +1023,7 @@ const TabsItem = m.block("tabs-item", {
 });
 const Tabs = m.block("tabs", {
   props: { sync: m.optional(m.string()) },
-  fragments: { items: m.pipe(m.children(TabsItem), m.minLength(1)) },
+  fragments: { items: m.pipe(m.array(TabsItem), m.minLength(1)) },
 });
 
 test("comark page: today its fences are read one by one, and the page around them is not", async () => {
@@ -1043,8 +1047,8 @@ test.fails("G1 comark page: front matter, prose and nested components as one blo
     fragments: {
       heading: m.heading(m.text(), { depth: 1 }),
       lead: m.paragraph(m.text()),
-      note: m.optional(m.child(Note)),
-      tabs: m.child(Tabs),
+      note: m.optional(Note),
+      tabs: Tabs,
     },
   });
   const result = m.safeParse(Page, file("comark-page.md", "page"));
