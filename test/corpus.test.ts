@@ -11,7 +11,9 @@ import { expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { comark } from "../src/comark.ts";
 import * as m from "../src/index.ts";
+import { jsonRender, toCatalog } from "../src/json-render.ts";
 import { markdown } from "../src/markdown.ts";
+import { openui } from "../src/openui.ts";
 import { TrailCard, strong, text } from "./fixtures/trail-card.ts";
 
 function sample(name: string): string {
@@ -1099,15 +1101,19 @@ test("json-render spec: the fence it stands for reads, and writes back as the sa
   expect(result.success && m.write(TrailCard, result.output)).toBe(trailFence);
 });
 
-test.fails("G3 json-render spec: every prop of the element is in the block's JSON Schema (U12)", () => {
+test("G3 json-render spec: every prop of the element is in the catalog entry of the block (U14)", () => {
   const spec = JSON.parse(sample("json-render-spec.json")) as JsonRenderSpec;
-  const described = Object.keys(m.toJsonSchema(TrailCard).properties ?? {});
+  const described = Object.keys(toCatalog([TrailCard]).TrailCard?.props.properties ?? {});
 
   expect(described).toEqual(expect.arrayContaining(Object.keys(spec.elements.card?.props ?? {})));
+  expect(jsonRender({ blocks: [TrailCard] }).errors(sample("json-render-spec.json"))).toEqual([]);
 });
 
-test.fails("G3 openui program: arguments that hold Markdown in strings are written as the fence (U14)", () => {
-  const { args } = JSON.parse(sample("openui-program.json")) as { args: unknown };
+test("G3 openui program: the program reads as the block, and the fence prints from it (U14)", () => {
+  const { program } = JSON.parse(sample("openui-program.json")) as { program: string[] };
+  const [block] = openui({ blocks: [TrailCard] }).read(program.join("\n"));
+  const result = m.safeParse(TrailCard, block ?? { name: "", props: {}, children: [] });
 
-  expect(m.write(TrailCard, args as m.InferInput<typeof TrailCard>)).toBe(trailFence);
+  expect(result.issues).toEqual([]);
+  expect(result.success && m.write(TrailCard, result.output)).toBe(trailFence);
 });

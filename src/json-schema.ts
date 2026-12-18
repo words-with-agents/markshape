@@ -7,13 +7,15 @@ import {
   shapesOf,
   view,
   type ActionView,
+  type Atom,
   type AtomView,
   type BlockSchema,
+  type Kind,
   type Meta,
   type Prop,
   type Shape,
 } from "./model.ts";
-import { isRequired, isStandardSchema, jsonSchemaOf, type StandardSchemaV1 } from "./standard.ts";
+import { isRequired, isStandardSchema, jsonSchemaOf } from "./standard.ts";
 
 export interface JsonSchema {
   $schema?: string;
@@ -66,7 +68,7 @@ function bodySchema(schema: BlockSchema): JsonSchema {
 }
 
 /** A `meta` in JSON Schema: its three keywords, and every other key under `x-meta`. */
-function labels({ title, description, examples, ...rest }: Meta): JsonSchema {
+export function labels({ title, description, examples, ...rest }: Meta): JsonSchema {
   return {
     ...(title === undefined ? {} : { title }),
     ...(description === undefined ? {} : { description }),
@@ -103,7 +105,7 @@ function shapeSchema(shape: Shape): JsonSchema {
 }
 
 /** An `array` prop that is not written is an empty list, so only a `minLength` asks for it. */
-function mustBeWritten(prop: Exclude<Prop, StandardSchemaV1>): boolean {
+export function mustBeWritten(prop: Atom<Kind, unknown>): boolean {
   if (prop.optional) return false;
   const { type, pipe = [] } = view(prop);
   const actions: readonly ActionView[] = pipe;
@@ -112,9 +114,22 @@ function mustBeWritten(prop: Exclude<Prop, StandardSchemaV1>): boolean {
   );
 }
 
-function propSchema(prop: Prop | AtomView): JsonSchema {
+export function propSchema(prop: Prop | AtomView): JsonSchema {
   const described = valueSchema(prop);
   return isStandardSchema(prop) ? described : { ...described, ...labels(metaOf(view(prop))) };
+}
+
+/** The `minLength` and the `maxLength` of a list, as the two keywords of an array. */
+export function itemLimits(atom: AtomView): JsonSchema {
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  const limit = (type: string): number | undefined =>
+    actions.find((action) => action.type === type)?.value;
+  const min = limit("minLength");
+  const max = limit("maxLength");
+  return {
+    ...(min === undefined ? {} : { minItems: min }),
+    ...(max === undefined ? {} : { maxItems: max }),
+  };
 }
 
 function valueSchema(prop: Prop | AtomView): JsonSchema {
@@ -138,16 +153,10 @@ function valueSchema(prop: Prop | AtomView): JsonSchema {
   }
   if (atom.type === "richText") return { type: "string", contentMediaType: "text/markdown" };
   if (atom.type === "array" && atom.item) {
-    const actions: readonly ActionView[] = atom.pipe ?? [];
-    const limit = (type: string): number | undefined =>
-      actions.find((action) => action.type === type)?.value;
-    const min = limit("minLength");
-    const max = limit("maxLength");
     return {
       type: "array",
       items: propSchema(atom.item),
-      ...(min === undefined ? {} : { minItems: min }),
-      ...(max === undefined ? {} : { maxItems: max }),
+      ...itemLimits(atom),
       ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
     };
   }

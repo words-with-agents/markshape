@@ -20,6 +20,8 @@ const config: UserConfig = defineConfig({
       svelte: "src/svelte.ts",
       schema: "src/schema.ts",
       doctor: "src/doctor.ts",
+      "json-render": "src/json-render.ts",
+      openui: "src/openui.ts",
     },
     unbundle: true,
     platform: "node",

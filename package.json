@@ -63,6 +63,14 @@
       "types": "./dist/doctor.d.mts",
       "default": "./dist/doctor.mjs"
     },
+    "./json-render": {
+      "types": "./dist/json-render.d.mts",
+      "default": "./dist/json-render.mjs"
+    },
+    "./openui": {
+      "types": "./dist/openui.d.mts",
+      "default": "./dist/openui.mjs"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {

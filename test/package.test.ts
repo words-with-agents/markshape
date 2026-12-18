@@ -63,6 +63,14 @@ test("the built core loads no package", () => {
   ).toEqual([]);
 });
 
+test("the json-render and openui entries load no package of those libraries", () => {
+  for (const file of ["json-render", "openui"]) {
+    const { packages } = graph(new URL(`../src/${file}.ts`, import.meta.url));
+
+    expect(packages.filter((name) => /json-render|openui/.test(name))).toEqual([]);
+  }
+});
+
 // The budget of the core entry is 42 runtime exports: every atom costs every user its bytes. A new
 // export past that limit replaces the least used one.
 test("the built core has 41 runtime exports, and none of the names of 0.0.1 that were renamed", async () => {
