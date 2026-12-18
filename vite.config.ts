@@ -19,6 +19,7 @@ const config: UserConfig = defineConfig({
       react: "src/react.ts",
       svelte: "src/svelte.ts",
       schema: "src/schema.ts",
+      doctor: "src/doctor.ts",
     },
     unbundle: true,
     platform: "node",

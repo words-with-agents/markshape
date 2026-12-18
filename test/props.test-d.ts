@@ -115,3 +115,28 @@ test("a nested block is a prop in every renderer, with its own rest left as node
   // What `write` takes has plain node lists all the way down.
   expectTypeOf<m.InferInput<typeof Tabs>["tabs"]>().toExtend<{ label: string; body: Nodes }[]>();
 });
+
+// The two samples under "TypeScript" in docs/content/guide/renderers.md.
+test("a renderer cannot read a prop the schema lacks, and a required prop is not optional", () => {
+  type Card = m.InferOutput<typeof TrailCard>;
+
+  // @ts-expect-error The schema has no `stars`.
+  const ReactCard = ({ title, stars }: ReactProps<Card>): ReactNode => `${title}${stars}`;
+  expectTypeOf(ReactCard).toBeFunction();
+  defineComponent({
+    props: propsOf(TrailCard),
+    setup(props) {
+      // @ts-expect-error The schema has no `stars`.
+      return () => h("article", props.stars);
+    },
+  });
+
+  // @ts-expect-error `title` is required.
+  const title: ReactProps<Card>["title"] = undefined;
+  const href: ReactProps<Card>["href"] = undefined;
+  expectTypeOf([title, href]).toBeArray();
+  expectTypeOf<ReactProps<Card>["title"]>().toEqualTypeOf<string>();
+  expectTypeOf<ReactProps<Card>["href"]>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<undefined>().not.toExtend<VueProps<Card>["title"]>();
+  expectTypeOf<undefined>().not.toExtend<SvelteProps<Card>["title"]>();
+});

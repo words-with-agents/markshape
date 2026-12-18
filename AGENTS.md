@@ -9,6 +9,7 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - `markshape/markdown` (`src/markdown.ts`): the adapter for plain Markdown files and heading sections, on mdast and `yaml`.
 - `markshape/vue`, `markshape/react`, `markshape/svelte` (`src/vue.ts`, `src/react.ts`, `src/svelte.ts`): the `Nodes` component and `Props<T>`. All three draw through `src/draw.ts`; Svelte's component is `src/svelte/Nodes.svelte`. `markshape/vue` also has `propsOf`, the props of a single-file component built from a schema.
 - `markshape/schema` (`src/schema.ts`): the shape of the CLI's `--json` output.
+- `markshape/doctor` (`src/doctor.ts`): the Vite Doctor extension. It loads the config and checks the files with `src/check.ts`, as the bin does, and reads them through Doctor's file system. The number of a `MARKSHAPE` code is the place of its issue code in `titles`, so a new one goes at the end.
 - `markshape` bin (`src/cli.ts`): the command line, built to `dist/cli.mjs`. `src/main.ts` reads the arguments and prints through readerly; `src/check.ts` loads the config, finds the files and builds the report.
 
 `src/types.ts` holds the node model, `Block`, `Adapter`, `Issue` and `Result`; `src/issues.ts` builds the sentence of an issue from its parts. Every entry imports them from there.
@@ -28,7 +29,7 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - Doctor reads `docs/.nuxt/doctor.manifest.json`. When it says the manifest is stale and ends as `incomplete`, run `pnpm --filter markshape-docs exec nuxt prepare` and run it again.
 - Every sample and output on a docs page or in the README is asserted in `test/docs.test.ts`. Change the test first when a message or an output changes, then paste the new text into the page.
 - `src/svelte/Nodes.svelte` is not compiled: a plugin in `pack.plugins` copies it to `dist/svelte/` and points its `.ts` imports at the built `.mjs` files. It is plain JavaScript, because the app that compiles it does not see `src/types.ts`.
-- The core and the renderers run in a browser, although `pack.platform` is `node` (the `neutral` platform cannot resolve the bin's `node:` imports). `src/cli.ts` and what only it imports (`src/main.ts`, `src/check.ts`) are the one place for `node:` modules and for `readerly`.
+- The core and the renderers run in a browser, although `pack.platform` is `node` (the `neutral` platform cannot resolve the bin's `node:` imports). `src/cli.ts`, `src/doctor.ts` and what only they import (`src/main.ts`, `src/check.ts`) are the one place for `node:` modules and for `readerly`.
 
 - A Vue single-file component cannot take a type from `InferOutput` in `defineProps<T>()`: its compiler reads the syntax of a type and resolves no conditional type. `test/vue.test.ts` pins that error and compiles `defineProps(propsOf(TrailCard))`, and `test/fixtures/DocsTrailCard.vue` is the sample of the docs, compiled by `@vitejs/plugin-vue` in `vite.config.ts`. Do not document `defineProps<Trail>()`.
 - `src/stringify.ts` and `src/attrs.ts` are in the core's import graph, because `write` prints its default fence with `stringify`. An import of `comark`, mdast or `yaml` in either puts a parser in every page; `test/package.test.ts` then fails on `src/` and on `dist/index.mjs`.

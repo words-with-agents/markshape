@@ -95,6 +95,7 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 35. **Issue order.** The issues of written props follow the order of the attributes in the source, with unknown, unbound and unsafe ones in their place; missing props follow in schema order. `test/parse.test.ts`, `test/comark.test.ts`
 36. **A fragment's own message.** `pipe(code(), required(fix, { id }))` gives `fragment-missing` and `prop-missing` that fix, and `id` as `rule`. `test/atoms.test.ts`
 37. **The ports.** Schemas for a pin, a shot and a recipe refuse a literal where a binding belongs, a signed number, an undeclared nested block and a `javascript:` link, each with one issue and no code beside the schema. `test/consumers.test.ts`
+38. **Vite Doctor.** `markshape()` from `markshape/doctor` in a `doctor.config.ts` reports every issue of the project's `**/*.md` as one diagnostic: the code `MARKSHAPE0001` to `MARKSHAPE0021` in the order of `IssueCode`, the rule `markshape/<issue code>` or the issue's own `rule`, the file, the line and the column of the first character on it, the sentence up to the fix as the message, the `fix`, and a link to `/guide/issues#<issue code>`. With no option it loads `markshape.config.ts` from the project root as the CLI does, and `config` takes a path or the config itself. A file with no issue gives none. `test/doctor.test.ts`, which also pins the output in `examples/basic`
 
 ## Shape
 
@@ -205,6 +206,9 @@ type PropOptions<T> // one `{ type: PropType<T[K]>, required }` per key of T but
 // markshape/schema
 const REPORT_SCHEMA = "markshape/report@1"
 interface Report { schema: typeof REPORT_SCHEMA, files: number, blocks: number, issues: (Issue & { file: string })[] }
+
+// markshape/doctor — peer: vite-doctor
+markshape(options?: { config?: Config | string, include?: string, exclude?: readonly string[] }): DoctorExtension // default export; config defaults to markshape.config.ts in the project root, include to "**/*.md", exclude to node_modules and dist
 
 // CLI
 // markshape [...globs] [--config <path>] [--json]   globs default to "**/*.md" and skip node_modules; readerly's reader flags apply

@@ -59,7 +59,11 @@ export async function loadConfig(cwd: string, given: string | undefined): Promis
       `Run \`node ${path}\` to see where it fails.`,
     );
   }
-  const config = isRecord(module) ? module.default : undefined;
+  return readConfig(isRecord(module) ? module.default : undefined, path);
+}
+
+/** Checks a config object, from the file at `path` or handed over by a caller that names it so. */
+export function readConfig(config: unknown, path: string): Loaded {
   if (!isRecord(config)) {
     throw cannotRun(
       "config",
@@ -190,13 +194,15 @@ export async function check(
   config: Loaded,
   files: readonly string[],
   cwd: string,
+  // Vite Doctor records what a rule reads, so its extension reads through Doctor's file system.
+  read: (file: string) => string = (file) => readFileSync(file, "utf8"),
 ): Promise<Report> {
   const report: Report = { schema: REPORT_SCHEMA, files: files.length, blocks: 0, issues: [] };
   const fences = config.blocks.length === 0 ? undefined : await fenceAdapter();
   const byName = new Map(config.blocks.map((schema) => [schema.name, schema]));
 
   for (const file of files) {
-    const source = readFileSync(join(cwd, file), "utf8");
+    const source = read(join(cwd, file));
     const pairs: [BlockSchema, Block][] = [];
     if (fences) {
       const blocks = await fences.read(source, { file });
