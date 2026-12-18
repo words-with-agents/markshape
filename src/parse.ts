@@ -1347,12 +1347,7 @@ function readFragments(
 
   if (needFallbackRound && takenCount < children.length) {
     for (const [name, atom] of fragments) {
-      if (
-        atom.type === "array" ||
-        atom.type === "richText" ||
-        atom.optional ||
-        claimed.has(name)
-      ) {
+      if (atom.type === "array" || atom.type === "richText" || atom.optional || claimed.has(name)) {
         continue;
       }
       for (let i = 0; i < children.length; i++) {

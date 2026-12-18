@@ -263,79 +263,75 @@ export function comark(): ComarkAdapter {
     partial: boolean,
     data: Data | undefined,
   ): Promise<Block[]> {
-      if (!partial) {
-        cache = undefined;
-        return readFresh(source, file, false, data);
-      }
+    if (!partial) {
+      cache = undefined;
+      return readFresh(source, file, false, data);
+    }
 
-      // Incremental reuse of completed blocks inside a single streaming top-level fence.
-      // Reference link definitions (`]:`) anywhere in the document can affect earlier text.
-      if (!source.includes("]:")) {
-        if (
-          cache &&
-          cache.data === data &&
-          cache.file === file &&
-          source.startsWith(cache.committedPrefix)
-        ) {
-          if (source.length - cache.committedPrefix.length >= STREAM_COMMIT_THRESHOLD) {
-            const nextSplit = findSafeSplit(
-              source,
-              cache.committedPrefix.length,
+    // Incremental reuse of completed blocks inside a single streaming top-level fence.
+    // Reference link definitions (`]:`) anywhere in the document can affect earlier text.
+    if (!source.includes("]:")) {
+      if (
+        cache &&
+        cache.data === data &&
+        cache.file === file &&
+        source.startsWith(cache.committedPrefix)
+      ) {
+        if (source.length - cache.committedPrefix.length >= STREAM_COMMIT_THRESHOLD) {
+          const nextSplit = findSafeSplit(source, cache.committedPrefix.length, cache.openerColons);
+          if (nextSplit > cache.committedPrefix.length) {
+            const part = await commitChunk(
+              cache.opener,
               cache.openerColons,
+              source.slice(cache.committedPrefix.length, nextSplit),
+              data,
             );
-            if (nextSplit > cache.committedPrefix.length) {
-              const part = await commitChunk(
-                cache.opener,
-                cache.openerColons,
-                source.slice(cache.committedPrefix.length, nextSplit),
-                data,
-              );
-              if (part) {
-                cache.children = [...cache.children, ...part.children];
-                cache.comarkChildren = [...cache.comarkChildren, ...part.comarkChildren];
-                cache.committedPrefix = source.slice(0, nextSplit);
-              }
-            }
-          }
-          const blocks = await readWithCache(cache, source, file, data);
-          if (blocks) return blocks;
-          cache = undefined;
-        } else {
-          cache = undefined;
-          const openMatch = FENCE_OPENER.exec(source);
-          if (openMatch?.[1] && source.length - openMatch[0].length >= STREAM_COMMIT_THRESHOLD) {
-            const opener = openMatch[0];
-            const openerColons = openMatch[1].length;
-            const split = findSafeSplit(source, opener.length, openerColons);
-            if (split > opener.length) {
-              const part = await commitChunk(
-                opener,
-                openerColons,
-                source.slice(opener.length, split),
-                data,
-              );
-              if (part) {
-                cache = {
-                  opener,
-                  openerColons,
-                  committedPrefix: source.slice(0, split),
-                  data,
-                  file,
-                  children: part.children,
-                  comarkChildren: part.comarkChildren,
-                };
-                const blocks = await readWithCache(cache, source, file, data);
-                if (blocks) return blocks;
-                cache = undefined;
-              }
+            if (part) {
+              cache.children = [...cache.children, ...part.children];
+              cache.comarkChildren = [...cache.comarkChildren, ...part.comarkChildren];
+              cache.committedPrefix = source.slice(0, nextSplit);
             }
           }
         }
+        const blocks = await readWithCache(cache, source, file, data);
+        if (blocks) return blocks;
+        cache = undefined;
       } else {
         cache = undefined;
+        const openMatch = FENCE_OPENER.exec(source);
+        if (openMatch?.[1] && source.length - openMatch[0].length >= STREAM_COMMIT_THRESHOLD) {
+          const opener = openMatch[0];
+          const openerColons = openMatch[1].length;
+          const split = findSafeSplit(source, opener.length, openerColons);
+          if (split > opener.length) {
+            const part = await commitChunk(
+              opener,
+              openerColons,
+              source.slice(opener.length, split),
+              data,
+            );
+            if (part) {
+              cache = {
+                opener,
+                openerColons,
+                committedPrefix: source.slice(0, split),
+                data,
+                file,
+                children: part.children,
+                comarkChildren: part.comarkChildren,
+              };
+              const blocks = await readWithCache(cache, source, file, data);
+              if (blocks) return blocks;
+              cache = undefined;
+            }
+          }
+        }
       }
+    } else {
+      cache = undefined;
+    }
 
-      return readFresh(source, file, true, data);
+    return readFresh(source, file, true, data);
   }
 
   return {
