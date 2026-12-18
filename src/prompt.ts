@@ -1,4 +1,4 @@
-// `library`: the blocks an agent may write, and the instructions it reads before it writes one.
+// `prompt`: the instructions an agent reads before it writes a block.
 import {
   byFragment,
   shapesOf,
@@ -15,17 +15,15 @@ import { isRequired, isStandardSchema, jsonSchemaOf } from "./standard.ts";
 import type { Adapter } from "./types.ts";
 import { printBlock, toBlock } from "./write.ts";
 
-export interface Library {
-  readonly blocks: readonly BlockSchema[];
-  get(name: string): BlockSchema | undefined;
-  /** Markdown instructions, one section per block. `only` keeps the named blocks. */
-  prompt(options?: { only?: readonly string[]; adapter?: Adapter }): string;
-}
-
-/** Throws when an example does not parse, so a wrong example never reaches an agent. */
-export function library(blocks: readonly BlockSchema[]): Library {
-  const all = Object.freeze([...blocks]);
-  for (const schema of all) {
+/**
+ * Markdown instructions, one section per block. `only` keeps the named blocks. Throws when an
+ * example does not parse, so a wrong example never reaches an agent.
+ */
+export function prompt(
+  blocks: readonly BlockSchema[],
+  options?: { only?: readonly string[]; adapter?: Adapter },
+): string {
+  for (const schema of blocks) {
     for (const shape of shapesOf(schema)) {
       if (shape.example === undefined) continue;
       const result = safeParse(schema, toBlock(schema, shape.example));
@@ -35,15 +33,10 @@ export function library(blocks: readonly BlockSchema[]): Library {
       );
     }
   }
-  return Object.freeze({
-    blocks: all,
-    get: (name: string) => all.find((schema) => schema.name === name),
-    prompt: (options?: { only?: readonly string[]; adapter?: Adapter }) =>
-      all
-        .filter((schema) => !options?.only || options.only.includes(schema.name))
-        .map((schema) => blockPrompt(schema, options?.adapter))
-        .join("\n\n"),
-  });
+  return blocks
+    .filter((schema) => !options?.only || options.only.includes(schema.name))
+    .map((schema) => blockPrompt(schema, options?.adapter))
+    .join("\n\n");
 }
 
 function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string {
@@ -115,7 +108,7 @@ function range(atom: AtomView): string {
 /** The limits on a piece of text, such as ` of up to 40 words`. */
 function size(atom: AtomView): string {
   const words = limit(atom, "maxWords");
-  const characters = atom.type === "inline" ? "" : range(atom);
+  const characters = atom.type === "richText" ? "" : range(atom);
   const all = [
     ...(words === undefined ? [] : [`up to ${words} words`]),
     ...(characters === "" ? [] : [`${characters} characters`]),
@@ -133,7 +126,7 @@ function describeProp(name: string, prop: Prop): string {
   // The limits of a bound prop are those of the schema that reads what the binding gives.
   const read = atom.type === "bound" && atom.of ? view(atom.of) : atom;
   const actions: readonly ActionView[] = read.pipe ?? [];
-  const regex = actions.find((action) => action.type === "pattern")?.regex;
+  const regex = actions.find((action) => action.type === "regex")?.regex;
   const kind =
     atom.type === "bound"
       ? [`bound as \`:${name}="…"\``, ...(atom.of ? [describeScalar(read)] : [])].join(", ")
@@ -200,14 +193,14 @@ function describeFragment(atom: AtomView): string {
         : "";
       return `${optional}table${named}${free}${count === "" ? "" : ` and ${count} ${rows}`}`;
     }
-    case "child":
+    case "block":
       return `${optional}nested \`${atom.schema?.name ?? ""}\` block`;
-    case "children":
+    case "array":
       return `${count === "" ? "any number of" : count} nested \`${atom.schema?.name ?? ""}\` blocks`;
     case "code":
       return `${optional}${atom.lang ? `${atom.lang.map((lang) => `\`${lang}\``).join(" or ")} ` : ""}code block`;
-    case "rest": {
-      // Nothing has to be left over for the rest, unless a limit asks for it.
+    case "richText": {
+      // Nothing has to be left over for the rich text, unless a limit asks for it.
       const body = (limit(atom, "minLength") ?? 0) > 0 ? "body" : "optional body";
       if (!atom.blocks) return body;
       const names = atom.blocks.map((name) => `\`${name}\``).join(" or ");

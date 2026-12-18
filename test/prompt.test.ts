@@ -10,7 +10,7 @@ const Summary = m.block("summary", {
   props: {
     days: m.number(),
     loop: m.optional(m.boolean()),
-    code: m.pipe(m.string(), m.maxLength(4), m.pattern(/^[A-Z]+$/, "Write capitals.")),
+    code: m.pipe(m.string(), m.maxLength(4), m.regex(/^[A-Z]+$/, "Write capitals.")),
   },
   fragments: {
     title: m.optional(m.pipe(m.heading(m.text(), { depth: 3 }), m.maxLength(60))),
@@ -18,12 +18,12 @@ const Summary = m.block("summary", {
     legs: m.pipe(m.table({ leg: m.text(), km: m.number() }), m.minLength(1)),
     steps: m.pipe(m.list(m.text(), { ordered: true }), m.maxLength(5)),
     track: m.optional(m.code({ lang: "xml" })),
-    notes: m.pipe(m.rest(), m.minLength(1)),
+    notes: m.pipe(m.richText(), m.minLength(1)),
   },
 });
 
 test("prints the instructions of the launch post for the trail card", () => {
-  expect(m.library([TrailCard]).prompt()).toBe(
+  expect(m.prompt([TrailCard])).toBe(
     [
       "### `::trail-card`",
       "Trail name, then one stat per line as Label: value.",
@@ -41,7 +41,7 @@ test("prints the instructions of the launch post for the trail card", () => {
 });
 
 test("puts every limit in words", () => {
-  expect(m.library([Summary]).prompt()).toBe(
+  expect(m.prompt([Summary])).toBe(
     [
       "### `::summary`",
       "One short paragraph for the top of a route page.",
@@ -61,7 +61,7 @@ test("prints the JSON Schema of a Zod or Valibot prop, and says when it is optio
     },
   });
 
-  expect(m.library([Page]).prompt()).toBe(
+  expect(m.prompt([Page])).toBe(
     [
       "### `::page`",
       'Props: `links` (value with the JSON Schema `{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"}},"required":["label"]}}`), `tags` (optional value with the JSON Schema `{"type":"array","items":{"type":"string"}}`), `note` (optional value), `size` (value).',
@@ -70,11 +70,11 @@ test("prints the JSON Schema of a Zod or Valibot prop, and says when it is optio
 });
 
 test("prints every block, or only the named ones", () => {
-  const all = m.library([TrailCard, Summary]);
+  const all = [TrailCard, Summary];
 
-  expect(all.prompt().split("\n\n### ")).toHaveLength(2);
-  expect(all.prompt({ only: ["summary"] })).toBe(m.library([Summary]).prompt());
-  expect(all.prompt({ only: ["missing"] })).toBe("");
+  expect(m.prompt(all).split("\n\n### ")).toHaveLength(2);
+  expect(m.prompt(all, { only: ["summary"] })).toBe(m.prompt([Summary]));
+  expect(m.prompt(all, { only: ["missing"] })).toBe("");
 });
 
 test("writes the example through the adapter it is given", () => {
@@ -84,16 +84,8 @@ test("writes the example through the adapter it is given", () => {
     write: (block) => `# ${block.name}`,
   };
 
-  expect(m.library([TrailCard]).prompt({ adapter: files })).toContain("### `trail-card`\n");
-  expect(m.library([TrailCard]).prompt({ adapter: files })).toContain("```md\n# trail-card\n```");
-});
-
-test("gets a block by its name", () => {
-  const all = m.library([TrailCard, Summary]);
-
-  expect(all.blocks).toEqual([TrailCard, Summary]);
-  expect(all.get("summary")).toBe(Summary);
-  expect(all.get("missing")).toBeUndefined();
+  expect(m.prompt([TrailCard], { adapter: files })).toContain("### `trail-card`\n");
+  expect(m.prompt([TrailCard], { adapter: files })).toContain("```md\n# trail-card\n```");
 });
 
 test("throws when an example does not parse", () => {
@@ -102,7 +94,7 @@ test("throws when an example does not parse", () => {
     example: { stats: ["Distance: 8 km"] },
   });
 
-  expect(() => m.library([Broken])).toThrow(
+  expect(() => m.prompt([Broken])).toThrow(
     "The example of broken does not parse. broken, stats: it has 1 item and needs at least 2. Add 1 more.",
   );
 });

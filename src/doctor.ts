@@ -41,9 +41,9 @@ const titles: Record<IssueCode, string> = {
   "not-integer": "A number is not whole",
   "too-small": "A number is too small",
   "too-large": "A number is too large",
-  pattern: "A value does not match its pattern",
+  regex: "A value does not match its pattern",
   url: "A value is not a usable link",
-  custom: "A check of the schema failed",
+  check: "A check of the schema failed",
   "variant-unknown": "A prop matches no variant",
 };
 

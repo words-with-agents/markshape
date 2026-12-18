@@ -60,7 +60,7 @@ A prop that is not optional and is not there is a `prop-missing` issue. A prop t
 
 ## Fragments
 
-A fragment is one top-level Markdown node inside the block: a heading, a paragraph, a list, a table, a code block, an image, a link or a quote. Most fragment atoms take a part, which says how to read the inline content: `m.text()` gives a string with the marks dropped, and `m.inline()` gives nodes so bold and links reach the component. [Atoms](/guide/atoms) lists them all.
+A fragment is one top-level Markdown node inside the block: a heading, a paragraph, a list, a table, a code block, an image, a link or a quote. Most fragment atoms take a part, which says how to read the inline content: `m.text()` gives a string with the marks dropped, and `m.richText()` gives nodes so bold and links reach the component. [Atoms](/guide/atoms) lists them all.
 
 A prop and a fragment cannot share a name, because both land in the same object. `m.block` throws when they do:
 
@@ -70,7 +70,7 @@ card uses "title" for a prop and a fragment. Rename one: both land in the same o
 
 ## The claiming rule
 
-Fragments claim nodes by type, never by position. In schema order, each fragment takes the first unclaimed node it can read. `m.rest()` takes what is left, in document order. So a blank line, a moved paragraph, or the list written before the heading changes nothing.
+Fragments claim nodes by type, never by position. In schema order, each fragment takes the first unclaimed node it can read. `m.richText()` takes what is left, in document order. So a blank line, a moved paragraph, or the list written before the heading changes nothing.
 
 Two fragments of the same type claim in schema order: with `intro: m.paragraph()` and `lead: m.paragraph(m.text())`, the first paragraph is `intro` and the second is `lead`. With one paragraph, `lead` is the fragment that is missing.
 
@@ -82,7 +82,7 @@ snippet "Title", source: the code block is "py". Open it with ```ts.
 snippet "Title", steps: the list has bullets. Number its items, as in 1. and 2.
 ```
 
-A node no fragment claims, in a schema with no `m.rest()`, is a `content-unexpected` issue. A rest takes any nested block unless it [names the ones it takes](/guide/atoms#fragments).
+A node no fragment claims, in a schema with no `m.richText()`, is a `content-unexpected` issue. `m.richText()` takes any nested block unless it [names the ones it takes](/guide/atoms#fragments).
 
 ## Variants
 
@@ -127,7 +127,7 @@ export const Chart = m.block(
         props: { title: m.optional(m.string()) },
         fragments: { spec: m.code({ lang: "vega-lite" }) },
       },
-      m.custom(
+      m.check(
         ({ spec }) => spec.value.trim().startsWith("{"),
         "Write the spec as one JSON object.",
         { path: ["spec"] },
@@ -149,7 +149,7 @@ chart, spec: Write the spec as one JSON object.
 
 ## Nested blocks
 
-A block can hold other blocks. `m.child(schema)` reads the first nested block with the schema's name and `m.children(schema)` reads all of them, each with its own props and fragments.
+A block can hold other blocks. A block schema placed in `fragments` reads the first nested block with its name, and `m.array(schema)` reads all of them, each with its own props and fragments. `m.optional(schema)` is a nested block that may be left out.
 
 ```ts [routes.ts]
 import * as m from "markshape";
@@ -157,14 +157,14 @@ import * as m from "markshape";
 const Route = m.block("route", {
   description: "One route: its name, then what to expect.",
   props: { label: m.string() },
-  fragments: { body: m.rest() },
+  fragments: { body: m.richText() },
 });
 
 export const Routes = m.block("routes", {
   description: "Routes to pick from.",
   fragments: {
     title: m.heading(),
-    routes: m.pipe(m.children(Route), m.minLength(2)),
+    routes: m.pipe(m.array(Route), m.minLength(2)),
   },
 });
 ```
@@ -190,7 +190,7 @@ routes "Routes", route 2, label: the prop is missing. Add it to the block.
 routes "Routes", route 2, labl: the block has no such prop. Did you mean `label`?
 ```
 
-A required `m.child` that is not there says what to add and where:
+A nested block that is not optional and not there says what to add and where:
 
 ```txt
 hero "Marmot Ridge", lead: the route block is missing. Add a nested route block after the heading.
@@ -200,7 +200,7 @@ The instructions, the JSON Schema and the props of the three renderers follow th
 
 ## Block checks
 
-An action on an atom sees one value. A rule about two of them goes on the block: `m.pipe(block, ...actions)` runs each `m.custom` on the whole output.
+An action on an atom sees one value. A rule about two of them goes on the block: `m.pipe(block, ...actions)` runs each `m.check` on the whole output.
 
 ```ts [stage.ts]
 import * as m from "markshape";
@@ -210,7 +210,7 @@ export const Stage = m.pipe(
     props: { from: m.number(), to: m.number() },
     fragments: { title: m.heading() },
   }),
-  m.custom(
+  m.check(
     (stage) => stage.from < stage.to,
     (stage) => `Write a \`to\` above ${stage.from}.`,
     { path: ["to"] },
@@ -233,7 +233,7 @@ stage "Marmot Ridge", to: Write a `to` above 12.
 
 `::stage{from="12"}` gives the missing `to` alone. A check that destructures its argument reads every key it names, so write `(stage) => …` when a check can answer from the first key.
 
-Every check runs, so a check that depends on an earlier one must test for it itself. A check that throws does not stop the read: it is a `custom` issue that names the check by its `id`, as in ``stage "Marmot Ridge": the check `in-order` threw "no stage".`` The result of `m.pipe` is still a block: `safeParse`, `write`, `library` and the renderers take it.
+Every check runs, so a check that depends on an earlier one must test for it itself. A check that throws does not stop the read: it is a `check` issue that names the check by its `id`, as in ``stage "Marmot Ridge": the check `in-order` threw "no stage".`` The result of `m.pipe` is still a block: `safeParse`, `write`, `library` and the renderers take it.
 
 ## Front matter alone
 

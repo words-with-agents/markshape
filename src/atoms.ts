@@ -17,7 +17,8 @@ import type {
   Shape,
   ShapeOutput,
 } from "./model.ts";
-import type { Nodes, Rest } from "./types.ts";
+import { view } from "./model.ts";
+import type { Nodes } from "./types.ts";
 
 export function string(): Scalar<string> {
   return Object.freeze({ kind: "scalar", type: "string" });
@@ -62,11 +63,6 @@ export function text(): Part<string> {
   return Object.freeze({ kind: "part", type: "text" });
 }
 
-/** The inline content as nodes, so bold and links reach the component. */
-export function inline(): Part<Nodes> {
-  return Object.freeze({ kind: "part", type: "inline" });
-}
-
 /** Splits the inline content at the separator, `":"` by default: n keys split at the first n-1. */
 export function entry<S extends Record<string, Part<unknown>>>(
   shape: S,
@@ -95,7 +91,7 @@ export function heading<P extends Part<unknown> = Part<string>>(
 export function paragraph<P extends Part<unknown> = Part<Nodes>>(
   part?: P,
 ): Fragment<InferOutput<P>> {
-  return Object.freeze({ kind: "fragment", type: "paragraph", part: part ?? inline() });
+  return Object.freeze({ kind: "fragment", type: "paragraph", part: part ?? richText() });
 }
 
 export function list<P extends Part<unknown> = Part<Nodes>>(
@@ -105,7 +101,7 @@ export function list<P extends Part<unknown> = Part<Nodes>>(
   return Object.freeze({
     kind: "fragment",
     type: "list",
-    part: item ?? inline(),
+    part: item ?? richText(),
     ordered: options?.ordered,
   });
 }
@@ -142,16 +138,11 @@ export function table(
   });
 }
 
-/** One nested block of the schema's name, read by that schema. */
-export function child<S extends BlockSchema>(schema: S): Fragment<InferOutput<S>, InferFailed<S>> {
-  return Object.freeze({ kind: "fragment", type: "child", schema });
-}
-
 /** Every nested block of the schema's name, in document order. None is an empty list. */
-export function children<S extends BlockSchema>(
+export function array<S extends BlockSchema>(
   schema: S,
 ): Fragment<InferOutput<S>[], InferFailed<S>[]> {
-  return Object.freeze({ kind: "fragment", type: "children", schema });
+  return Object.freeze({ kind: "fragment", type: "array", schema });
 }
 
 export function code(options?: { lang?: string | readonly string[] }): Fragment<{
@@ -188,31 +179,43 @@ export function quote(): Fragment<Nodes> {
 }
 
 /**
- * Every node no other fragment claimed, in document order. With `blocks`, a nested block left in
- * the rest must have one of those names: `[]` takes none. Any other is `block-unknown`.
+ * Nodes, so bold and links reach the component. As a part it is the inline content. As a fragment
+ * it is every node no other fragment claimed, in document order: with `blocks`, a nested block
+ * left there must have one of those names, and `[]` takes none. Any other is `block-unknown`.
  */
-export function rest(options?: { blocks?: readonly string[] }): Fragment<Rest> {
+export function richText(options?: { blocks?: readonly string[] }): Atom<"richText", Nodes> {
   const blocks = options?.blocks;
   return Object.freeze({
-    kind: "fragment",
-    type: "rest",
+    kind: "richText",
+    type: "richText",
     blocks: blocks === undefined ? undefined : Object.freeze([...blocks]),
   });
 }
 
-/** Without a fallback the output may be `undefined`; with one it never is. */
+/** The kind of an optional atom: a block schema becomes the fragment that claims one nested block. */
+type Wrapped<K extends Kind> = K extends "block" ? "fragment" : K;
+
+/**
+ * Without a fallback the output may be `undefined`; with one it never is. A block schema is the
+ * optional nested block of its name.
+ */
 export function optional<K extends Kind, O, F = O>(
   schema: Atom<K, O, F>,
-): Atom<K, O | undefined, F | undefined>;
+): Atom<Wrapped<K>, O | undefined, F | undefined>;
 export function optional<K extends Kind, O, F = O>(
   schema: Atom<K, O, F>,
   fallback: NoInfer<O>,
-): Atom<K, O, F>;
+): Atom<Wrapped<K>, O, F>;
 export function optional<K extends Kind, O, F = O>(
   schema: Atom<K, O, F>,
   fallback?: O,
-): Atom<K, O | undefined, F | undefined> {
-  return Object.freeze({ ...schema, optional: true as const, fallback });
+): Atom<Kind, O | undefined, F | undefined> {
+  // SAFETY: `view` changes a block schema alone, into the fragment that gives that schema's output.
+  return Object.freeze({ ...view(schema), optional: true as const, fallback }) as Atom<
+    Kind,
+    O | undefined,
+    F | undefined
+  >;
 }
 
 /** What the actions of a `pipe` see: an atom's or a block's output, or that of one shape of a variant. */
@@ -264,12 +267,12 @@ export function maxValue(value: number): Action<number> {
  * `fix` ends the message, so it says what to write. As a function it gets the value that failed.
  * `id` is the issue's `rule`, which tells a consumer which of its patterns failed.
  */
-export function pattern(
+export function regex(
   regex: RegExp,
   fix: string | ((value: string) => string),
   options?: { id?: string },
 ): Action<string> {
-  return Object.freeze({ kind: "action", type: "pattern", regex, fix, id: options?.id });
+  return Object.freeze({ kind: "action", type: "regex", regex, fix, id: options?.id });
 }
 
 /** `http`, `https`, `mailto` or a path. Never `javascript:`. */
@@ -281,8 +284,8 @@ export function url(): Action<string> {
  * The sentence of a prop or a fragment that is missing: `fix` is the `fix` of its `prop-missing`
  * or `fragment-missing` issue, and `id` its `rule`.
  */
-export function required(fix: string, options?: { id?: string }): Action<unknown> {
-  return Object.freeze({ kind: "action", type: "required", fix, id: options?.id });
+export function missing(fix: string, options?: { id?: string }): Action<unknown> {
+  return Object.freeze({ kind: "action", type: "missing", fix, id: options?.id });
 }
 
 type Path = readonly (string | number)[];
@@ -295,14 +298,14 @@ type Path = readonly (string | number)[];
  * here. A check on a string, a number or a boolean gives that value as `received`, and gets the
  * text it was read from as `raw`, which tells `+5` from `5`.
  */
-export function custom<I>(
+export function check<I>(
   check: (value: I, source: CheckSource) => boolean | readonly CheckIssue[],
   fix: string | ((value: I) => string),
   options?: { id?: string; path?: Path | ((value: I) => Path) },
 ): Action<I> {
   return Object.freeze({
     kind: "action",
-    type: "custom",
+    type: "check",
     check,
     fix,
     id: options?.id,

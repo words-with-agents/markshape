@@ -1,4 +1,4 @@
-// Addition 8 of SPEC.md's nested blocks: `child` and `children`, read through the Comark adapter,
+// Addition 8 of SPEC.md's nested blocks: a block schema as a fragment and `array`, read through the Comark adapter,
 // then written, described and drawn from the same schema.
 import { createElement } from "react";
 import type { ReactNode } from "react";
@@ -19,15 +19,15 @@ import { paragraph, strong } from "./fixtures/trail-card.ts";
 const tab = {
   description: "One route: its name, then what to expect.",
   props: { label: m.string() },
-  fragments: { body: m.rest() },
+  fragments: { body: m.richText() },
 };
 const Tab = m.block("tab", tab);
 const Tabs = m.block("tabs", {
   description: "Routes to pick from.",
   fragments: {
     title: m.heading(),
-    lead: m.optional(m.child(Tab)),
-    tabs: m.pipe(m.children(m.block("route", tab)), m.minLength(2)),
+    lead: m.optional(Tab),
+    tabs: m.pipe(m.array(m.block("route", tab)), m.minLength(2)),
   },
   example: {
     title: "Routes",
@@ -71,7 +71,7 @@ async function parse(markdown: string): Promise<m.Result<Routes, m.InferFailed<t
   return m.safeParse(Tabs, block ?? { name: "tabs", props: {}, children: [] });
 }
 
-test("reads one nested block with `child` and every one with `children`", async () => {
+test("reads one nested block with a block schema and every one with `array`", async () => {
   expect(await parse(source)).toEqual({ success: true, output: routes, issues: [], pending: [] });
 });
 
@@ -98,7 +98,7 @@ test("tells a nested block's issue from its parent, with the path into the outpu
 
 test("counts the nested blocks, and says what a missing one is and where it goes", async () => {
   const one = await parse('::tabs\n## Routes\n\n:::route{label="Short"}\nTwo hours.\n:::\n::');
-  const Hero = m.block("hero", { fragments: { title: m.heading(), lead: m.child(Tab) } });
+  const Hero = m.block("hero", { fragments: { title: m.heading(), lead: Tab } });
   const [hero] = await adapter.read("::hero\n## Marmot Ridge\n::");
   const [broken] = await adapter.read("::hero\n## Marmot Ridge\n\n:::tab\nGo early.\n:::\n::");
 
@@ -135,7 +135,7 @@ test("writes nested blocks back as fences one level deeper", async () => {
 });
 
 test("describes a nested block under its parent", () => {
-  expect(m.library([Tabs]).prompt()).toBe(
+  expect(m.prompt([Tabs])).toBe(
     [
       "### `::tabs`",
       "Routes to pick from.",
@@ -236,7 +236,7 @@ test("svelte draws the body of each nested block with `Nodes`", () => {
 });
 
 test("keeps a nested block that has an issue, and a parent check reads the keys that are sound", () => {
-  const Mark = m.block("mark", { props: { at: m.string() }, fragments: { note: m.rest() } });
+  const Mark = m.block("mark", { props: { at: m.string() }, fragments: { note: m.richText() } });
   const mark = (props: Record<string, unknown>): m.Node => ({
     type: "block",
     attrs: { name: "mark", props },
@@ -245,8 +245,8 @@ test("keeps a nested block that has an issue, and a parent check reads the keys 
   const read = (schema: m.BlockSchema, ...children: m.Node[]): m.Result<unknown> =>
     m.safeParse(schema, { name: schema.name, props: {}, children });
   const Many = m.pipe(
-    m.block("chart", { fragments: { marks: m.children(Mark) } }),
-    m.custom(
+    m.block("chart", { fragments: { marks: m.array(Mark) } }),
+    m.check(
       ({ marks }) =>
         marks.flatMap((one, index) =>
           one.at === "x"
@@ -274,12 +274,12 @@ test("keeps a nested block that has an issue, and a parent check reads the keys 
       "chart, mark 1, bogus: the block has no such prop. Remove it, or use one of at.",
       undefined,
     ],
-    ["custom", ["marks", 1, "at"], "chart, mark 2, at: Copy a row.", "y"],
-    ["custom", ["marks", 2, "at"], "chart, mark 3, at: Copy a row.", "z"],
+    ["check", ["marks", 1, "at"], "chart, mark 2, at: Copy a row.", "y"],
+    ["check", ["marks", 2, "at"], "chart, mark 3, at: Copy a row.", "z"],
   ]);
   // A check that reads the key a nested block got wrong is left out, as for a key of its own.
   expect(read(Many, mark({ at: 3 })).issues.map(({ code }) => code)).toEqual(["prop-invalid"]);
 
-  const One = m.block("chart", { fragments: { mark: m.child(Mark) } });
+  const One = m.block("chart", { fragments: { mark: Mark } });
   expect(read(One, mark({ at: "x", bogus: "1" })).output).toEqual({ mark: { at: "x", note: [] } });
 });

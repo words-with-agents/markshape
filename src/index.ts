@@ -1,33 +1,31 @@
 // `markshape`: the core. It reads `Block`s that an adapter made, so it imports no parser and no framework.
 export {
+  array,
   boolean,
   bound,
-  child,
-  children,
+  check,
   code,
-  custom,
-  flag,
-  integer,
-  maxValue,
-  minValue,
   entry,
+  flag,
   heading,
   image,
-  inline,
+  integer,
   link,
   list,
   maxLength,
+  maxValue,
   maxWords,
   minLength,
+  minValue,
+  missing,
   number,
   optional,
   paragraph,
-  pattern,
   picklist,
   pipe,
   quote,
-  required,
-  rest,
+  regex,
+  richText,
   string,
   table,
   text,
@@ -51,7 +49,7 @@ export type {
   Variant,
 } from "./model.ts";
 export { nodesOf, safeParse } from "./parse.ts";
-export { library, type Library } from "./prompt.ts";
+export { prompt } from "./prompt.ts";
 export type { StandardSchemaV1 } from "./standard.ts";
 export { stringify } from "./stringify.ts";
 export { write } from "./write.ts";
@@ -63,6 +61,6 @@ export type {
   Node,
   NodeType,
   Nodes,
-  Rest,
   Result,
+  RichText,
 } from "./types.ts";

@@ -128,7 +128,7 @@ test("every fragment atom writes a node that reads back", () => {
 });
 
 test("writes a nested block with one more colon", () => {
-  const Wrapper = m.block("wrapper", { fragments: { body: m.rest() } });
+  const Wrapper = m.block("wrapper", { fragments: { body: m.richText() } });
   const inner: m.Node = {
     type: "block",
     attrs: { name: "badge", props: { tone: "new" } },

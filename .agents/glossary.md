@@ -32,8 +32,8 @@ What: A limit added to an atom with `pipe()`, such as `minLength(1)`.
 ## Variant
 What: A block whose shape depends on the value of one prop.
 
-## Rest
-What: The Markdown no other fragment claimed. It is the only content that reaches the component's slot.
+## Rich text
+What: Markdown kept as nodes, so bold and links reach the component. As a fragment it is the Markdown no other fragment claimed, the only content that reaches the component's slot.
 
 ## Node
 What: One element of the neutral tree that adapters produce and the core reads.

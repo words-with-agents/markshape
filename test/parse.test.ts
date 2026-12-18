@@ -58,14 +58,14 @@ test("fills a default and leaves an optional prop out", () => {
   });
 });
 
-test("gives the rest in document order and marks it for the renderers", () => {
+test("gives the rich text in document order and marks it for the renderers", () => {
   const note = paragraph("Bring water.");
   const card = marmotRidge();
   card.children.unshift(note);
   const { output } = m.safeParse(TrailCard, card);
 
   expect(output.body).toEqual([note, map]);
-  expect(output.body?.["~rest"]).toBe(true);
+  expect(output.body?.["~richText"]).toBe(true);
 });
 
 test("throws when a prop and a fragment share a name", () => {
@@ -107,15 +107,15 @@ const Range = m.pipe(
     props: { from: m.number(), to: m.number() },
     fragments: { steps: m.list(m.text()) },
   }),
-  m.custom(
+  m.check(
     (range) => range.from < range.to,
     (range) => `Write a \`to\` above ${range.from}.`,
     { path: ["to"] },
   ),
-  m.custom((range) => !range.steps.includes("TODO"), "Replace TODO with the step.", {
+  m.check((range) => !range.steps.includes("TODO"), "Replace TODO with the step.", {
     path: (range) => ["steps", range.steps.indexOf("TODO")],
   }),
-  m.custom((range) => range.steps.length <= range.to, "Write fewer steps than `to`."),
+  m.check((range) => range.steps.length <= range.to, "Write fewer steps than `to`."),
 );
 
 test("checks a whole block on its output and places each issue", () => {
@@ -129,7 +129,7 @@ test("checks a whole block on its output and places each issue", () => {
   const { issues, output } = m.safeParse(Range, range({ from: 5, to: 2 }, "One", "TODO", "Three"));
   expect(issues).toEqual([
     {
-      code: "custom",
+      code: "check",
       message: "range, to: Write a `to` above 5.",
       path: ["to"],
       block: "range",
@@ -138,7 +138,7 @@ test("checks a whole block on its output and places each issue", () => {
       fix: "Write a `to` above 5.",
     },
     {
-      code: "custom",
+      code: "check",
       message: "range, steps item 2: Replace TODO with the step.",
       path: ["steps", 1],
       block: "range",
@@ -147,7 +147,7 @@ test("checks a whole block on its output and places each issue", () => {
       fix: "Replace TODO with the step.",
     },
     {
-      code: "custom",
+      code: "check",
       message: "range: Write fewer steps than `to`.",
       path: [],
       block: "range",
@@ -202,21 +202,21 @@ test("a check that throws is an issue that names the check, and the other checks
         size: m.optional(
           m.pipe(
             m.number(),
-            m.custom((): boolean => {
+            m.check((): boolean => {
               throw new TypeError("no size");
             }, "Never."),
           ),
         ),
       },
     }),
-    m.custom(
+    m.check(
       (): boolean => {
         throw new RangeError("mine");
       },
       "Never.",
       { id: "in-range" },
     ),
-    m.custom(() => false, "Write less."),
+    m.check(() => false, "Write less."),
   );
   const { output, issues } = m.safeParse(Broken, {
     name: "broken",
@@ -226,31 +226,31 @@ test("a check that throws is an issue that names the check, and the other checks
 
   expect(issues.map(({ code, rule, path, message }) => [code, rule, path, message])).toEqual([
     [
-      "custom",
+      "check",
       undefined,
       ["size"],
       'broken, size: a check threw "no size". Fix the check in the schema: it returns what it finds and does not throw.',
     ],
     [
-      "custom",
+      "check",
       "in-range",
       [],
       'broken: the check `in-range` threw "mine". Fix the check in the schema: it returns what it finds and does not throw.',
     ],
-    ["custom", undefined, [], "broken: Write less."],
+    ["check", undefined, [], "broken: Write less."],
   ]);
   expect(output).toEqual({});
 });
 
 test("gives the nodes each fragment of an output claimed", () => {
-  const Tab = m.block("tab", { fragments: { label: m.heading(), body: m.rest() } });
+  const Tab = m.block("tab", { fragments: { label: m.heading(), body: m.richText() } });
   const Tabs = m.block("tabs", {
     props: { tone: m.optional(m.string()) },
     fragments: {
       title: m.heading(),
       code: m.optional(m.code()),
-      tabs: m.children(Tab),
-      notes: m.rest(),
+      tabs: m.array(Tab),
+      notes: m.richText(),
     },
   });
   const tab = (label: string): m.Node => ({
@@ -304,7 +304,7 @@ test("two fragments of one atom bind the first and the second node, in source or
       title: m.heading(m.text(), { depth: 2 }),
       intro: m.optional(m.paragraph(m.text())),
       aside: m.heading(m.text(), { depth: 2 }),
-      body: m.rest(),
+      body: m.richText(),
     },
   });
   const read = (...children: m.Node[]) => m.safeParse(Pair, { name: "pair", props: {}, children });
@@ -313,7 +313,7 @@ test("two fragments of one atom bind the first and the second node, in source or
   expect(both.success).toBe(true);
   expect(both.output).toMatchObject({ title: "One", intro: "Intro.", aside: "Two" });
   expect(m.nodesOf(both.output, "aside")).toEqual([heading("Two")]);
-  // A third heading is nobody's, so it stays in the rest.
+  // A third heading is nobody's, so it stays in the rich text.
   expect(read(heading("One"), heading("Two"), heading("Three")).output.body).toEqual([
     heading("Three"),
   ]);
@@ -343,8 +343,8 @@ test("two fragments of one atom bind the first and the second node, in source or
   ).toMatchObject({ success: true, output: { title: "One" } });
 });
 
-test("a rest that names its blocks refuses any other, and keeps it out of the output", () => {
-  const Note = m.block("note", { fragments: { body: m.rest() } });
+test("rich text that names its blocks refuses any other, and keeps it out of the output", () => {
+  const Note = m.block("note", { fragments: { body: m.richText() } });
   const nested = (name: string): m.Node => ({
     type: "block",
     attrs: { name, props: {} },
@@ -354,8 +354,8 @@ test("a rest that names its blocks refuses any other, and keeps it out of the ou
     m.block("card", {
       fragments: {
         title: m.heading(),
-        notes: m.children(Note),
-        body: m.rest(blocks === undefined ? undefined : { blocks }),
+        notes: m.array(Note),
+        body: m.richText(blocks === undefined ? undefined : { blocks }),
       },
     });
   const children = [
@@ -368,7 +368,7 @@ test("a rest that names its blocks refuses any other, and keeps it out of the ou
   const read = (blocks?: readonly string[], partial = false) =>
     m.safeParse(Card(blocks), { name: "card", props: {}, children }, { partial });
 
-  // Without the option the rest takes any block, as before.
+  // Without the option the rich text takes any block, as before.
   expect(read().success).toBe(true);
   expect(read().output.body).toEqual([paragraph("Text."), nested("other"), nested("tip")]);
 
@@ -400,8 +400,8 @@ test("a rest that names its blocks refuses any other, and keeps it out of the ou
   ]);
 
   // With no block to name, the fix is to remove it; a name a letter away gets a hint.
-  const Plain = m.block("plain", { fragments: { body: m.rest({ blocks: [] }) } });
-  const Hint = m.block("hint", { fragments: { body: m.rest({ blocks: ["tip"] }) } });
+  const Plain = m.block("plain", { fragments: { body: m.richText({ blocks: [] }) } });
+  const Hint = m.block("hint", { fragments: { body: m.richText({ blocks: ["tip"] }) } });
   const bare = { name: "x", props: {}, children: [nested("tipp")] };
   expect(m.safeParse(Plain, bare).issues[0]?.fix).toBe(
     "Remove it: this block takes no nested block.",
@@ -413,10 +413,10 @@ test("a rest that names its blocks refuses any other, and keeps it out of the ou
   expect(streamed.issues).toEqual([]);
   expect(streamed.pending).toEqual(["body"]);
 
-  expect(m.library([Card([]), Card(["tip", "aside"]), Card()]).prompt()).toContain(
+  expect(m.prompt([Card([]), Card(["tip", "aside"]), Card()])).toContain(
     "optional body with no nested block (`body`)",
   );
-  expect(m.library([Card(["tip", "aside"])]).prompt()).toContain(
+  expect(m.prompt([Card(["tip", "aside"])])).toContain(
     "optional body with only `tip` or `aside` blocks nested (`body`)",
   );
 });

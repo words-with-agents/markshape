@@ -6,7 +6,7 @@ import { TrailCard } from "./trail-card.ts";
 const Question = m.block("question", {
   fragments: {
     title: m.heading(m.text(), { depth: 2 }),
-    answer: m.pipe(m.rest(), m.minLength(1)),
+    answer: m.pipe(m.richText(), m.minLength(1)),
   },
 });
 

@@ -6,15 +6,15 @@ navigation.group: Tasks
 icon: i-lucide-scroll-text
 ---
 
-`m.library(blocks)` groups your schemas. Its `prompt()` method returns Markdown that tells an agent how to write each block.
+`m.prompt(blocks)` returns Markdown that tells an agent how to write each block.
 
 ```ts [prompt.ts]
 import * as m from "markshape";
 import { Hut } from "./hut.ts";
 import { TrailCard } from "./trail-card.ts";
 
-const library = m.library([TrailCard, Hut]);
-console.log(library.prompt());
+const blocks = [TrailCard, Hut];
+console.log(m.prompt(blocks));
 ```
 
 ````txt [Output]
@@ -39,7 +39,7 @@ Each section has the block's `description`, one line for the props, one for the 
 
 ## Add an example
 
-Give the schema an `example`, written as data of its output type. `prompt()` writes it as Markdown with [`m.write`](/guide/writing).
+Give the schema an `example`, written as data of its output type. `m.prompt` writes it as Markdown with [`m.write`](/guide/writing).
 
 ```ts [trail-card.ts]
 export const TrailCard = m.block("trail-card", {
@@ -62,7 +62,7 @@ export const TrailCard = m.block("trail-card", {
 });
 ```
 
-`m.library` parses every example when you call it, and throws when one breaks its own schema. An agent never reads an example that fails the check.
+`m.prompt` parses every example when you call it, and throws when one breaks its own schema. An agent never reads an example that fails the check.
 
 ```txt
 The example of short does not parse. short "Too long", title: it has 8 characters and the limit is 3. Remove 5.
@@ -73,7 +73,7 @@ The example of short does not parse. short "Too long", title: it has 8 character
 `only` takes block names.
 
 ```ts
-library.prompt({ only: ["trail-card"] });
+m.prompt(blocks, { only: ["trail-card"] });
 ```
 
 ## Blocks that are files
@@ -83,7 +83,7 @@ By default the heading and the example use Comark fence syntax. Pass an adapter 
 ```ts
 import { markdown } from "markshape/markdown";
 
-library.prompt({ only: ["trail-card"], adapter: markdown({ name: "trail-card" }) });
+m.prompt(blocks, { only: ["trail-card"], adapter: markdown({ name: "trail-card" }) });
 ```
 
 ````txt [Output]
@@ -119,14 +119,6 @@ A weather warning or a tip: one heading.
 Props: `type` (`"weather"` | `"tip"`).
 Fragments: heading (`title`).
 ```
-
-## The rest of the library
-
-| Member | Returns |
-| --- | --- |
-| `library.blocks` | the schemas, in the order given |
-| `library.get(name)` | the schema with that name, or `undefined` |
-| `library.prompt(options?)` | the instructions, as above |
 
 ## Next
 

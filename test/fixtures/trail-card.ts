@@ -10,11 +10,11 @@ export const TrailCard = m.block("trail-card", {
   fragments: {
     title: m.heading(),
     stats: m.pipe(
-      m.list(m.entry({ label: m.text(), value: m.inline() })),
+      m.list(m.entry({ label: m.text(), value: m.richText() })),
       m.minLength(1),
       m.maxLength(4),
     ),
-    body: m.rest(),
+    body: m.richText(),
   },
   example: {
     href: "/routes/marmot-ridge",

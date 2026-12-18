@@ -11,7 +11,7 @@ test("InferOutput gives the flat object of the spec", () => {
     variant: "plain" | "outline";
     title: string;
     stats: { label: string; value: m.Nodes }[];
-    body: m.Rest;
+    body: m.RichText;
   }>();
 });
 
@@ -30,14 +30,14 @@ test("InferInput takes a plain node list where the output has Rest", () => {
 
   const Page = m.block("page", {
     props: { tags: v.array(v.string()) },
-    fragments: { notes: m.optional(m.rest()) },
+    fragments: { notes: m.optional(m.richText()) },
   });
   expectTypeOf<m.InferInput<typeof Page>>().toEqualTypeOf<{ tags: string[]; notes?: m.Nodes }>();
 });
 
 test("each atom infers its output", () => {
   expectTypeOf<m.InferOutput<ReturnType<typeof m.number>>>().toEqualTypeOf<number>();
-  expectTypeOf(m.heading(m.inline())).toEqualTypeOf<m.Fragment<m.Nodes>>();
+  expectTypeOf(m.heading(m.richText())).toEqualTypeOf<m.Fragment<m.Nodes>>();
   expectTypeOf(m.list()).toEqualTypeOf<m.Fragment<m.Nodes[]>>();
   expectTypeOf(m.list(m.picklist(["easy", "hard"]))).toEqualTypeOf<
     m.Fragment<("easy" | "hard")[]>
@@ -49,12 +49,12 @@ test("each atom infers its output", () => {
   expectTypeOf(m.flag(m.picklist(["x", "y"]))).toEqualTypeOf<m.Scalar<boolean | "x" | "y">>();
   expectTypeOf(m.bound(m.number())).toEqualTypeOf<m.Scalar<number>>();
   expectTypeOf(m.bound()).toEqualTypeOf<m.Scalar<unknown>>();
-  expectTypeOf(m.rest({ blocks: ["note"] })).toEqualTypeOf<m.Fragment<m.Rest>>();
-  // `required` fits any pipe, and a check gets the text its value was read from.
-  expectTypeOf(m.pipe(m.code(), m.required("Add the code."))).toEqualTypeOf(m.code());
+  expectTypeOf(m.richText({ blocks: ["note"] })).toEqualTypeOf<m.Atom<"richText", m.Nodes>>();
+  // `missing` fits any pipe, and a check gets the text its value was read from.
+  expectTypeOf(m.pipe(m.code(), m.missing("Add the code."))).toEqualTypeOf(m.code());
   m.pipe(
     m.number(),
-    m.custom((value, { raw }) => {
+    m.check((value, { raw }) => {
       expectTypeOf(value).toEqualTypeOf<number>();
       expectTypeOf(raw).toEqualTypeOf<string | undefined>();
       return true;
@@ -71,9 +71,9 @@ test("each atom infers its output", () => {
 test("a pipe takes only the actions that fit its value", () => {
   m.pipe(
     m.number(),
-    m.custom((value) => value > 0, "Write a number above zero."),
+    m.check((value) => value > 0, "Write a number above zero."),
   );
-  m.pipe(m.rest(), m.maxWords(200), m.minLength(1));
+  m.pipe(m.richText(), m.maxWords(200), m.minLength(1));
   // @ts-expect-error A number has no length.
   m.pipe(m.number(), m.minLength(1));
   // @ts-expect-error A list is not a URL.
@@ -138,25 +138,25 @@ test("safeParse narrows on success, and a block is a Standard Schema of its outp
 test("a failed read types a nested block as it is kept: any key may be absent", () => {
   const Mark = m.block("annotation", {
     props: { x: m.number(), color: m.optional(m.string()) },
-    fragments: { note: m.rest() },
+    fragments: { note: m.richText() },
   });
   const Shot = m.block("screenshot", {
     props: { src: m.string() },
     fragments: {
-      annotations: m.pipe(m.children(Mark), m.minLength(1)),
-      lead: m.optional(m.child(Mark)),
+      annotations: m.pipe(m.array(Mark), m.minLength(1)),
+      lead: m.optional(Mark),
       stats: m.list(m.entry({ label: m.text(), value: m.number() })),
       code: m.code(),
     },
   });
-  type Kept = { x?: number; color?: string; note?: m.Rest };
+  type Kept = { x?: number; color?: string; note?: m.RichText };
   const result = m.safeParse(Shot, { name: "screenshot", props: {}, children: [] });
 
   if (result.success) {
     expectTypeOf(result.output).toEqualTypeOf<m.InferOutput<typeof Shot>>();
     expectTypeOf(result.output.annotations[0]!.x).toEqualTypeOf<number>();
     expectTypeOf(result.output.lead).toEqualTypeOf<
-      { x: number; color?: string; note: m.Rest } | undefined
+      { x: number; color?: string; note: m.RichText } | undefined
     >();
   } else {
     expectTypeOf(result.output).toEqualTypeOf<m.InferFailed<typeof Shot>>();
@@ -182,7 +182,7 @@ test("a failed read types a nested block as it is kept: any key may be absent", 
   const Notice = m.block(
     "notice",
     m.variant("type", [
-      { props: { type: m.picklist(["closed"]) }, fragments: { mark: m.child(Mark) } },
+      { props: { type: m.picklist(["closed"]) }, fragments: { mark: Mark } },
       { props: { type: m.picklist(["tip"]) }, fragments: { title: m.heading() } },
     ]),
   );

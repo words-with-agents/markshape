@@ -75,7 +75,7 @@ test("a single-file component takes its props from the schema with propsOf", () 
   expect(script).toContain("_toDisplayString(_ctx.title)");
 });
 
-test("propsOf declares every prop and fragment but the rest", () => {
+test("propsOf declares every prop and fragment but the rich text", () => {
   expect(propsOf(TrailCardSchema)).toEqual({
     href: { type: String, required: false },
     variant: { type: String, required: false, default: "plain" },

@@ -1,9 +1,10 @@
 // The types of a schema. A schema is a frozen plain object, so everything `safeParse`, `write`,
 // `prompt` and `toJsonSchema` need is a readable field of it.
 import { isStandardSchema, type StandardProps, type StandardSchemaV1 } from "./standard.ts";
-import type { Block, Nodes, Rest } from "./types.ts";
+import type { Block, Nodes, RichText } from "./types.ts";
 
-export type Kind = "scalar" | "part" | "fragment" | "block";
+/** `richText` is the kind of the one atom that is a part and a fragment. */
+export type Kind = "scalar" | "part" | "fragment" | "richText" | "block";
 
 export interface Schema<K extends Kind, Output, Failed = Output> {
   readonly kind: K;
@@ -25,9 +26,9 @@ export interface Atom<K extends Kind, Output, Failed = Output> extends Schema<K,
 /** A prop, or a part. */
 export type Scalar<Output> = Atom<"scalar", Output>;
 /** Reads the inline content of a fragment. */
-export type Part<Output> = Atom<"part" | "scalar", Output>;
+export type Part<Output> = Atom<"part" | "scalar" | "richText", Output>;
 /** Claims top-level nodes. */
-export type Fragment<Output, Failed = Output> = Atom<"fragment", Output, Failed>;
+export type Fragment<Output, Failed = Output> = Atom<"fragment" | "richText", Output, Failed>;
 
 /** A pipe step. */
 export interface Action<Input> {
@@ -42,7 +43,8 @@ export type Prop = Scalar<unknown> | StandardSchemaV1;
 export interface Shape {
   readonly description?: string;
   readonly props?: Readonly<Record<string, Prop>>;
-  readonly fragments?: Readonly<Record<string, Fragment<unknown>>>;
+  /** A block schema is a fragment: one nested block of its name, read by that schema. */
+  readonly fragments?: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
   readonly example?: unknown;
   /** Checks on the output of this shape of a variant, set by `pipe`. */
   readonly pipe?: readonly Action<never>[];
@@ -67,7 +69,7 @@ export interface BlockSchema<
   readonly name: N;
   readonly description?: string;
   readonly props: Readonly<Record<string, Prop>>;
-  readonly fragments: Readonly<Record<string, Fragment<unknown>>>;
+  readonly fragments: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
   readonly example?: unknown;
   /** Set when the shape depends on a prop. `props` and `fragments` are then empty. */
   readonly variant?: Variant;
@@ -90,16 +92,19 @@ export type InferOutput<S> =
 export type InferFailed<S> =
   S extends BlockSchema<string, unknown, infer Failed> ? Failed : Partial<InferOutput<S>>;
 
-/** What a fragment keeps beside an issue. Only `child` and `children` differ from their output. */
+/** As a fragment `richText()` gives the branded list, and as a part plain nodes. */
+type Claimed<S, V> = S extends Schema<"richText", unknown> ? (V extends Nodes ? RichText : V) : V;
+
+/** What a fragment keeps beside an issue. Only a nested block and `array` differ from their output. */
 type Kept<S> = S extends Schema<Kind, unknown, infer Failed> ? Failed : InferOutput<S>;
 
 /**
- * A plain node list where `rest()` gives a branded one, at any depth: a nested block has a rest of
- * its own. `any`, from a loosely typed validator, stays as it is.
+ * A plain node list where `richText()` gives a branded one, at any depth: a nested block has rich
+ * text of its own. `any`, from a loosely typed validator, stays as it is.
  */
 type Unbranded<V> = 0 extends 1 & V
   ? V
-  : V extends Rest
+  : V extends RichText
     ? Nodes
     : V extends Nodes | ((...args: never[]) => unknown) | Date
       ? V
@@ -110,7 +115,7 @@ type Unbranded<V> = 0 extends 1 & V
           : V;
 
 /**
- * What `write` takes: the output, with a plain node list where `rest()` gives a branded one. The
+ * What `write` takes: the output, with a plain node list where `richText()` gives a branded one. The
  * brand is how a renderer finds the slot, and data built by hand has no use for it.
  */
 export type InferInput<S> =
@@ -131,7 +136,9 @@ type Optionalize<T> = Flat<
 /** The output of a record of parts or props: one key each, optional when its atom is. */
 export type RecordOutput<S> = Optionalize<Outputs<S>>;
 type Field<S, K extends "props" | "fragments"> = S extends { readonly [P in K]: infer T }
-  ? Outputs<T>
+  ? K extends "fragments"
+    ? { [F in keyof T]: Claimed<T[F], InferOutput<T[F]>> }
+    : Outputs<T>
   : unknown;
 
 /** The output of a shape: props and fragments in one object, optional ones as optional keys. */
@@ -143,7 +150,7 @@ export type BlockOutput<S> =
   S extends Variant<string, infer Shapes> ? ShapeOutput<Shapes[number]> : ShapeOutput<S>;
 
 type KeptFragments<S> = S extends { readonly fragments: infer T }
-  ? { [K in keyof T]: Kept<T[K]> }
+  ? { [K in keyof T]: Claimed<T[K], Kept<T[K]>> }
   : unknown;
 type ShapeFailed<S> = S extends Shape
   ? Partial<Optionalize<Field<S, "props"> & KeptFragments<S>>>
@@ -167,14 +174,14 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly rest?: Part<unknown>;
   /** What a `flag` reads when it has a value, and what a `bound` reads from its binding. */
   readonly of?: Scalar<unknown>;
-  /** The names of the nested blocks a `rest` takes, when it limits them. */
+  /** The names of the nested blocks a `richText` fragment takes, when it limits them. */
   readonly blocks?: readonly string[];
-  /** The schema of the nested blocks `child` and `children` claim. */
+  /** The schema of the nested block a block schema claims as a fragment, and of those `array` claims. */
   readonly schema?: BlockSchema;
 }
 
 /**
- * One problem a `custom` check found: where in the value, what to write, the value refused, and
+ * One problem a `check` found: where in the value, what to write, the value refused, and
  * the `rule` of its issue when it is not the check's `id`.
  */
 export interface CheckIssue {
@@ -184,7 +191,7 @@ export interface CheckIssue {
   readonly id?: string;
 }
 
-/** What a `custom` check knows beside the value. */
+/** What a `check` knows beside the value. */
 export interface CheckSource {
   /** The text the value was read from. Left out when the adapter gave a typed value, as YAML does. */
   readonly raw?: string;
@@ -195,13 +202,14 @@ export interface ActionView extends Action<never> {
   readonly regex?: RegExp;
   readonly fix?: string | ((value: never) => string);
   readonly check?: (value: never, source: CheckSource) => boolean | readonly CheckIssue[];
-  /** The `rule` of the issue a `pattern`, `custom` or `required` raises. */
+  /** The `rule` of the issue a `regex`, `check` or `missing` raises. */
   readonly id?: string;
   readonly path?: readonly (string | number)[] | ((value: never) => readonly (string | number)[]);
 }
 
-export function view(schema: Atom<Kind, unknown>): AtomView {
-  return schema;
+/** A block schema placed in `fragments` reads as the fragment that claims one nested block. */
+export function view(schema: Atom<Kind, unknown> | BlockSchema): AtomView {
+  return "~standard" in schema ? { kind: "fragment", type: "block", schema } : schema;
 }
 
 /** The shapes a block can take: one, or one per variant. */

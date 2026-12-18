@@ -34,23 +34,23 @@ export const TrailCard = m.block("trail-card", {
   fragments: {
     title: m.heading(),
     stats: m.pipe(
-      m.list(m.entry({ label: m.text(), value: m.inline() })),
+      m.list(m.entry({ label: m.text(), value: m.richText() })),
       m.minLength(1),
       m.maxLength(4),
     ),
-    body: m.rest(),
+    body: m.richText(),
   },
 });
 export type Trail = m.InferOutput<typeof TrailCard>;
 ```
 
-`props` describes the attributes of the block and `fragments` describes the Markdown inside it. `m.heading()` takes the title, `m.list(m.entry(...))` splits each bullet at its colon into a plain `label` and an inline `value`, and `m.rest()` takes the Markdown that is left.
+`props` describes the attributes of the block and `fragments` describes the Markdown inside it. `m.heading()` takes the title, `m.list(m.entry(...))` splits each bullet at its colon into a plain `label` and an inline `value`, and `m.richText()` takes the Markdown that is left.
 
 ## What the one schema gives you
 
 - **A reader.** [`safeParse`](/guide/issues) returns typed output and a list of issues. It never throws and it keeps every valid fragment.
 - **Prop types.** [`Trail`](/guide/renderers) types the Vue, React or Svelte component, and `Nodes` renders the inline Markdown.
-- **Agent instructions.** [`library().prompt()`](/guide/prompt) prints the description, the props, the fragments with their limits and one checked example.
+- **Agent instructions.** [`prompt()`](/guide/prompt) prints the description, the props, the fragments with their limits and one checked example.
 - **A writer.** [`write`](/guide/writing) turns data into Markdown that parses back to the same data.
 - **Streaming.** With [`partial`](/guide/streaming), a block a model is still writing renders what has arrived.
 

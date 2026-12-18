@@ -90,7 +90,7 @@ export function soundNodes(value: unknown): Node[] {
 function soundNode(item: unknown): Node | undefined {
   if (!isRecord(item) || typeof item.type !== "string") return undefined;
   // SAFETY: the type is deliberately not checked against `NodeType`. One this package does not know
-  // matches no fragment and lands in the rest, where a renderer may know it.
+  // matches no fragment and lands in the rich text, where a renderer may know it.
   const node: Node = { type: item.type as Node["type"] };
   if (typeof item.value === "string") node.value = item.value;
   if (Array.isArray(item.children)) node.children = soundNodes(item.children);

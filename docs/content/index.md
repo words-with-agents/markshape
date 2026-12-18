@@ -49,7 +49,7 @@ The same schema types the Vue, React or Svelte component.
 :::
 
 :::card{title="Writes the agent instructions" icon="i-lucide-bot" to="/guide/prompt"}
-`library().prompt()` prints what an agent reads before it writes a block.
+`prompt()` prints what an agent reads before it writes a block.
 :::
 
 :::card{title="Writes Markdown back" icon="i-lucide-pencil-line" to="/guide/writing"}

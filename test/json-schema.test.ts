@@ -28,7 +28,7 @@ test("gives types, limits, defaults and what is required", () => {
         m.string(),
         m.minLength(2),
         m.maxLength(4),
-        m.pattern(/^[A-Z]+$/, "Write capitals."),
+        m.regex(/^[A-Z]+$/, "Write capitals."),
       ),
       tags: v.array(v.string()),
       note: v.optional(v.string()),

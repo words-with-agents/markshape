@@ -134,7 +134,7 @@ The number in the id changes only when a field changes meaning or goes away. A r
 markshape prompt [...names] [--config <path>]
 ```
 
-With a name, the command prints the instructions of that schema, the text [`library().prompt()`](/guide/prompt) returns:
+With a name, the command prints the instructions of that schema, the text [`prompt()`](/guide/prompt) returns:
 
 ````txt
 $ npx markshape prompt trail-card

@@ -117,7 +117,7 @@ Pass the adapter to [`m.write`](/guide/writing#write-a-file) and it returns a fi
 m.write(TrailCard, data, { adapter: markdown({ name: "trail-card" }) });
 ```
 
-[`library().prompt()`](/guide/prompt#blocks-that-are-files) takes the adapter too, so the example an agent reads is a file and not a fence.
+[`prompt()`](/guide/prompt#blocks-that-are-files) takes the adapter too, so the example an agent reads is a file and not a fence.
 
 ## Options
 

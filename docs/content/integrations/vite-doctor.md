@@ -53,14 +53,14 @@ A fence has the line of its opening `::name`, as on the [command line](/integrat
 
 ## A check with an id
 
-An `id` on `m.pattern`, `m.custom` or `m.required` is the `rule` of its issue, and the rule of its diagnostic. A suppression in the Doctor config then names that check alone:
+An `id` on `m.regex`, `m.check` or `m.missing` is the `rule` of its issue, and the rule of its diagnostic. A suppression in the Doctor config then names that check alone:
 
 ```ts
 const Hut = m.block("hut", {
   props: {
     code: m.pipe(
       m.string(),
-      m.pattern(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".', { id: "huts/code" }),
+      m.regex(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".', { id: "huts/code" }),
     ),
   },
 });
@@ -101,9 +101,9 @@ A code keeps its number in every release.
 | `MARKSHAPE0015` | `not-integer` |
 | `MARKSHAPE0016` | `too-small` |
 | `MARKSHAPE0017` | `too-large` |
-| `MARKSHAPE0018` | `pattern` |
+| `MARKSHAPE0018` | `regex` |
 | `MARKSHAPE0019` | `url` |
-| `MARKSHAPE0020` | `custom` |
+| `MARKSHAPE0020` | `check` |
 | `MARKSHAPE0021` | `variant-unknown` |
 
 ## Next

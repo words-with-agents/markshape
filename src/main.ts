@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { createOut, readerFlags, type Renderer } from "readerly";
 import { cannotRun, check, findFiles, loadConfig, type Loaded } from "./check.ts";
 import { markdown } from "./markdown.ts";
-import { library } from "./prompt.ts";
+import { prompt } from "./prompt.ts";
 import { REPORT_SCHEMA } from "./schema.ts";
 
 const usage = `markshape: checks Markdown against the schemas in markshape.config.ts, and prints the instructions an agent reads before it writes a block.
@@ -70,10 +70,10 @@ function instructions(config: Loaded, names: readonly string[]): string {
   try {
     return all
       .filter(({ schema }) => names.length === 0 || names.includes(schema.name))
-      .map(({ schema, adapter }) => library([schema]).prompt(adapter && { adapter }))
+      .map(({ schema, adapter }) => prompt([schema], adapter && { adapter }))
       .join("\n\n");
   } catch (error) {
-    // `library` refuses an example that does not parse, and its message names the schema.
+    // `prompt` refuses an example that does not parse, and its message names the schema.
     if (!(error instanceof TypeError)) throw error;
     throw cannotRun("config", error.message, `Fix that example in ${config.path}.`);
   }

@@ -33,7 +33,7 @@ export function printBlock(block: Block, adapter: Adapter | undefined): string {
 }
 
 /**
- * The block that reads back as `data`. `library` parses it to check an example without a parser.
+ * The block that reads back as `data`. `prompt` parses it to check an example without a parser.
  * An example is not typed, so every value is looked at before it is used: a wrong one writes
  * nothing, and the parse that follows names what is missing.
  */
@@ -124,7 +124,7 @@ function textNode(value: unknown): Node {
 }
 
 function partNodes(atom: AtomView, value: unknown): Node[] {
-  if (atom.type === "inline") return soundNodes(value);
+  if (atom.type === "richText") return soundNodes(value);
   if (atom.type !== "entry") return [textNode(value)];
   const record = fields(value);
   const nodes: Node[] = [];
@@ -138,7 +138,7 @@ function partNodes(atom: AtomView, value: unknown): Node[] {
 
 function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   const part = atom.part && view(atom.part);
-  if (atom.type === "rest") return soundNodes(value);
+  if (atom.type === "richText") return soundNodes(value);
   if (atom.type === "quote") return [{ type: "quote", children: soundNodes(value) }];
   if (atom.type === "heading" && part) {
     return [
@@ -156,11 +156,11 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
     }));
     return [{ type: "list", attrs: { ordered: atom.ordered === true }, children }];
   }
-  if (atom.type === "children" && atom.schema) {
+  if (atom.type === "array" && atom.schema) {
     const schema = atom.schema;
     return items(value).map((item) => blockNode(toBlock(schema, item)));
   }
-  if (atom.type === "child" && atom.schema) return [blockNode(toBlock(atom.schema, value))];
+  if (atom.type === "block" && atom.schema) return [blockNode(toBlock(atom.schema, value))];
   if (atom.type === "table" && atom.rest) return [freeTable(atom, view(atom.rest), value)];
   if (atom.type === "table") {
     const columns = Object.entries(atom.columns ?? {});

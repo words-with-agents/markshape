@@ -392,7 +392,7 @@ test("`from` resolves the bound props of a node with the renderer's data", () =>
 });
 
 test("keeps what did not resolve when a block with a nested one is written and read again", async () => {
-  const Deck = m.block("deck", { fragments: { cards: m.children(Card) } });
+  const Deck = m.block("deck", { fragments: { cards: m.array(Card) } });
   const [deck] = await adapter.read('::deck\n:::card{:title="frontmatter.name"}\n:::\n::');
 
   expect(safeParse(Deck, deck!).issues.map((issue) => issue.message)).toEqual([
@@ -426,8 +426,8 @@ test("a binding whose data throws is unbound, `__proto__` stays a prop and an un
 });
 
 test("leads from the rest and from a nested block's output to their Comark elements", () => {
-  const Mark = m.block("mark", { props: { at: m.string() }, fragments: { note: m.rest() } });
-  const Shot = m.block("shot", { fragments: { marks: m.children(Mark), caption: m.rest() } });
+  const Mark = m.block("mark", { props: { at: m.string() }, fragments: { note: m.richText() } });
+  const Shot = m.block("shot", { fragments: { marks: m.array(Mark), caption: m.richText() } });
   // A renderer holds the unwrapped form: the lone paragraph of a block is its bare text.
   const node: ComarkNode = [
     "shot",
@@ -452,7 +452,7 @@ test("leads from the rest and from a nested block's output to their Comark eleme
 });
 
 test("gives the children Comark parsed, with a paragraph only where Comark keeps one", async () => {
-  const Note = m.block("annotation", { fragments: { note: m.rest() } });
+  const Note = m.block("annotation", { fragments: { note: m.richText() } });
   const parse = createMarkdownParser();
   const read = async (source: string): Promise<[unknown[], unknown[]]> => {
     const [node] = (await parse(source)).nodes;
@@ -512,7 +512,7 @@ test("an unsafe bound value is a `prop-unsafe` issue and stays out of the output
   expect(lone.issues.map(({ code, path }) => [code, path])).toEqual([["prop-unsafe", ["href"]]]);
 
   // A path into the data is refused by the same rule, in a nested block and while streaming too.
-  const Page = m.block("page", { fragments: { shots: m.children(Linked) } });
+  const Page = m.block("page", { fragments: { shots: m.array(Linked) } });
   const data = { data: { link: "javascript:alert(2)" } };
   const nested = `::page\n:::screenshot{src="a.png" alt="A" :href="data.link"}\n:::\n::`;
   for (const partial of [false, true]) {
@@ -604,7 +604,7 @@ test("a prop that must be bound reads a binding and refuses a value, and `write`
   expect(safeParse(Byline, lost!).issues.map(({ code }) => code)).toEqual(["prop-unbound"]);
 
   // Inside a parent the note travels with the node.
-  const Post = m.block("post", { fragments: { by: m.child(Byline) } });
+  const Post = m.block("post", { fragments: { by: Byline } });
   const [post] = await adapter.read(
     `---\nauthor: Ada\n---\n\n::post\n:::byline{:author="frontmatter.author"}\n:::\n::`,
   );

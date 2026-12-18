@@ -6,7 +6,7 @@ navigation.group: Lookup
 icon: i-lucide-circle-alert
 ---
 
-`m.safeParse(schema, block)` never throws. It returns the output it could read and one issue per problem. A check of yours that throws is one of them, with the code `custom`.
+`m.safeParse(schema, block)` never throws. It returns the output it could read and one issue per problem. A check of yours that throws is one of them, with the code `check`.
 
 ```ts
 const result = m.safeParse(TrailCard, block);
@@ -46,8 +46,8 @@ This is the issue for `- Climb 320 m` in a Markdown file, with every field:
 | `where` | the place in the author's words, empty for the block itself |
 | `problem` | what is wrong, as one sentence |
 | `fix` | what to write, when markshape knows |
-| `received` | the value that was refused, when there was one: the text that was read, or the value an `m.custom` on a prop was given |
-| `rule` | the `id` given to the `m.pattern`, `m.custom` or `m.required` that raised it, or the `id` of the entry its check returned |
+| `received` | the value that was refused, when there was one: the text that was read, or the value an `m.check` on a prop was given |
+| `rule` | the `id` given to the `m.regex`, `m.check` or `m.missing` that raised it, or the `id` of the entry its check returned |
 | `node` | on `content-unexpected` and `block-unknown`, the node that does not belong: its `type`, and its `tag` when the adapter has one, as in `{ type: "list", tag: "ul" }` from a Comark fence |
 | `file` | the file, when the adapter was given one |
 | `line` | the line in the file, when the adapter knows it. The Markdown adapter does and the Comark adapter does not |
@@ -82,8 +82,8 @@ Each sentence below is the output of a real run. A code is also an anchor on thi
 | `prop-unknown`{#prop-unknown} | the schema has no such prop | `hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.` |
 | `fragment-missing`{#fragment-missing} | a required fragment is not there | `trail-card, title: the heading is missing. Add a heading.` |
 | `fragment-invalid`{#fragment-invalid} | a node is there and its options or content do not fit | `hut "Marmot hut", title: the heading is level 1. Write it with ##.` |
-| `content-unexpected`{#content-unexpected} | a node fits no fragment and the schema has no `m.rest()`, or a list item holds more than its one paragraph, such as a code block or a nested list | `hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.` |
-| `block-unknown`{#block-unknown} | a nested block is not one the `m.rest({ blocks })` takes | `leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.` |
+| `content-unexpected`{#content-unexpected} | a node fits no fragment and the schema has no `m.richText()`, or a list item holds more than its one paragraph, such as a code block or a nested list | `hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.` |
+| `block-unknown`{#block-unknown} | a nested block is not one the `m.richText({ blocks })` takes | `leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.` |
 | `entry-separator`{#entry-separator} | an `m.entry` item has no separator | `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` |
 | `too-short`{#too-short} | `m.minLength` | `hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.` |
 | `too-long`{#too-long} | `m.maxLength` | `trail-card "T", stats: it has 5 items and the limit is 4. Remove 1.` |
@@ -91,9 +91,9 @@ Each sentence below is the output of a real run. A code is also an anchor on thi
 | `not-integer`{#not-integer} | `m.integer` | `size, line: 2.5 is not a whole number. Write it without a fraction.` |
 | `too-small`{#too-small} | `m.minValue` | `size, line: 0 is below 1. Write 1 or more.` |
 | `too-large`{#too-large} | `m.maxValue` | `size, percent: 101 is above 100. Write 100 or less.` |
-| `pattern`{#pattern} | `m.pattern` | `hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".` |
+| `regex`{#regex} | `m.regex` | `hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".` |
 | `url`{#url} | `m.url` | `hut "Marmot hut", site: "ftp://example.com/hut" is not a link a page can use. Write an http, https or mailto URL, or a path.` |
-| `custom`{#custom} | `m.custom` | `hut "Marmot hut", steps: Write an even number of steps.` |
+| `check`{#check} | `m.check` | `hut "Marmot hut", steps: Write an even number of steps.` |
 | `variant-unknown`{#variant-unknown} | the prop of an `m.variant` matches no shape | `notice "Hi", type: "party" matches no variant. Write "closed", "weather" or "tip".` |
 
 A picklist prop has its own `prop-invalid` sentence:
@@ -122,15 +122,15 @@ const Leg = m.block("leg", {
     log: m.optional(m.flag(m.picklist(["short", "full"])), false),
     climb: m.pipe(
       m.number(),
-      m.custom((_, { raw }) => !raw?.startsWith("+"), "Write the metres without a sign."),
+      m.check((_, { raw }) => !raw?.startsWith("+"), "Write the metres without a sign."),
     ),
     href: m.optional(m.pipe(m.string(), m.url())),
   },
   fragments: {
     title: m.heading(),
-    before: m.pipe(m.code(), m.required("Add the old track in a code block.", { id: "track" })),
+    before: m.pipe(m.code(), m.missing("Add the old track in a code block.", { id: "track" })),
     after: m.optional(m.code()),
-    body: m.rest({ blocks: ["tip"] }),
+    body: m.richText({ blocks: ["tip"] }),
   },
 });
 ```
@@ -155,7 +155,7 @@ leg "Col", before: the code block is missing. Add the old track in a code block.
 leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.
 ```
 
-The fourth sentence ends with the fix the schema gave with [`m.required`](/guide/atoms#actions), and its `rule` is the `id` given there. The last has `received: "warning"` and the `node` of the block.
+The fourth sentence ends with the fix the schema gave with [`m.missing`](/guide/atoms#actions), and its `rule` is the `id` given there. The last has `received: "warning"` and the `node` of the block.
 
 ## Hints
 

@@ -31,7 +31,7 @@ for (const block of blocks) {
 }
 ```
 
-The adapter returns fences of every name. You choose the schema for each by `block.name`, or with [`library.get(block.name)`](/guide/prompt#the-rest-of-the-library).
+The adapter returns fences of every name. You choose the schema for each by `block.name`.
 
 ## Nested fences
 
@@ -55,7 +55,7 @@ A fence inside another fence is returned too, after its parent. This file gives 
 [ 'tabs', 'tabs-item', 'trail-card' ]
 ```
 
-So a card inside tabs is checked like a card at the top of the file. A parent that reads its nested fences as data uses [`m.child` and `m.children`](/guide/schemas#nested-blocks).
+So a card inside tabs is checked like a card at the top of the file. A parent that reads its nested fences as data uses [a block schema as a fragment and `m.array`](/guide/schemas#nested-blocks).
 
 ## Bound props
 
@@ -170,7 +170,7 @@ const [code] = m.nodesOf(output, "code");
 const pre = sourceOf(code); // the `pre` element, with Shiki's spans
 ```
 
-`nodesOf` takes the output `safeParse` returned, or a nested block inside it. A copy of the output has no nodes. The same holds for `m.rest()` and for a nested block that has an issue.
+`nodesOf` takes the output `safeParse` returned, or a nested block inside it. A copy of the output has no nodes. The same holds for `m.richText()` and for a nested block that has an issue.
 
 ### Loose text
 
@@ -182,7 +182,7 @@ Note **b**
 :::
 ```
 
-markshape reads that line as a paragraph node, so `m.rest()` and `m.paragraph()` work the same for one line and for two. That paragraph has no Comark element, and `sourceOf` gives `undefined` for it. `sourcesOf(nodes)` gives the Comark children of a list of nodes as Comark holds them:
+markshape reads that line as a paragraph node, so `m.richText()` and `m.paragraph()` work the same for one line and for two. That paragraph has no Comark element, and `sourceOf` gives `undefined` for it. `sourcesOf(nodes)` gives the Comark children of a list of nodes as Comark holds them:
 
 ```ts
 import { sourcesOf } from "markshape/comark";

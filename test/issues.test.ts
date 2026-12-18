@@ -121,16 +121,16 @@ test("an issue names the check that raised it, at any depth", () => {
   const Stop = m.pipe(
     m.block("stop", {
       props: {
-        code: m.pipe(m.string(), m.pattern(/^[A-Z]{3}$/, "Write three capitals.", { id: "code" })),
+        code: m.pipe(m.string(), m.regex(/^[A-Z]{3}$/, "Write three capitals.", { id: "code" })),
         km: m.pipe(
           m.number(),
-          m.custom((km) => km > 0, "Write a distance above zero."),
+          m.check((km) => km > 0, "Write a distance above zero."),
         ),
       },
     }),
-    m.custom((stop) => stop.code !== "XXX", "Name a real stop.", { id: "real", path: ["code"] }),
+    m.check((stop) => stop.code !== "XXX", "Name a real stop.", { id: "real", path: ["code"] }),
   );
-  const Route = m.block("route", { fragments: { stops: m.children(Stop) } });
+  const Route = m.block("route", { fragments: { stops: m.array(Stop) } });
   const stop = (code: string, km: number): m.Node => ({
     type: "block",
     attrs: { name: "stop", props: { code, km } },
@@ -141,10 +141,10 @@ test("an issue names the check that raised it, at any depth", () => {
   );
 
   expect(issues.map(({ code, rule, path, node }) => ({ code, rule, path, node }))).toEqual([
-    { code: "pattern", rule: "code", path: ["stops", 0, "code"] },
+    { code: "regex", rule: "code", path: ["stops", 0, "code"] },
     // A check with no id has no rule.
-    { code: "custom", path: ["stops", 0, "km"] },
-    { code: "custom", rule: "real", path: ["stops", 1, "code"] },
+    { code: "check", path: ["stops", 0, "km"] },
+    { code: "check", rule: "real", path: ["stops", 1, "code"] },
     { code: "content-unexpected", path: [], node: { type: "list" } },
   ]);
   expect(Object.hasOwn(issues[1] ?? {}, "rule")).toBe(false);
@@ -209,11 +209,11 @@ test("builds the fix from the value that failed", () => {
     props: {
       slug: m.pipe(
         m.string(),
-        m.pattern(/^[a-z-]+$/, (value) => `Write it as "${slug(value)}".`),
+        m.regex(/^[a-z-]+$/, (value) => `Write it as "${slug(value)}".`),
       ),
       owner: m.pipe(
         m.string(),
-        m.custom(
+        m.check(
           (value) => value.startsWith("@"),
           (value) => `Write "@${value}".`,
         ),
@@ -224,7 +224,7 @@ test("builds the fix from the value that failed", () => {
 
   expect(issues).toEqual([
     {
-      code: "pattern",
+      code: "regex",
       message: 'page, slug: "Marmot Ridge" does not match. Write it as "marmot-ridge".',
       path: ["slug"],
       block: "page",
@@ -234,7 +234,7 @@ test("builds the fix from the value that failed", () => {
       received: "Marmot Ridge",
     },
     {
-      code: "custom",
+      code: "check",
       message: 'page, owner: Write "@maxi".',
       path: ["owner"],
       block: "page",
