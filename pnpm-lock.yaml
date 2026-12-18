@@ -206,6 +206,9 @@ catalogs:
     react-dom:
       specifier: ^19.3.1
       version: 19.3.1
+    readerly:
+      specifier: ^0.2.1
+      version: 0.2.1
     svelte:
       specifier: ^5.61.1
       version: 5.61.1
@@ -247,6 +250,9 @@ importers:
       micromark-extension-gfm:
         specifier: 'catalog:'
         version: 3.0.0
+      readerly:
+        specifier: 'catalog:'
+        version: 0.2.1
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -308,6 +314,15 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.6.7
+
+  examples/basic:
+    devDependencies:
+      comark:
+        specifier: 'catalog:'
+        version: 0.10.1
+      markshape:
+        specifier: workspace:*
+        version: link:../..
 
 packages:
 
@@ -2675,6 +2690,10 @@ packages:
 
   readerly@0.1.2:
     resolution: {integrity: sha512-uMPKOTGXHUxovz66M+4jhuZqXmcTkoKILUUzx+NuX4xv1GPGfRlLoKWl2aDh+uRqlTIqfft+2EffOzdphysgQQ==}
+    engines: {node: '>=22.12.0'}
+
+  readerly@0.2.1:
+    resolution: {integrity: sha512-X/pWFdwo8qiapnDCgKw6A2NClwTjJQGn/lzZWcobIJZm+7B7s7z2JC/slefwm5rSxM5rc9WoxpVVptpYGL/oVQ==}
     engines: {node: '>=22.12.0'}
 
   resolve-pkg-maps@1.0.0:
@@ -5137,6 +5156,8 @@ snapshots:
   react@19.3.1: {}
 
   readerly@0.1.2: {}
+
+  readerly@0.2.1: {}
 
   resolve-pkg-maps@1.0.0: {}
 

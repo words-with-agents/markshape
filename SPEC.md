@@ -72,8 +72,8 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 14. **Sections.** `markdown({ name, split: "h2" })` returns one block per `##` section, heading included, with empty props; text before the first `##` is skipped. `test/markdown.test.ts`
 15. **Front matter.** `frontmatter(props)` checks the YAML and ignores the body. `test/frontmatter.test.ts`
 16. **Renderers.** `<Nodes of>` renders bold, links, code, lists and tables in Vue, React and Svelte, and a nested block through `components`. The three give the same HTML: an `html` node is shown as text, and a `javascript:` URL is left out of `href` and `src`. `test/vue.test.ts`, `test/react.test.ts`, `test/svelte.test.ts`
-17. **CLI check.** `markshape "docs/**/*.md"` prints one sentence per issue with `file:line` when known; `--json` prints a `Report` and nothing else. Exit 0 with no issues, 1 with issues, 2 when it cannot run. `test/cli.test.ts`
-18. **CLI prompt.** `markshape prompt trail-card` prints that block's instructions; an unknown name exits 2 and lists the known ones. `test/cli.test.ts`
+17. **CLI check.** `markshape "docs/**/*.md"` prints one sentence per issue with `file:line` when known; `--json` prints a `Report` and nothing else. Exit 0 with no issues, 1 with issues, 2 when it cannot run: no config, a config it cannot read, no file matched. Each of those names its fix. `test/cli.test.ts`, and `test/example.test.ts` pins the output in `examples/basic`
+18. **CLI prompt.** `markshape prompt trail-card` prints that block's instructions, and the schema of a whole file by its name; an unknown name exits 2 and lists the known ones. `test/cli.test.ts`
 19. **The package.** Every `exports` entry has a `pack.entry`, and the core imports no parser and no framework, in `src/` and in the built `dist/index.mjs`. `test/package.test.ts`
 20. **End to end.** Source goes through an adapter and `safeParse` to the typed output: the trail card as a fence and as a file, sections, a skill file's front matter, a half-written fence, and `write` read back by both adapters. `test/e2e.test.ts`
 
@@ -167,19 +167,19 @@ const REPORT_SCHEMA = "markshape/report@1"
 interface Report { schema: typeof REPORT_SCHEMA, files: number, blocks: number, issues: (Issue & { file: string })[] }
 
 // CLI
-// markshape [...globs] [--config <path>] [--json]   globs default to "**/*.md"; readerly's reader flags apply
-// markshape prompt [...blocks] [--config <path>]    no name prints every block
+// markshape [...globs] [--config <path>] [--json]   globs default to "**/*.md" and skip node_modules; readerly's reader flags apply
+// markshape prompt [...names] [--config <path>]     the schemas of `blocks` and `files` by name; no name prints every one
 ```
 
 - **The core** (`src/index.ts` and what it imports) depends on no parser and no framework. Adapters turn source into `Block`s; only they import `comark`, an mdast parser or `yaml`. `stringify` is part of the core and parses nothing, so `write` prints its default fence with it and never loads `markshape/comark`.
 - **`write`** prints a text prop as `key="…"`, `true` as a bare `key`, and a number, `false`, a list or an object as `:key="…"` with JSON inside, which the Comark adapter reads back as the same value. The Markdown adapter writes props as YAML front matter.
 - **The Comark adapter** reads a finished file as written and runs Comark's auto-close only with `partial`. A fence named like an HTML tag (`::a`, `::code`) reads as that tag, because Comark's tree does not tell them apart.
-- **An issue's line** is the line of the list item or table row it is in, else of the fragment's node, else of the block. The Markdown adapter gives every node a line and the Comark adapter gives none.
+- **An issue's line** is the line of the list item or table row it is in, else of the fragment's node, else of the block. The Markdown adapter gives every node a line and the Comark adapter gives none. The CLI has the file's text, so it gives a fence the line of its opening `::name`: it pairs the blocks and the openers of one name in order, and leaves the line off when their counts differ.
 - **Messages** are built by the core: block name, its label (the first heading, else a `title` prop), the path in words, what is wrong, the fix. `pattern` and `custom` supply their own fix.
 - **The renderers** share `src/draw.ts`, which turns nodes into tags as plain data, so each binding only creates elements. A block with no entry in `components` renders its content. `markshape/svelte` ships `Nodes.svelte` as source, which the app compiles with its own Svelte.
 - **`partial`** holds back `fragment-missing` and `prop-missing` into `pending`, and every issue on the block's last node. `success` is `false` while anything is pending. The option alone decides, whatever `open` says: pass `{ partial: block.open }` to hold back only the block still being written.
-- **The CLI** loads `markshape.config.ts` from the current folder with Node's own type stripping, checks fences with `blocks` and whole files with `files`, and ignores fences whose name no schema has. Output goes through readerly.
+- **The CLI** loads `markshape.config.ts` from the current folder with Node's own type stripping, checks fences with `blocks` and whole files with `files`, and ignores fences whose name no schema has. Globs and the keys of `files` are read from the current folder. `comark` is loaded only when the config has `blocks`. Output goes through readerly: an issue is an error diagnostic with its code, file and line, and `prompt` prints a file's schema as the Markdown adapter writes it.
 
 ## Out of scope
 
-MDX. Adapters for remark-directive and Markdoc, which the `Adapter` interface allows outside this package. Angular. A visual editor and a UI component set. Line numbers for Comark fences, which `comark-linter` adds. Async validators: a prop validator that returns a promise is `prop-invalid`. Splitting on any heading but `##`. HTML comments as block delimiters. Porting `comark-ui`'s readers and the `comark-blocks` migration guide, which live in that repository.
+MDX. Adapters for remark-directive and Markdoc, which the `Adapter` interface allows outside this package. Angular. A visual editor and a UI component set. Line numbers inside a Comark fence, which `comark-linter` adds; the CLI gives the line of the fence. Async validators: a prop validator that returns a promise is `prop-invalid`. Splitting on any heading but `##`. HTML comments as block delimiters. Porting `comark-ui`'s readers and the `comark-blocks` migration guide, which live in that repository.

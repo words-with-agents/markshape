@@ -1,0 +1,13 @@
+{
+  "name": "markshape-example-basic",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "markshape",
+    "prompt": "markshape prompt"
+  },
+  "devDependencies": {
+    "comark": "catalog:",
+    "markshape": "workspace:*"
+  }
+}
