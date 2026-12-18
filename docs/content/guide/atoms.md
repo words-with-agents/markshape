@@ -183,6 +183,7 @@ Actions run on a value that is there, so an optional atom takes them too.
 | `m.url()` | an `http`, `https` or `mailto` URL, or a path | `url` | `m.pipe(m.string(), m.url())` |
 | `m.missing(fix, options?)` | nothing: it is the fix of the issue when the prop or fragment is missing | `prop-missing`, `fragment-missing` | `m.pipe(m.code(), m.missing("Add the old track in a code block."))` |
 | `m.check(check, fix, options?)` | your own function | `check` | `m.check((items) => items.length % 2 === 0, "Write an even number of steps.")` |
+| `m.meta(meta)` | nothing: it holds the [labels an editor shows](/guide/schemas#labels-for-an-editor) | none | `m.pipe(m.string(), m.meta({ title: "Link" }))` |
 
 The `fix` of `m.regex` ends the issue message and the `fix` of `m.check` is the whole problem, so write it as what the author should do. Either `fix` can be a function of the value, for a sentence that quotes it. `m.check` takes `{ path }` on a block, to say which prop or fragment the issue is about. Both take `{ id }`, which the issue carries as [`rule`](/guide/issues#an-issue).
 

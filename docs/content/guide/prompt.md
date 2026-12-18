@@ -35,7 +35,7 @@ Props: `beds` (number).
 Fragments, in this order: level 2 heading (`title`), paragraph of up to 5 words (`intro`), numbered items (`steps`), optional table with the columns `item`, `grams` (`gear`), optional `ts` code block (`src`).
 ````
 
-Each section has the block's `description`, one line for the props, one for the fragments, and the example. Limits from `m.pipe` are in the text: `1 to 4 bullet items`, `paragraph of up to 5 words`. A block with no description or example leaves those lines out.
+Each section has the block's `description`, one line for the props, one for the fragments, and the example. Limits from `m.pipe` are in the text: `1 to 4 bullet items`, `paragraph of up to 5 words`. A block with no description or example leaves those lines out. A block with a `title` has it after its name, and a prop or a fragment with [`m.meta`](/guide/schemas#labels-for-an-editor) gets a line of its own with its title, its description and its examples.
 
 ## Add an example
 

@@ -2,6 +2,7 @@
 import { withChecks } from "./block.ts";
 import type {
   Action,
+  ActionView,
   Atom,
   BlockSchema,
   CheckIssue,
@@ -10,6 +11,7 @@ import type {
   InferFailed,
   InferOutput,
   Kind,
+  Meta,
   Part,
   RecordOutput,
   Schema,
@@ -345,7 +347,18 @@ export function pipe<S extends Atom<Kind, unknown> | BlockSchema | Shape>(
   schema: S,
   ...actions: Action<NonNullable<Piped<S>>>[]
 ): S {
-  const steps = Object.freeze([...(schema.pipe ?? []), ...actions]);
+  const steps: readonly ActionView[] = Object.freeze([...(schema.pipe ?? []), ...actions]);
+  // A shape has keys for both, and one way to label a block. A variant and a front matter have none.
+  const shaped =
+    "~standard" in schema ? schema.type === "block" && !schema.variant : !("kind" in schema);
+  if (
+    shaped &&
+    steps.some(({ meta }) => meta?.title !== undefined || meta?.description !== undefined)
+  ) {
+    throw new TypeError(
+      "The title and the description of a block are keys of its shape. Write `title` beside `props`, and keep `meta` for the other keys.",
+    );
+  }
   // SAFETY: both sides are a copy of `schema` with only `pipe` changed.
   return (
     "~standard" in schema ? withChecks(schema, steps) : Object.freeze({ ...schema, pipe: steps })
@@ -401,6 +414,15 @@ export function url(): Action<string> {
  */
 export function missing(fix: string, options?: { id?: string }): Action<unknown> {
   return Object.freeze({ kind: "action", type: "missing", fix, id: options?.id });
+}
+
+/**
+ * What an editor shows: a `title`, a `description`, a `placeholder`, `examples`, an `icon`, a
+ * `group`, a `widget` and any key of the consumer's own. It judges nothing, so `safeParse` reads
+ * the same with and without it; `toJsonSchema` and `prompt` print it.
+ */
+export function meta(meta: Meta): Action<unknown> & { readonly meta: Meta } {
+  return Object.freeze({ kind: "action", type: "meta", meta: Object.freeze({ ...meta }) });
 }
 
 type Path = readonly (string | number)[];

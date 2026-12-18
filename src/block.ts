@@ -90,6 +90,7 @@ function define<N extends string>(
     kind: "block",
     type,
     name,
+    ...(plain.title === undefined ? {} : { title: plain.title }),
     ...(plain.description === undefined ? {} : { description: plain.description }),
     props: plain.props ? Object.freeze({ ...plain.props }) : EMPTY_RECORD,
     fragments: variants ? EMPTY_RECORD : Object.freeze({ ...withBody(plain).fragments }),

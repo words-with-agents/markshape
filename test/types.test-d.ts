@@ -312,3 +312,30 @@ test("a rich text prop is a list of nodes, and a prop of the component", () => {
     m.BlockSchema<"frontmatter", { title: m.Nodes }>
   >();
 });
+
+test("meta fits the pipe of any atom, a block and a shape, and changes no output type", () => {
+  const label = m.meta({ title: "Link", widget: "url", order: 2 });
+  const Card = m.pipe(
+    m.block("card", {
+      title: "Card",
+      props: {
+        href: m.optional(m.pipe(m.string(), m.url(), label)),
+        days: m.pipe(m.number(), label),
+      },
+      fragments: { title: m.pipe(m.heading(), label), stats: m.pipe(m.list(m.text()), label) },
+    }),
+    m.meta({ icon: "i-lucide-square" }),
+  );
+
+  expectTypeOf(label).toMatchTypeOf<m.Action<unknown>>();
+  expectTypeOf(label.meta).toEqualTypeOf<m.Meta>();
+  expectTypeOf(Card.title).toEqualTypeOf<string | undefined>();
+  expectTypeOf<m.InferOutput<typeof Card>>().toEqualTypeOf<{
+    href?: string;
+    days: number;
+    title: string;
+    stats: string[];
+  }>();
+  // @ts-expect-error a title is text
+  m.meta({ title: 1 });
+});
