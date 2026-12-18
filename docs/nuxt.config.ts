@@ -60,12 +60,12 @@ export default defineNuxtConfig({
   },
   vitehub: {
     name: 'markshape-docs',
-    // The deploy unit creates the `markshape-docs` D1 database and KV namespace and replaces the two placeholder IDs.
+    // The IDs are pinned because Workers Builds builds from a clean checkout without .vitehub/provision.json.
     database: host === 'cloudflare'
-      ? { driver: 'cloudflare', databaseName: 'markshape-docs', databaseId: 'MARKSHAPE_DOCS_D1_DATABASE_ID', migrateOnDeploy: true }
+      ? { driver: 'cloudflare', databaseName: 'markshape-docs', databaseId: '9f2558db-f954-4f0d-aa95-71805a9464d5', migrateOnDeploy: true }
       : true,
     kv: host === 'cloudflare'
-      ? { driver: 'cloudflare', namespaceName: 'markshape-docs', namespaceId: 'MARKSHAPE_DOCS_KV_NAMESPACE_ID' }
+      ? { driver: 'cloudflare', namespaceName: 'markshape-docs', namespaceId: '68a77e236caa4897a76abc10c5071344' }
       : true,
     console: true,
   },
@@ -76,10 +76,9 @@ export default defineNuxtConfig({
           { pattern: 'markshape.wordswithagents.com', custom_domain: true },
         ],
         workers_dev: false,
-        // The Worker verifies requests from the ViteHub Console with this public key. The deploy unit links the site
-        // in the Console and replaces the placeholder name and value with the ones the Console gives.
+        // The Worker verifies requests from Console app bda73a50 with this public key.
         vars: {
-          VITEHUB_CONSOLE_KEY_PLACEHOLDER: 'MARKSHAPE_DOCS_CONSOLE_PUBLIC_KEY',
+          VITEHUB_CONSOLE_KEY_CONSOLE_BDA73A50: 'ipbuzgYpAd4OvxgjoOmsr0x5Un06PsLwaRZKO__2rf8',
         },
       },
     },
