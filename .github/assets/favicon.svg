@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-labelledby="t">
+<title id="t">markshape</title>
+<style>.i{fill:#1c1c1a}.a{fill:#e11d48}@media (prefers-color-scheme:dark){.i{fill:#ececea}.a{fill:#fb7185}}</style>
+<path class="i" d="M3 3H11V6.4H6.4V25.6H11V29H3Z"/>
+<rect class="a" x="13" y="5.5" width="16" height="5" rx="1.2"/>
+<rect class="i" x="13" y="13.5" width="12" height="5" rx="1.2"/>
+<rect class="i" x="13" y="21.5" width="8" height="5" rx="1.2"/>
+</svg>

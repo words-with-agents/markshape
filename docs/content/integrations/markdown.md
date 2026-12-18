@@ -1,0 +1,135 @@
+---
+title: Plain Markdown
+description: Read a whole Markdown file as one block, or every second-level section as a block, with a file and a line on each issue.
+navigation.order: 2
+icon: i-simple-icons-markdown
+---
+
+Not every block is a fence. A trail page, a changelog entry or a FAQ is a plain Markdown file with a shape. The Markdown adapter reads a file as one block, or as one block per section. It has no peer dependency and `read` is synchronous.
+
+## A whole file
+
+`markdown({ name })` reads the file as one block with that name. The front matter gives the props and the body gives the fragments.
+
+```md [trails/marmot-ridge.md]
+---
+variant: outline
+href: /routes/marmot-ridge
+---
+## Marmot Ridge
+
+Download [the map](/maps/marmot.pdf) before you lose signal.
+
+- Distance: **8** km
+- Climb 320 m
+```
+
+```ts [check.ts]
+import { readFileSync } from "node:fs";
+import * as m from "markshape";
+import { markdown } from "markshape/markdown";
+import { TrailCard } from "./trail-card.ts";
+
+const file = "trails/marmot-ridge.md";
+const [block] = markdown({ name: "trail-card" }).read(readFileSync(file, "utf8"), { file });
+const result = m.safeParse(TrailCard, block);
+
+console.log(result.issues);
+```
+
+```txt [Output]
+[
+  {
+    code: 'entry-separator',
+    message: 'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".',
+    path: [ 'stats', 1 ],
+    block: 'trail-card',
+    file: 'trails/marmot-ridge.md',
+    line: 10
+  }
+]
+```
+
+The schema is the one that checks the Comark fence. Only the adapter changed. `name` is required, because a file does not name its block.
+
+## Files and lines
+
+Pass `{ file }` to `read` and every issue carries it. The adapter knows where each node starts, so an issue also has the `line` of the node with the problem, counted from the top of the file with the front matter included. An issue on a prop has the line where the block starts.
+
+## One block per section
+
+`split: "h2"` reads every `##` section as its own block. The heading starts the block and is its first node.
+
+```md [faq.md]
+# Questions
+
+What people ask before a first hike.
+
+## Do I need a map?
+
+Yes. Download [the map](/maps/marmot.pdf) before you lose signal.
+
+## How long is the ridge?
+
+About four hours.
+
+Longer in fog.
+```
+
+```ts [faq.ts]
+import { readFileSync } from "node:fs";
+import * as m from "markshape";
+import { markdown } from "markshape/markdown";
+
+const Question = m.block("question", {
+  fragments: {
+    question: m.heading(m.text(), { depth: 2 }),
+    answer: m.pipe(m.paragraph(), m.maxWords(12)),
+  },
+});
+
+const blocks = markdown({ name: "question", split: "h2" }).read(readFileSync("faq.md", "utf8"), {
+  file: "faq.md",
+});
+
+for (const block of blocks) {
+  const result = m.safeParse(Question, block);
+  console.log(block.line, result.output.question, result.issues.map((issue) => issue.message));
+}
+```
+
+```txt [Output]
+5 Do I need a map? []
+9 How long is the ridge? [
+  'question "How long is the ridge?": the paragraph "Longer in fog." fits no fragment. Remove it.'
+]
+```
+
+The file gives two blocks, at lines 5 and 9. What comes before the first `##`, here the title and the intro, belongs to no block. The second question has a paragraph the schema has no fragment for, and its issue has `line: 13`.
+
+`"h2"` is the only value of `split`.
+
+## Write a file
+
+Pass the adapter to [`m.write`](/guide/writing#write-a-file) and it returns a file: the props as front matter, then the fragments.
+
+```ts
+m.write(TrailCard, data, { adapter: markdown({ name: "trail-card" }) });
+```
+
+[`library().prompt()`](/guide/prompt#blocks-that-are-files) takes the adapter too, so the example an agent reads is a file and not a fence.
+
+## Options
+
+| Option | Type | What it does |
+| --- | --- | --- |
+| `name` | `string`, required | the name of every block the adapter returns |
+| `split` | `"h2"`, optional | one block per `##` section, not one per file |
+
+`read(source, options?)` takes `file`, the path that goes on each issue.
+
+## Next
+
+- [Front matter](/integrations/frontmatter), check the YAML and leave the body free
+- [Comark](/integrations/comark), read fences inside a file
+- [Command line](/integrations/cli), check files by glob
