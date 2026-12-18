@@ -3,10 +3,13 @@ import {
   byFragment,
   metaOf,
   itemSchemaOf,
+  nameOf,
+  nestedIn,
   nestedOf,
   shapesOf,
   variantOptions,
   view,
+  within,
   sectionDepth,
   writtenOrder,
   type ActionView,
@@ -30,6 +33,7 @@ export function prompt(
 ): string {
   for (const schema of blocks) {
     if (sound.has(schema)) continue;
+    resolveNames(schema);
     for (const shape of shapesOf(schema)) {
       if (shape.example === undefined) continue;
       const result = safeParse(schema, toBlock(schema, shape.example));
@@ -42,8 +46,13 @@ export function prompt(
   }
   return blocks
     .filter((schema) => !options?.only || options.only.includes(schema.name))
-    .map((schema) => blockPrompt(schema, options?.adapter))
+    .map((schema) => within(schema, () => blockPrompt(schema, options?.adapter)))
     .join("\n\n");
+}
+
+/** Throws for a name that no enclosing block has, at any depth. */
+function resolveNames(schema: BlockSchema): void {
+  for (const nested of nestedIn(schema)) within(schema, () => resolveNames(nested));
 }
 
 // A schema is frozen, so examples that parsed once parse on every later call.
@@ -234,7 +243,7 @@ function describeScalar(atom: AtomView): string {
 
 /** How a part is written, such as `` as `Label: value` ``; empty for plain text. */
 function describePart(part: AtomView): string {
-  if (part.schema) return `, each a \`${part.schema.name}\``;
+  if (part.schema || part.ref !== undefined) return `, each a \`${nameOf(part)}\``;
   if (part.type === "entry") {
     const keys = Object.keys(part.shape ?? {});
     const words = keys.map((key, index) => (index === 0 ? capitalize(key) : key));
@@ -287,7 +296,7 @@ function describeFragment(atom: AtomView): string {
       return `${optional}table${named}${free}${count === "" ? "" : ` and ${count} ${rows}`}`;
     }
     case "block":
-      return `${optional}nested \`${atom.schema?.name ?? ""}\` block`;
+      return `${optional}nested \`${nameOf(atom)}\` block`;
     case "array":
       if (atom.item) {
         return `${describeFragment(view(atom.item))}, ${count === "" ? "any number" : count} of them`;
@@ -296,7 +305,7 @@ function describeFragment(atom: AtomView): string {
         const names = atom.schemas.map((one) => `\`${one.name}\``);
         return `${count === "" ? "any number of" : count} nested ${names.slice(0, -1).join(", ")} or ${names.at(-1) ?? ""} blocks, in any order`;
       }
-      return `${count === "" ? "any number of" : count} nested \`${atom.schema?.name ?? ""}\` blocks`;
+      return `${count === "" ? "any number of" : count} nested \`${nameOf(atom)}\` blocks`;
     case "code":
       return `${optional}${atom.lang ? `${atom.lang.map((lang) => `\`${lang}\``).join(" or ")} ` : ""}code block`;
     case "richText": {

@@ -631,10 +631,14 @@ test("starlight steps: the code block inside a step is in the output", async () 
   expect(JSON.stringify(result.output)).toContain("YOUR_APP_ID");
 });
 
-test.fails("G6 G16 starlight file tree: the entries of every level (U9, U11)", async () => {
-  const FileTree = m.block("file-tree", { fragments: { tree: m.list(m.richText()) } });
+test("G6 G16 starlight file tree: the entries of every level", async () => {
+  const Entry = m.block("entry", {
+    fragments: { label: m.paragraph(), children: m.optional(m.list("entry")) },
+  });
+  const FileTree = m.block("file-tree", { fragments: { tree: m.list(Entry) } });
   const result = m.safeParse(FileTree, await fence("starlight-file-tree.md", "file-tree"));
 
+  expect(result.issues).toEqual([]);
   expect(result.output.tree).toHaveLength(2);
   expect(JSON.stringify(result.output)).toContain("Header.astro");
 });
@@ -644,14 +648,16 @@ const fieldProps = {
   type: m.string(),
   required: m.optional(m.boolean(), false),
 };
-// A block cannot name itself, so the nested fields are a second schema that stops at one level.
-const NestedField = m.block("response-field", {
-  props: fieldProps,
-  fragments: { body: m.richText({ blocks: ["expandable"] }) },
-});
+interface Field {
+  name: string;
+  type: string;
+  required: boolean;
+  properties?: { title?: string; fields: Field[] };
+  body: m.Nodes;
+}
 const Expandable = m.block("expandable", {
   props: { title: m.optional(m.string()) },
-  fragments: { fields: m.array(NestedField) },
+  fragments: { fields: m.array<Field>("response-field") },
 });
 const ResponseField = m.block("response-field", {
   props: fieldProps,
@@ -675,15 +681,17 @@ test("mintlify response field: every nested field is a fence its own schema chec
   });
 });
 
-test.fails("G16 mintlify response field: a field inside a field is typed at every depth (U11)", async () => {
+test("G16 mintlify response field: a field inside a field is typed at every depth", async () => {
   const result = m.safeParse(
     ResponseField,
     await fence("mintlify-response-field.md", "response-field"),
   );
 
   expect(result.issues).toEqual([]);
-  expect(JSON.stringify(result.output)).toContain('"name":"address"');
-  // The third level is still a block node inside `body`, not `{ name: "city", … }`.
+  expect(result.output.properties?.fields?.[1]?.properties?.fields?.[0]).toMatchObject({
+    name: "city",
+    type: "string",
+  });
   expect(JSON.stringify(result.output)).not.toContain('"type":"block"');
 });
 

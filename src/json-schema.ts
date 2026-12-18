@@ -2,9 +2,9 @@
 // has no JSON form, so fragments are left to the atoms.
 import {
   metaOf,
-  itemSchemaOf,
-  nestedOf,
+  nestedIn,
   shapesOf,
+  within,
   view,
   type ActionView,
   type Atom,
@@ -77,18 +77,15 @@ export function labels({ title, description, examples, ...rest }: Meta): JsonSch
   };
 }
 
-/** The nested blocks and the blocks of list items under a schema, at any depth; a name is described once. */
+/**
+ * The nested blocks and the blocks of list items under a schema, at any depth; a name is described
+ * once. A block that holds itself is its own definition, so the walk ends there.
+ */
 function collect(schema: BlockSchema, found: Map<string, JsonSchema>): void {
-  for (const shape of shapesOf(schema)) {
-    for (const fragment of Object.values(shape.fragments ?? {})) {
-      const atom = view(fragment);
-      const item = itemSchemaOf(atom);
-      for (const nested of item ? [item] : nestedOf(atom)) {
-        if (found.has(nested.name)) continue;
-        found.set(nested.name, { title: nested.name, ...bodySchema(nested) });
-        collect(nested, found);
-      }
-    }
+  for (const nested of nestedIn(schema)) {
+    if (found.has(nested.name)) continue;
+    found.set(nested.name, { title: nested.name, ...bodySchema(nested) });
+    within(schema, () => collect(nested, found));
   }
 }
 

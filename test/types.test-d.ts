@@ -352,3 +352,18 @@ test("a list of a block schema infers one output of that block per item", () => 
   expectTypeOf<m.InferFailed<typeof Checklist>>().toEqualTypeOf<{ tasks?: Partial<Item>[] }>();
   expectTypeOf<m.InferInput<typeof Checklist>>().toEqualTypeOf<{ tasks: Item[] }>();
 });
+
+test("a block that holds itself takes the type written for it", () => {
+  interface Entry {
+    label: m.Nodes;
+    children?: Entry[];
+  }
+  const Entry = m.block("entry", {
+    fragments: { label: m.paragraph(), children: m.optional(m.list<Entry>("entry")) },
+  });
+
+  expectTypeOf<m.InferOutput<typeof Entry>>().toEqualTypeOf<{
+    label: m.Nodes;
+    children?: Entry[];
+  }>();
+});

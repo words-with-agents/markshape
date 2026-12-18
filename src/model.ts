@@ -246,6 +246,8 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly blocks?: readonly string[];
   /** The schema of the nested block a block schema claims as a fragment, and of those `array` claims. */
   readonly schema?: BlockSchema;
+  /** The name of an enclosing block, for `array` and `list` of a block that holds itself. */
+  readonly ref?: string;
   /** The schemas of `array([A, B])`: it claims every nested block that has the name of one of them. */
   readonly schemas?: readonly BlockSchema[];
 }
@@ -295,9 +297,38 @@ export function metaOf(owner: Pick<Shape, "title" | "description" | "pipe">): Me
   );
 }
 
+// The blocks being read, written or described, outermost first: what a `ref` is looked up in.
+const enclosing: BlockSchema[] = [];
+
+/** Runs `run` with `schema` as the innermost enclosing block. */
+export function within<T>(schema: BlockSchema, run: () => T): T {
+  enclosing.push(schema);
+  try {
+    return run();
+  } finally {
+    enclosing.pop();
+  }
+}
+
+/** The name of the nested block an atom claims, before a `ref` is resolved. */
+export function nameOf(atom: AtomView): string {
+  return atom.schema?.name ?? atom.ref ?? "";
+}
+
+/** The schema of the nested block an atom claims; a `ref` is the nearest enclosing block of that name. */
+export function schemaOf(atom: AtomView): BlockSchema | undefined {
+  if (atom.ref === undefined) return atom.schema;
+  const found = enclosing.findLast((schema) => schema.name === atom.ref);
+  if (found) return found;
+  throw new TypeError(
+    `No block called "${atom.ref}" holds this one. A name in \`array\` or \`list\` is that of an enclosing block.`,
+  );
+}
+
 /** The schemas of the nested blocks a fragment claims. */
 export function nestedOf(atom: AtomView): readonly BlockSchema[] {
-  return atom.schemas ?? (atom.schema ? [atom.schema] : []);
+  const schema = schemaOf(atom);
+  return atom.schemas ?? (schema ? [schema] : []);
 }
 
 /** The depth of the heading that opens a section read by `schema`: that of its first `heading`. */
@@ -325,10 +356,27 @@ export function writtenOrder(
     .toSorted(([a], [b]) => rank(a) - rank(b));
 }
 
+/**
+ * The blocks `schema` holds, each name resolved, so a name that no enclosing block has throws. A
+ * block that holds itself, or an ancestor, is left out: it is already being read.
+ */
+export function nestedIn(schema: BlockSchema): BlockSchema[] {
+  return within(schema, () =>
+    shapesOf(schema)
+      .flatMap((shape) => Object.values(shape.fragments ?? {}))
+      .flatMap((fragment) => {
+        const atom = view(fragment);
+        const item = itemSchemaOf(atom);
+        return item ? [item] : nestedOf(atom);
+      })
+      .filter((one) => !enclosing.includes(one)),
+  );
+}
+
 /** The block schema each item of a list is read by, for `list(Step)` and for `array(list(Step))`. */
 export function itemSchemaOf(atom: AtomView): BlockSchema | undefined {
   const list = atom.type === "array" && atom.item ? view(atom.item) : atom;
-  return list.type === "list" && list.part ? view(list.part).schema : undefined;
+  return list.type === "list" && list.part ? schemaOf(view(list.part)) : undefined;
 }
 
 /** A block schema placed in `fragments` reads as the fragment that claims one nested block. */

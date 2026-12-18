@@ -17,11 +17,14 @@ import {
 } from "./issues.ts";
 import {
   byFragment,
+  nameOf,
   nestedOf,
+  schemaOf,
   sectionDepth,
   shapesOf,
   variantOptions,
   view,
+  within,
   type ActionView,
   type AtomView,
   type BlockSchema,
@@ -107,7 +110,7 @@ export function readBlock(
   // A nested block has no file of its own: it is in its parent's.
   if (isRecord(input) && typeof input.file === "string") reading = input.file;
   try {
-    return readIn(schema, input, partial, trustedChildren, tag);
+    return within(schema, () => readIn(schema, input, partial, trustedChildren, tag));
   } finally {
     reading = outer;
   }
@@ -836,7 +839,7 @@ function below(
   let words = start;
   for (const key of path) {
     if (typeof key === "string") words = words === "" ? key : `${words}, ${key}`;
-    else if (atom?.schema) words = `${atom.schema.name} ${key + 1}`;
+    else if (atom && nameOf(atom) !== "") words = `${nameOf(atom)} ${key + 1}`;
     else {
       const counted = atom?.type === "list" || atom?.type === "array";
       const unit = counted ? "item " : atom?.type === "table" ? "row " : "";
@@ -1007,9 +1010,7 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
   if (atom.type === "block" || atom.type === "array") {
     if (node.type !== "block") return false;
     const name = node.attrs?.name;
-    return atom.schemas
-      ? atom.schemas.some((one) => one.name === name)
-      : name === atom.schema?.name;
+    return atom.schemas ? atom.schemas.some((one) => one.name === name) : name === nameOf(atom);
   }
   return node.type === atom.type;
 }
@@ -1045,7 +1046,8 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
     const value = readPart(part, inlineOf(node), place, emit);
     return value === undefined ? undefined : { value, whole: true };
   }
-  if (part?.schema) return readItemBlocks(part.schema, node, place, emit);
+  const itemSchema = part && schemaOf(part);
+  if (itemSchema) return readItemBlocks(itemSchema, node, place, emit);
   if (part) {
     const kept: unknown[] = [];
     let total = 0;
@@ -1207,7 +1209,7 @@ function wanted(atom: AtomView): string {
     case "code":
       return atom.lang ? `a \`\`\`${atom.lang[0] ?? ""} code block` : "a code block";
     case "block":
-      return `a nested ${atom.schema?.name ?? ""} block`;
+      return `a nested ${nameOf(atom)} block`;
     case "image":
       return "an image";
     default:
@@ -1217,7 +1219,7 @@ function wanted(atom: AtomView): string {
 
 function kindName(atom: AtomView): string {
   if (atom.type === "code") return "code block";
-  return atom.type === "block" ? `${atom.schema?.name ?? ""} block` : atom.type;
+  return atom.type === "block" ? `${nameOf(atom)} block` : atom.type;
 }
 
 // The `block` nodes a parent's schema read, so a caller with every fence of a file reads each once.
@@ -1242,7 +1244,7 @@ function readNested(
   const many = atom.type === "array";
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index];
-    const schema = atom.schema ?? schemas?.find((one) => one.name === node?.attrs?.name);
+    const schema = schemaOf(atom) ?? schemas?.find((one) => one.name === node?.attrs?.name);
     if (!node || !schema) continue;
     nested.add(node);
     const inner = readBlock(
@@ -1871,7 +1873,7 @@ function planOf(shapeFragments: Shape["fragments"]): Plan {
   const kinds = atoms.map((atom) =>
     atom.type === "richText"
       ? ""
-      : atom.schema || atom.schemas
+      : atom.schema || atom.ref !== undefined || atom.schemas
         ? `block ${nestedOf(atom)
             .map((one) => one.name)
             .join(" ")}`

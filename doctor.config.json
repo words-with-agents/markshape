@@ -5,6 +5,11 @@
       "ruleId": "design-system/no-unknown-classes",
       "file": "docs/app/components/content/MarkshapeHero.vue",
       "reason": "docs-content is a hook class the docs theme styles from a stylesheet Doctor does not read"
+    },
+    {
+      "ruleId": "typescript/evidence/no-caller-chosen-result-type",
+      "file": "src/atoms.ts",
+      "reason": "a block that holds itself names itself by a string, and TypeScript cannot infer the type of a schema that refers to itself, so its author writes the item type"
     }
   ]
 }

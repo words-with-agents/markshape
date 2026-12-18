@@ -164,11 +164,23 @@ export function list<P extends Part<unknown> = Part<Nodes>>(
   item?: P,
   options?: { ordered?: boolean },
 ): Fragment<InferOutput<P>[]>;
+/**
+ * Each item read as the nearest enclosing block of that name, for a list that holds lists of the
+ * same kind. `Output` is the type of one item, which a block that holds itself must be given.
+ */
+export function list<Output = unknown>(
+  ref: string,
+  options?: { ordered?: boolean },
+): Fragment<Output[]>;
 export function list(
-  item?: Part<unknown> | BlockSchema,
+  item?: Part<unknown> | BlockSchema | string,
   options?: { ordered?: boolean },
 ): Fragment<unknown> {
   if (item === undefined && options?.ordered === undefined) return LIST_DEFAULT;
+  if (typeof item === "string") {
+    const part = Object.freeze({ kind: "fragment", type: "block", ref: item });
+    return Object.freeze({ kind: "fragment", type: "list", part, ordered: options?.ordered });
+  }
   if (item?.kind === "block") {
     for (const { props } of shapesOf(item)) {
       const name = Object.keys(props ?? {}).find((key) => key !== "checked");
@@ -237,9 +249,16 @@ export function array<O, F>(item: Fragment<O, F>): Fragment<O[], F[]>;
 export function array<const L extends readonly BlockSchema[]>(
   schemas: L,
 ): Fragment<Tagged<L[number]>[], TaggedFailed<L[number]>[]>;
+/**
+ * Every nested block named `ref`, read by the nearest enclosing block of that name, for a block
+ * that holds itself. `Output` is the type of one block, which must be written down.
+ */
+export function array<Output = unknown>(ref: string): Fragment<Output[]>;
 export function array(
-  item: Atom<Kind, unknown> | BlockSchema | readonly BlockSchema[],
+  item: Atom<Kind, unknown> | BlockSchema | readonly BlockSchema[] | string,
 ): Atom<Kind, unknown> {
+  if (typeof item === "string")
+    return Object.freeze({ kind: "fragment", type: "array", ref: item });
   // `Array.isArray` does not narrow a readonly list out of the union.
   if (isList(item)) {
     for (const schema of item) {
