@@ -2,7 +2,7 @@
 // output asserted here, so a change that breaks a test changes a page.
 import { createMarkdownParser, type ElementNode as ComarkElement } from "comark";
 import * as m from "markshape";
-import { comark } from "markshape/comark";
+import { comark, sourceOf } from "markshape/comark";
 import { markdown } from "markshape/markdown";
 import { Nodes as ReactNodes, type Props as ReactProps } from "markshape/react";
 import { Nodes as VueNodes } from "markshape/vue";
@@ -211,7 +211,7 @@ test("every issue code has one sentence", async () => {
   expect(
     await issuesOf(
       Hut,
-      "::hut{#marmot .wide}\n## Marmot hut\n\nShort intro.\n\n1. One\n2. Two\n\nExtra paragraph.\n::",
+      '::hut{#marmot .wide data-test="hut" aria-label="Hut"}\n## Marmot hut\n\nShort intro.\n\n1. One\n2. Two\n\nExtra paragraph.\n::',
     ),
   ).toEqual([
     'prop-missing ["beds"] hut "Marmot hut", beds: the prop is missing. Add it to the block.',
@@ -846,6 +846,206 @@ test("a node a reader holds goes through the same schema", async () => {
   expect(
     (await trail('::trail-card{href="javascript:alert(1)"}\n## T\n- A: 1\n::')).href,
   ).toBeUndefined();
+});
+
+test("a nested block is a fragment of its parent", async () => {
+  const Route = m.block("route", {
+    description: "One route: its name, then what to expect.",
+    props: { label: m.string() },
+    fragments: { body: m.rest() },
+  });
+  const Routes = m.block("routes", {
+    description: "Routes to pick from.",
+    fragments: { title: m.heading(), routes: m.pipe(m.children(Route), m.minLength(2)) },
+  });
+  const source =
+    '::routes\n## Routes\n\n:::route{label="Short"}\nTwo hours.\n:::\n\n:::route{label="Long"}\nSix hours.\n:::\n::';
+  const paragraph = (value: string): m.Node => ({
+    type: "paragraph",
+    children: [{ type: "text", value }],
+  });
+  const output = {
+    title: "Routes",
+    routes: [
+      { label: "Short", body: [paragraph("Two hours.")] },
+      { label: "Long", body: [paragraph("Six hours.")] },
+    ],
+  };
+
+  expect(m.safeParse(Routes, await one(source)).output).toEqual(output);
+  expect(await issuesOf(Routes, source.replace('label="Long"', 'labl="Long"'))).toEqual([
+    'prop-missing ["routes",1,"label"] routes "Routes", route 2, label: the prop is missing. Add it to the block.',
+    'prop-unknown ["routes",1,"labl"] routes "Routes", route 2, labl: the block has no such prop. Did you mean `label`?',
+  ]);
+  expect(m.write(Routes, output)).toBe(source);
+
+  const Hero = m.block("hero", { fragments: { title: m.heading(), lead: m.child(Route) } });
+  expect(await issuesOf(Hero, "::hero\n## Marmot Ridge\n::")).toEqual([
+    'fragment-missing ["lead"] hero "Marmot Ridge", lead: the route block is missing. Add a nested route block after the heading.',
+  ]);
+});
+
+test("a block check compares two values of one block", async () => {
+  const Stage = m.pipe(
+    m.block("stage", {
+      props: { from: m.number(), to: m.number() },
+      fragments: { title: m.heading() },
+    }),
+    m.custom(
+      (stage) => stage.from < stage.to,
+      (stage) => `Write a \`to\` above ${stage.from}.`,
+      { path: ["to"] },
+    ),
+  );
+
+  expect(await issuesOf(Stage, '::stage{from="12" to="8"}\n## Marmot Ridge\n::')).toEqual([
+    'custom ["to"] stage "Marmot Ridge", to: Write a `to` above 12.',
+  ]);
+  // A check waits for a block whose props and fragments are all valid.
+  expect(await issuesOf(Stage, '::stage{from="12"}\n## Marmot Ridge\n::')).toEqual([
+    'prop-missing ["to"] stage "Marmot Ridge", to: the prop is missing. Add it to the block.',
+  ]);
+});
+
+test("a table keeps the columns no key names", async () => {
+  const Climbs = m.block("climbs", {
+    fragments: { data: m.table({ day: m.text() }, { rest: m.number() }) },
+  });
+  const source = (cell: string): string =>
+    `::climbs\n| Day | Marmot Ridge | Heron Lake |\n| --- | --- | --- |\n| Sat | 320 | 40 |\n| Sun | ${cell} | 45 |\n::`;
+
+  expect(m.safeParse(Climbs, await one(source("310"))).output).toEqual({
+    data: {
+      headers: ["Day", "Marmot Ridge", "Heron Lake"],
+      rows: [
+        { day: "Sat", rest: { "Marmot Ridge": 320, "Heron Lake": 40 } },
+        { day: "Sun", rest: { "Marmot Ridge": 310, "Heron Lake": 45 } },
+      ],
+    },
+  });
+  expect(await issuesOf(Climbs, source("steep"))).toEqual([
+    'fragment-invalid ["data",1,"Marmot Ridge"] climbs, data row 2, Marmot Ridge: "steep" is not a number. Write a number such as 8.',
+  ]);
+});
+
+test("a typo gets the name it was close to", async () => {
+  expect(
+    await issuesOf(TrailCard, '::trail-card{variant="outlin" hreff="/routes/t"}\n## T\n- A: 1\n::'),
+  ).toEqual([
+    'prop-invalid ["variant"] trail-card "T", variant: "outlin" is not an option. Did you mean "outline"?',
+    'prop-unknown ["hreff"] trail-card "T", hreff: the block has no such prop. Did you mean `href`?',
+  ]);
+  expect(await issuesOf(TrailCard, "::trail-card\n## T\n::")).toEqual([
+    'fragment-missing ["stats"] trail-card "T", stats: the list is missing. Add a list after the heading.',
+  ]);
+});
+
+test("a bound prop reads its value from the data", async () => {
+  const Card = m.block("card", { props: { title: m.string(), count: m.optional(m.number()) } });
+  const page =
+    '---\ntitle: Marmot Ridge\n---\n\n::card{:title="frontmatter.title" :count="stats.count"}\n::\n\n::card{:title="frontmatter.name"}\n::\n';
+  const [bound, unbound] = await comark().read(page, { data: { stats: { count: 3 } } });
+
+  expect(bound?.props).toEqual({ title: "Marmot Ridge", count: 3 });
+  expect(unbound).toEqual({
+    name: "card",
+    props: {},
+    children: [],
+    unbound: { title: "frontmatter.name" },
+  });
+  expect(m.safeParse(Card, unbound!).issues).toEqual([
+    {
+      code: "prop-unbound",
+      message:
+        'card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.',
+      path: ["title"],
+      block: "card",
+      where: "title",
+      problem: "`:title` points at frontmatter.name, which is not in the data.",
+      fix: 'Fix the path, or write title="…" with the value.',
+      received: "frontmatter.name",
+    },
+  ]);
+  expect(
+    comark().from(["card", { ":title": "trail.name" }], { data: { trail: { name: "Heron Lake" } } })
+      .props,
+  ).toEqual({ title: "Heron Lake" });
+});
+
+test("a highlighted code block still gives its source", () => {
+  const Snippet = m.block("snippet", { fragments: { code: m.code() } });
+  const pre: ComarkElement = [
+    "pre",
+    { language: "ts", filename: "src/a.ts", highlights: [2], class: "shiki" },
+    [
+      "code",
+      {},
+      ["span", { class: "line" }, ["span", { style: "color:#D73A49" }, "const"], " a = 1;", "\n"],
+      ["span", { class: "line highlight" }, "export {};"],
+    ],
+  ];
+  const block = comark().from(["snippet", {}, pre]);
+
+  expect(m.safeParse(Snippet, block).output).toEqual({
+    code: {
+      lang: "ts",
+      meta: "[src/a.ts] {2}",
+      filename: "src/a.ts",
+      highlights: [2],
+      value: "const a = 1;\nexport {};",
+    },
+  });
+  expect(sourceOf(block.children[0]!)).toBe(pre);
+});
+
+test("a comark-ui reader becomes a schema with a block check", async () => {
+  const Diff = m.pipe(
+    m.block("diff", {
+      description: "A change to one file: the old lines, then the new lines.",
+      props: { file: m.optional(m.string()) },
+      fragments: { before: m.code(), after: m.code() },
+    }),
+    m.custom(
+      ({ before, after }) => before.value !== after.value,
+      "Before and after are the same. Edit the second code block, or remove the diff.",
+    ),
+  );
+  const messages = async (source: string): Promise<string[]> =>
+    m.safeParse(Diff, await one(source)).issues.map((issue) => issue.message);
+
+  expect(await messages("::diff\n```ts\na();\n```\n::")).toEqual([
+    "diff, after: the code block is missing. Add another code block after the code block.",
+  ]);
+  expect(await messages("::diff\n```ts\na();\n```\n```ts\na();\n```\n::")).toEqual([
+    "diff: Before and after are the same. Edit the second code block, or remove the diff.",
+  ]);
+
+  const Bars = m.block("bars", {
+    fragments: { title: m.heading(), rows: m.table({ trail: m.text(), km: m.number() }) },
+  });
+  const sentence = (issue: m.Issue, name: string): string =>
+    [`${name}${issue.where && `, ${issue.where}`}:`, issue.problem, issue.fix]
+      .filter(Boolean)
+      .join(" ");
+  const { issues } = m.safeParse(
+    Bars,
+    await one(
+      "::bars\n## Longest trails\n\n| Trail | Km |\n| --- | --- |\n| Marmot Ridge | 8 |\n| Heron Lake | three |\n::",
+    ),
+  );
+  expect(issues.map((issue) => sentence(issue, "Chart 2"))).toEqual([
+    'Chart 2, rows row 2, km: "three" is not a number. Write a number such as 8.',
+  ]);
+});
+
+test("the info line of a code block gives its file and its highlighted lines", async () => {
+  const Snippet = m.block("snippet", { fragments: { code: m.code() } });
+  const block = await one("::snippet\n```ts [src/a.ts] {2,4-5}\nconst a = 1;\n```\n::");
+
+  expect(m.safeParse(Snippet, block).output?.code).toMatchObject({
+    filename: "src/a.ts",
+    highlights: [2, 4, 5],
+  });
 });
 
 test("a body renders a nested block with the component registered for it", async () => {

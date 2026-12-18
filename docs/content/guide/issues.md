@@ -26,6 +26,11 @@ This is the issue for `- Climb 320 m` in a Markdown file, with every field:
   message: 'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".',
   path: [ 'stats', 1 ],
   block: 'trail-card',
+  label: 'Marmot Ridge',
+  where: 'stats item 2',
+  problem: '"Climb 320 m" has no colon.',
+  fix: 'Write it as "Climb: 320 m".',
+  received: 'Climb 320 m',
   file: 'trails/marmot-ridge.md',
   line: 10
 }
@@ -37,6 +42,11 @@ This is the issue for `- Climb 320 m` in a Markdown file, with every field:
 | `message` | one sentence for the author |
 | `path` | keys of the output: the prop or fragment, then the item and the part |
 | `block` | the name of the block |
+| `label` | the text of the block's first heading, when it has one |
+| `where` | the place in the author's words, empty for the block itself |
+| `problem` | what is wrong, as one sentence |
+| `fix` | what to write, when markshape knows |
+| `received` | the text that was read, when there was one |
 | `file` | the file, when the adapter was given one |
 | `line` | the line in the file, when the adapter knows it. The Markdown adapter does and the Comark adapter does not |
 
@@ -48,7 +58,7 @@ Every message has the same form, written for a person or an agent who has only t
 <block> "<label>", <where>: <problem>. <fix>.
 ```
 
-The label is the text of the block's first heading, when it has one. The place is in words an author uses, such as `stats item 2`, with items counted from 1. The path counts from 0.
+`message` is built from `label`, `where`, `problem` and `fix`, so a tool with its own layout can print the four parts and skip the sentence. The place is in words an author uses, such as `stats item 2`, with items counted from 1. The path counts from 0.
 
 ## Keeping what is valid
 
@@ -64,6 +74,7 @@ Each sentence below is the output of a real run.
 | --- | --- | --- |
 | `prop-missing` | a required prop is not there | `hut "Marmot hut", beds: the prop is missing. Add it to the block.` |
 | `prop-invalid` | a prop has the wrong kind of value | `hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.` |
+| `prop-unbound` | a `:prop` points at a value the data does not have | ``card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.`` |
 | `prop-unknown` | the schema has no such prop | `hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.` |
 | `fragment-missing` | a required fragment is not there | `trail-card, title: the heading is missing. Add a heading.` |
 | `fragment-invalid` | a node is there and its options or content do not fit | `hut "Marmot hut", title: the heading is level 1. Write it with ##.` |
@@ -83,6 +94,21 @@ A picklist prop has its own `prop-invalid` sentence:
 trail-card "T", variant: "big" is not an option. Write "plain" or "outline".
 ```
 
+## Hints
+
+When a name or an option is a letter or two away from one the schema has, the fix names it:
+
+```txt
+trail-card "T", variant: "outlin" is not an option. Did you mean "outline"?
+trail-card "T", hreff: the block has no such prop. Did you mean `href`?
+```
+
+A missing fragment says what to add, and where when a neighbour is there:
+
+```txt
+trail-card "T", stats: the list is missing. Add a list after the heading.
+```
+
 ## Issues inside an item
 
 An issue on a part of an entry or a table row has a longer path. For `- Thursday; long` in a list of `day; hours; note` entries, the path is `["rows", 3, "hours"]`:
@@ -96,6 +122,8 @@ An item with no separator stops at the item, with the path `["rows", 2]`:
 ```txt
 times, rows item 3: "Wednesday" has no semicolon. Write it as "day; hours; note".
 ```
+
+A table counts rows and a [nested block](/guide/schemas#nested-blocks) counts by its name: `data row 2, km` and `route 2, label`.
 
 ## Next
 

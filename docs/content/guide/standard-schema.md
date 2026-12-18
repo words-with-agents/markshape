@@ -80,7 +80,7 @@ console.log(m.toJsonSchema(TrailCard));
 }
 ```
 
-Fragments are Markdown, not JSON, so they are not in the schema. A block made with [`m.variant`](/guide/schemas#variants) exports a `oneOf` with one object per shape. For the notice block, the two shapes require `["type", "until"]` and `["type"]`.
+Fragments are Markdown, not JSON, so they are not in the schema. A block made with [`m.variant`](/guide/schemas#variants) exports a `oneOf` with one object per shape. For the notice block, the two shapes require `["type", "until"]` and `["type"]`. A block with [nested blocks](/guide/schemas#nested-blocks) lists the props of each one under `$defs`, by block name.
 
 ## Which one to use
 

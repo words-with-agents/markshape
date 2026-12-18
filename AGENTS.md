@@ -11,7 +11,7 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - `markshape/schema` (`src/schema.ts`): the shape of the CLI's `--json` output.
 - `markshape` bin (`src/cli.ts`): the command line, built to `dist/cli.mjs`. `src/main.ts` reads the arguments and prints through readerly; `src/check.ts` loads the config, finds the files and builds the report.
 
-`src/types.ts` holds the node model, `Block`, `Adapter`, `Issue` and `Result`. Every entry imports them from there.
+`src/types.ts` holds the node model, `Block`, `Adapter`, `Issue` and `Result`; `src/issues.ts` builds the sentence of an issue from its parts. Every entry imports them from there.
 
 ## Rules
 
@@ -38,6 +38,10 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - `Adapter.read` returns `Block[] | Promise<Block[]>`. Code that takes any adapter awaits it; only `markdown()` is typed as synchronous.
 - An item's children are block nodes: its text is in a paragraph, and a nested list sits beside it. Read an item, a cell, a heading or a paragraph through `inlineOf` in `src/nodes.ts`, never through `children` directly. `write` builds its items the same way.
 - A core test that builds nodes by hand proves nothing about what a parser gives. A change to what the core reads needs a case in `test/e2e.test.ts`, which goes through the real adapters.
+- `Issue.message` is built from `label`, `where`, `problem` and `fix` in `src/issues.ts`. A new failure fills those fields and never writes `message` itself, or a consumer that builds its own sentence prints something else.
+- A check on a block (`pipe(block(…), custom(…))`) runs only when every prop and fragment is valid, and all of them run. One that reads a value another check guards must test for it itself, as `named` does in `test/consumers.test.ts`.
+- `sourceOf` in `src/comark.ts` finds the Comark element through a `WeakMap` keyed by the node object. A copy of a node (`{ ...node }`, `structuredClone`) has no source.
+- `test/consumers.test.ts` holds schemas for comark-ui's `diff`, `chart` and `screenshot` and reads fences from their docs. The port itself lives in comark-ui; a change that breaks this file breaks that port.
 - `test/fixtures/` is not formatted, because tests name its lines. A fixture that an editor reformats on save moves them.
 - Do not merge `pnpm-lock.yaml` by hand. Take one side and run `pnpm install`.
 

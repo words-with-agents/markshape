@@ -188,6 +188,8 @@ A block with no registered component still shows its content. To check a nested 
 | `markshape/react` | `T` without the `m.rest()` key, plus `children?: ReactNode` |
 | `markshape/svelte` | `T` without the `m.rest()` key, plus `children?: Snippet` |
 
+A [nested block](/guide/schemas#nested-blocks) stays a prop: an object for `m.child`, a list for `m.children`. Its own `m.rest()` key is a list of nodes, which the component draws with `Nodes`.
+
 Each entry also exports the types `Nodes`, `Node` and `Rest`. `markshape/vue` has `propsOf` too, because a single-file component cannot take `Props<T>` in `defineProps`.
 
 ## Next

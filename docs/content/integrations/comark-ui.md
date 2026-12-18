@@ -82,9 +82,61 @@ bars "Longest trails", rows row 2, km: "three" is not a number. Write a number s
 
 `result.output` still has the first row, so a renderer that prefers to draw the valid rows can return it and show the sentence beside the chart.
 
+## What the three blocks need
+
+The readers of `diff`, `chart` and `screenshot` each do one thing a flat block with fixed columns cannot say. Each has an atom:
+
+| Block | The reader does | In the schema |
+| --- | --- | --- |
+| `diff` | compares its two code blocks | two [`m.code()`](/guide/atoms#fragments) fragments and a [block check](/guide/schemas#block-checks) |
+| `chart` | takes any column as a series | [`m.table(columns, { rest })`](/guide/atoms#fragments) |
+| `screenshot` | reads one `annotation` fence per mark | [`m.children(Annotation)`](/guide/schemas#nested-blocks) |
+
+This is the diff block, with one of its rules:
+
+```ts [diff.ts]
+import * as m from "markshape";
+
+export const Diff = m.pipe(
+  m.block("diff", {
+    description: "A change to one file: the old lines, then the new lines.",
+    props: { file: m.optional(m.string()) },
+    fragments: { before: m.code(), after: m.code() },
+  }),
+  m.custom(
+    ({ before, after }) => before.value !== after.value,
+    "Before and after are the same. Edit the second code block, or remove the diff.",
+  ),
+);
+```
+
+A diff with one code block, and a diff whose two code blocks match, each get one sentence:
+
+```txt [Output]
+diff, after: the code block is missing. Add another code block after the code block.
+diff: Before and after are the same. Edit the second code block, or remove the diff.
+```
+
+A reader in a renderer also gets what Comark has already done to the node. `from(node, { data })` resolves a [bound prop](/integrations/comark#bound-props), and [`sourceOf`](/integrations/comark#highlighted-code) gives back the highlighted lines of a code block.
+
+## Your own sentence
+
+comark-ui names a block by its position on the page, as in `Chart 2`. An [issue](/guide/issues#an-issue) carries its parts as fields, so a reader keeps its own name for the block and takes the rest:
+
+```ts
+const sentence = (issue: m.Issue, name: string): string =>
+  [`${name}${issue.where && `, ${issue.where}`}:`, issue.problem, issue.fix]
+    .filter(Boolean)
+    .join(" ");
+```
+
+```txt [Output]
+Chart 2, rows row 2, km: "three" is not a number. Write a number such as 8.
+```
+
 ## What a schema does not replace
 
-A schema reads structure. A reader also holds rules that depend on several values at once, such as two columns that must add up to a third. Keep those as [`m.custom`](/guide/atoms#actions) on the fragment they concern, or as code after `safeParse`. Rules about drawing, such as how to pick an axis scale, stay in the component.
+A schema reads structure and the rules about it. Rules about drawing, such as how to pick an axis scale or where a label fits, stay in the component.
 
 ## Next
 
