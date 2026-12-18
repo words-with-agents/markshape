@@ -63,6 +63,10 @@ describe("markshape [...globs]", () => {
       message: `trail-card "Marmot Ridge", ${prop}: the block has no such prop. Remove it, or use one of href, variant.`,
       path: [prop],
       block: "trail-card",
+      label: "Marmot Ridge",
+      where: prop,
+      problem: "the block has no such prop.",
+      fix: "Remove it, or use one of href, variant.",
       file: "trail-guide.comark.md",
       line: 5,
     });

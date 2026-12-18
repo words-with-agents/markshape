@@ -55,6 +55,14 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
       lines.push(`When \`${key}\` is ${variantOptions(shape, key).map(literal).join(" or ")}:`);
     }
     lines.push(...shapeLines(shape));
+    for (const fragment of Object.values(shape.fragments ?? {})) {
+      // What goes inside a nested block is said under its parent, where the agent writes it.
+      const nested = view(fragment).schema;
+      if (!nested) continue;
+      for (const inner of shapesOf(nested)) {
+        lines.push(`Inside it, each \`${mark}${nested.name}\`:`, ...shapeLines(inner));
+      }
+    }
     if (shape.example === undefined) continue;
     const example = printBlock(toBlock(schema, shape.example), adapter);
     const ticks = example.includes("```") ? "````" : "```";
@@ -160,8 +168,16 @@ function describeFragment(atom: AtomView): string {
     case "table": {
       const columns = Object.keys(atom.columns ?? {}).map((key) => `\`${key}\``);
       const rows = /^(exactly|at least|up to) 1$/.test(count) ? "row" : "rows";
-      return `${optional}table with the columns ${columns.join(", ")}${count === "" ? "" : ` and ${count} ${rows}`}`;
+      const named = columns.length === 0 ? "" : ` with the columns ${columns.join(", ")}`;
+      const free = atom.rest
+        ? `${named === "" ? " with" : " and"} any ${named === "" ? "" : "other "}columns${describePart(view(atom.rest))}`
+        : "";
+      return `${optional}table${named}${free}${count === "" ? "" : ` and ${count} ${rows}`}`;
     }
+    case "child":
+      return `${optional}nested \`${atom.schema?.name ?? ""}\` block`;
+    case "children":
+      return `${count === "" ? "any number of" : count} nested \`${atom.schema?.name ?? ""}\` blocks`;
     case "code":
       return `${optional}${atom.lang ? `${atom.lang.map((lang) => `\`${lang}\``).join(" or ")} ` : ""}code block`;
     case "rest":

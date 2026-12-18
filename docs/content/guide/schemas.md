@@ -56,7 +56,7 @@ Short intro.
 }
 ```
 
-A prop that is not optional and is not there is a `prop-missing` issue. A prop the schema does not name is `prop-unknown`. `id` and `class` are always allowed, so `::hut{#marmot .wide}` raises nothing for them. A prop also takes any [Standard Schema](/guide/standard-schema), such as a Valibot or Zod schema.
+A prop that is not optional and is not there is a `prop-missing` issue. A prop the schema does not name is `prop-unknown`. `id`, `class`, `style` and every `data-*` and `aria-*` attribute are always allowed, so `::hut{#marmot .wide data-test="hut" aria-label="Hut"}` raises nothing for them. A prop also takes any [Standard Schema](/guide/standard-schema), such as a Valibot or Zod schema.
 
 ## Fragments
 
@@ -113,6 +113,85 @@ export const Notice = m.block(
 ```txt
 notice "Hi", type: "party" matches no variant. Write "closed", "weather" or "tip".
 ```
+
+## Nested blocks
+
+A block can hold other blocks. `m.child(schema)` reads the first nested block with the schema's name and `m.children(schema)` reads all of them, each with its own props and fragments.
+
+```ts [routes.ts]
+import * as m from "markshape";
+
+const Route = m.block("route", {
+  description: "One route: its name, then what to expect.",
+  props: { label: m.string() },
+  fragments: { body: m.rest() },
+});
+
+export const Routes = m.block("routes", {
+  description: "Routes to pick from.",
+  fragments: {
+    title: m.heading(),
+    routes: m.pipe(m.children(Route), m.minLength(2)),
+  },
+});
+```
+
+```md [routes.md]
+::routes
+## Routes
+
+:::route{label="Short"}
+Two hours.
+:::
+
+:::route{label="Long"}
+Six hours.
+:::
+::
+```
+
+The output has one object per route, and `m.write` gives the same fences back from it. An issue inside a nested block names the block and counts it, and its path leads into the output. For `labl="Long"`, the paths are `["routes", 1, "label"]` and `["routes", 1, "labl"]`:
+
+```txt
+routes "Routes", route 2, label: the prop is missing. Add it to the block.
+routes "Routes", route 2, labl: the block has no such prop. Did you mean `label`?
+```
+
+A required `m.child` that is not there says what to add and where:
+
+```txt
+hero "Marmot Ridge", lead: the route block is missing. Add a nested route block after the heading.
+```
+
+The instructions, the JSON Schema and the props of the three renderers follow the nesting. Nested blocks come from the [Comark adapter](/integrations/comark); a plain Markdown file has none.
+
+## Block checks
+
+An action on an atom sees one value. A rule about two of them goes on the block: `m.pipe(block, ...actions)` runs each `m.custom` on the whole output, once every prop and fragment is valid.
+
+```ts [stage.ts]
+import * as m from "markshape";
+
+export const Stage = m.pipe(
+  m.block("stage", {
+    props: { from: m.number(), to: m.number() },
+    fragments: { title: m.heading() },
+  }),
+  m.custom(
+    (stage) => stage.from < stage.to,
+    (stage) => `Write a \`to\` above ${stage.from}.`,
+    { path: ["to"] },
+  ),
+);
+```
+
+`::stage{from="12" to="8"}` gives one issue, on the prop the `path` names:
+
+```txt
+stage "Marmot Ridge", to: Write a `to` above 12.
+```
+
+Every check runs, so a check that depends on an earlier one must test for it itself. The result of `m.pipe` is still a block: `safeParse`, `write`, `library` and the renderers take it.
 
 ## Front matter alone
 

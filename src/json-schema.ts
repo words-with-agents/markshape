@@ -25,13 +25,35 @@ export interface JsonSchema {
   pattern?: string;
   /** One schema per variant. */
   oneOf?: JsonSchema[];
+  /** The props of each nested block a fragment claims, by block name. */
+  $defs?: Record<string, JsonSchema>;
 }
 
 export function toJsonSchema(schema: BlockSchema): JsonSchema {
   const head = { $schema: "https://json-schema.org/draft/2020-12/schema", title: schema.name };
-  return schema.variant
-    ? { ...head, oneOf: shapesOf(schema).map(shapeSchema) }
-    : { ...head, ...shapeSchema(schema) };
+  const nested = new Map<string, JsonSchema>();
+  collect(schema, nested);
+  return {
+    ...head,
+    ...bodySchema(schema),
+    ...(nested.size === 0 ? {} : { $defs: Object.fromEntries(nested) }),
+  };
+}
+
+function bodySchema(schema: BlockSchema): JsonSchema {
+  return schema.variant ? { oneOf: shapesOf(schema).map(shapeSchema) } : shapeSchema(schema);
+}
+
+/** The nested blocks under a schema, at any depth; a name is described once. */
+function collect(schema: BlockSchema, found: Map<string, JsonSchema>): void {
+  for (const shape of shapesOf(schema)) {
+    for (const fragment of Object.values(shape.fragments ?? {})) {
+      const nested = view(fragment).schema;
+      if (!nested || found.has(nested.name)) continue;
+      found.set(nested.name, { title: nested.name, ...bodySchema(nested) });
+      collect(nested, found);
+    }
+  }
 }
 
 function shapeSchema(shape: Shape): JsonSchema {

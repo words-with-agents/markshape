@@ -55,7 +55,35 @@ A fence inside another fence is returned too, after its parent. This file gives 
 [ 'tabs', 'tabs-item', 'trail-card' ]
 ```
 
-So a card inside tabs is checked like a card at the top of the file.
+So a card inside tabs is checked like a card at the top of the file. A parent that reads its nested fences as data uses [`m.child` and `m.children`](/guide/schemas#nested-blocks).
+
+## Bound props
+
+Comark writes a prop that takes its value from data as `:prop="path"`. `read` resolves the path against the front matter of the file, under `frontmatter`, and against the `data` you pass:
+
+```md [trail.md]
+---
+title: Marmot Ridge
+---
+
+::card{:title="frontmatter.title" :count="stats.count"}
+::
+
+::card{:title="frontmatter.name"}
+::
+```
+
+```ts
+const [bound, unbound] = await comark().read(source, { data: { stats: { count: 3 } } });
+```
+
+The first block has `props: { title: "Marmot Ridge", count: 3 }`. The second has no `title` and records the path in `unbound: { title: "frontmatter.name" }`, which `safeParse` reports once, as `prop-unbound`:
+
+```txt
+card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.
+```
+
+A value that is JSON, such as `:count="3"`, needs no data.
 
 ## What the adapter does not know
 
@@ -102,6 +130,19 @@ console.log(result.output, result.issues.map((issue) => issue.message));
 } [
   'bars "Longest trails", rows row 2, km: "three" is not a number. Write a number such as 8.'
 ]
+```
+
+`from` takes the same `data` as `read`, so a renderer passes what its components bind to: `comark().from(node, { data })`.
+
+### Highlighted code
+
+A highlighter such as `@comark/plugin-shiki` replaces the text of a code block with one span per line. `from` still reads the source, so [`m.code()`](/guide/atoms#fragments) returns the same `value`, with `filename` and `highlights` from the node. To draw the highlighted lines, `sourceOf(node)` gives back the Comark element a `code` or nested block node was read from:
+
+```ts
+import { sourceOf } from "markshape/comark";
+
+const block = comark().from(node);
+const pre = sourceOf(block.children[0]); // the `pre` element, with Shiki's spans
 ```
 
 ## Streaming

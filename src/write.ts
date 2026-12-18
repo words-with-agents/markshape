@@ -64,6 +64,47 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
   return { name: schema.name, props, children };
 }
 
+function blockNode(block: Block): Node {
+  return {
+    type: "block",
+    attrs: { name: block.name, props: block.props },
+    children: block.children,
+  };
+}
+
+function tableRow(cells: Node[][]): Node {
+  return { type: "row", children: cells.map((children) => ({ type: "cell", children })) };
+}
+
+/** A table whose columns come from `headers`: each is a named column, or a key of the row's `rest`. */
+function freeTable(atom: AtomView, free: AtomView, value: unknown): Node {
+  const data = fields(value);
+  const columns = new Map(
+    Object.entries(atom.columns ?? {}).map(([key, part]) => [
+      key.toLowerCase(),
+      [key, view(part)] as const,
+    ]),
+  );
+  const headers = items(data.get("headers")).map(String);
+  return {
+    type: "table",
+    children: [
+      tableRow(headers.map((header) => [textNode(header)])),
+      ...items(data.get("rows")).map((row) =>
+        tableRow(
+          headers.map((header) => {
+            const named = columns.get(header.toLowerCase());
+            const cell = named
+              ? fields(row).get(named[0])
+              : fields(fields(row).get("rest")).get(header);
+            return cell === undefined ? [] : partNodes(named ? named[1] : free, cell);
+          }),
+        ),
+      ),
+    ],
+  };
+}
+
 function fields(value: unknown): Map<string, unknown> {
   return new Map(isRecord(value) ? Object.entries(value) : []);
 }
@@ -109,12 +150,15 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
     }));
     return [{ type: "list", attrs: { ordered: atom.ordered === true }, children }];
   }
+  if (atom.type === "children" && atom.schema) {
+    const schema = atom.schema;
+    return items(value).map((item) => blockNode(toBlock(schema, item)));
+  }
+  if (atom.type === "child" && atom.schema) return [blockNode(toBlock(atom.schema, value))];
+  if (atom.type === "table" && atom.rest) return [freeTable(atom, view(atom.rest), value)];
   if (atom.type === "table") {
     const columns = Object.entries(atom.columns ?? {});
-    const row = (cells: Node[][]): Node => ({
-      type: "row",
-      children: cells.map((children) => ({ type: "cell", children })),
-    });
+    const row = tableRow;
     return [
       {
         type: "table",
@@ -132,6 +176,9 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
     ];
   }
   const { value: source, text, ...attrs } = Object.fromEntries(fields(value));
+  // A code block's `filename` and `highlights` are read from `meta`, which is what gets written.
+  delete attrs.filename;
+  delete attrs.highlights;
   if (atom.type === "code") return [{ type: "code", value: String(source), attrs }];
   const inner: Node =
     atom.type === "image"

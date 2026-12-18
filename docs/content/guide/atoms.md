@@ -46,11 +46,13 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 | `m.heading(part?, options?)` | a heading | the part, `m.text()` by default | `m.heading(m.text(), { depth: 2 })` |
 | `m.paragraph(part?)` | a paragraph | the part, `m.inline()` by default | `m.paragraph(m.text())` |
 | `m.list(part?, options?)` | a list | one part per item, `m.inline()` by default | `m.list(m.text(), { ordered: true })` |
-| `m.table(columns)` | a table | one object per body row | `m.table({ item: m.text(), grams: m.number() })` |
-| `m.code(options?)` | a code block | `{ lang, meta, value }` | `m.code({ lang: ["ts", "js"] })` |
+| `m.table(columns, options?)` | a table | one object per body row | `m.table({ item: m.text(), grams: m.number() })` |
+| `m.code(options?)` | a code block | `{ lang, meta, value }`, with `filename` and `highlights` when the info line has them | `m.code({ lang: ["ts", "js"] })` |
 | `m.image()` | a paragraph holding one image | `{ src, alt, title? }` | `photo: m.image()` |
 | `m.link()` | a paragraph holding one link | `{ href, text, title? }` | `map: m.link()` |
 | `m.quote()` | a block quote | nodes | `tip: m.quote()` |
+| `m.child(schema)` | the first nested block with the schema's name | the output of that schema | `lead: m.child(Route)` |
+| `m.children(schema)` | every nested block with the schema's name | one output per block | `routes: m.children(Route)` |
 | `m.rest()` | every node no other fragment claimed | nodes, in document order | `body: m.rest()` |
 
 ### Options
@@ -58,10 +60,42 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 - `m.heading` takes `{ depth }`, the heading level from 1 to 6. Without it any level fits.
 - `m.list` takes `{ ordered }`: `true` for a numbered list, `false` for bullets. Without it both fit.
 - `m.code` takes `{ lang }`, one language or a list of them.
+- `m.table` takes `{ rest }`, a part for the columns no key names.
+
+A code block written as `` ```ts [src/a.ts] {2,4-5} `` also returns `filename: "src/a.ts"` and `highlights: [2, 4, 5]`. [Schemas](/guide/schemas#nested-blocks) shows `m.child` and `m.children`.
 
 ### Tables
 
 `m.table` finds a column by its header text, in any case, so the key `grams` reads the column `Grams`. A column of an optional part can be left out of the table, and so can one of its cells: an empty cell reads as a column left out, so the row has no such key, or the fallback when the part has one.
+
+A chart does not know its columns ahead of time. With `{ rest }`, the table keeps every column no key names, and the output changes to the headers as written and the rows:
+
+```ts
+m.table({ day: m.text() }, { rest: m.number() });
+```
+
+```md
+| Day | Marmot Ridge | Heron Lake |
+| --- | --- | --- |
+| Sat | 320 | 40 |
+| Sun | 310 | 45 |
+```
+
+```txt [Output]
+{
+  headers: [ 'Day', 'Marmot Ridge', 'Heron Lake' ],
+  rows: [
+    { day: 'Sat', rest: { 'Marmot Ridge': 320, 'Heron Lake': 40 } },
+    { day: 'Sun', rest: { 'Marmot Ridge': 310, 'Heron Lake': 45 } }
+  ]
+}
+```
+
+A cell the part cannot read is one issue with its row and column, and the other rows stay:
+
+```txt
+climbs, data row 2, Marmot Ridge: "steep" is not a number. Write a number such as 8.
+```
 
 ### One file with every fragment
 
@@ -108,6 +142,7 @@ The table reads as `[{ item: "Tent", grams: 1200 }]`, the code block as `{ lang:
 | `m.optional(atom)` | the value may be missing, and the output may be `undefined` | `m.optional(m.string())` |
 | `m.optional(atom, fallback)` | a missing value reads as the fallback | `m.optional(m.boolean(), false)` |
 | `m.pipe(atom, ...actions)` | adds limits to an atom | `m.pipe(m.string(), m.url())` |
+| `m.pipe(block, ...actions)` | adds checks to a whole block | [Block checks](/guide/schemas#block-checks) |
 
 Actions run on a value that is there, so an optional atom takes them too.
 
@@ -120,9 +155,9 @@ Actions run on a value that is there, so an optional atom takes them too.
 | `m.maxWords(n)` | words of a string or of nodes | `too-many-words` | `m.pipe(m.paragraph(), m.maxWords(5))` |
 | `m.pattern(regex, fix)` | a string against a regular expression | `pattern` | `m.pattern(/^[A-Z]{3}$/, "Write three capital letters.")` |
 | `m.url()` | an `http`, `https` or `mailto` URL, or a path | `url` | `m.pipe(m.string(), m.url())` |
-| `m.custom(check, fix)` | your own function | `custom` | `m.custom((items) => items.length % 2 === 0, "Write an even number of steps.")` |
+| `m.custom(check, fix, options?)` | your own function | `custom` | `m.custom((items) => items.length % 2 === 0, "Write an even number of steps.")` |
 
-The `fix` of `m.pattern` ends the issue message and the `fix` of `m.custom` is the whole problem, so write it as what the author should do.
+The `fix` of `m.pattern` ends the issue message and the `fix` of `m.custom` is the whole problem, so write it as what the author should do. Either `fix` can be a function of the value, for a sentence that quotes it. `m.custom` takes `{ path }` on a block, to say which prop or fragment the issue is about.
 
 ## Next
 

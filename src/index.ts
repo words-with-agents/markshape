@@ -1,6 +1,8 @@
 // `markshape`: the core. It reads `Block`s that an adapter made, so it imports no parser and no framework.
 export {
   boolean,
+  child,
+  children,
   code,
   custom,
   entry,

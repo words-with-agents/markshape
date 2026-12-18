@@ -67,6 +67,11 @@ test("reports a value that matches no variant, and a missing one", () => {
           'notice "Start early", type: "storm" matches no variant. Write "closed", "weather" or "tip".',
         path: ["type"],
         block: "notice",
+        label: "Start early",
+        where: "type",
+        problem: '"storm" matches no variant.',
+        fix: 'Write "closed", "weather" or "tip".',
+        received: "storm",
       },
     ],
   });

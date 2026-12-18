@@ -65,6 +65,8 @@ export interface BlockSchema<N extends string = string, Output = unknown> extend
   readonly example?: unknown;
   /** Set when the shape depends on a prop. `props` and `fragments` are then empty. */
   readonly variant?: Variant;
+  /** Checks on the whole output, set by `pipe`. They run when everything else is valid. */
+  readonly pipe?: readonly Action<never>[];
   readonly "~standard": StandardProps<Block, Output>;
 }
 
@@ -75,12 +77,21 @@ export type InferOutput<S> =
       ? Output
       : never;
 
-/** A plain node list where `rest()` gives a branded one. `any`, from a loosely typed validator, stays as it is. */
+/**
+ * A plain node list where `rest()` gives a branded one, at any depth: a nested block has a rest of
+ * its own. `any`, from a loosely typed validator, stays as it is.
+ */
 type Unbranded<V> = 0 extends 1 & V
   ? V
-  : [NonNullable<V>] extends [Rest]
-    ? Exclude<V, Rest> | Nodes
-    : V;
+  : V extends Rest
+    ? Nodes
+    : V extends Nodes | ((...args: never[]) => unknown) | Date
+      ? V
+      : V extends readonly (infer Item)[]
+        ? Unbranded<Item>[]
+        : V extends object
+          ? { [K in keyof V]: Unbranded<V[K]> }
+          : V;
 
 /**
  * What `write` takes: the output, with a plain node list where `rest()` gives a branded one. The
@@ -125,13 +136,18 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly ordered?: boolean;
   readonly columns?: Readonly<Record<string, Part<unknown>>>;
   readonly lang?: readonly string[];
+  /** A table's part for the columns it does not name. */
+  readonly rest?: Part<unknown>;
+  /** The schema of the nested blocks `child` and `children` claim. */
+  readonly schema?: BlockSchema;
 }
 
 export interface ActionView extends Action<never> {
   readonly value?: number;
   readonly regex?: RegExp;
-  readonly fix?: string;
+  readonly fix?: string | ((value: never) => string);
   readonly check?: (value: never) => boolean;
+  readonly path?: readonly (string | number)[] | ((value: never) => readonly (string | number)[]);
 }
 
 export function view(schema: Atom<Kind, unknown>): AtomView {

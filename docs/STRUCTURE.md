@@ -24,16 +24,16 @@ The sidebar has two sections, `guide/` and `integrations/`. The pages of `guide/
 | `guide/index.md` | entry | Start | The problem, the trail card and its schema, what one schema gives, and when to use MDX, Markdoc or a validator alone. |
 | `guide/installation.md` | quick start | Start | Four steps: install, write the schema, read a fence and see one issue, fix it. |
 | `guide/agents.md` | guide | Start | The prompt, printing the instructions, a check script, the command with the skill, and the write and check loop. |
-| `guide/schemas.md` | concept | Concepts | Blocks, props, fragments, the claiming rule, variants and `m.frontmatter`. The claiming rule is here and nowhere else. |
+| `guide/schemas.md` | concept | Concepts | Blocks, props, fragments, the claiming rule, variants, nested blocks, block checks and `m.frontmatter`. The claiming rule is here and nowhere else. |
 | `guide/renderers.md` | guide | Tasks | `InferOutput`, one component per framework with `propsOf` for a Vue single-file component, `Nodes` with `components`, and `Props` per entry. |
 | `guide/prompt.md` | guide | Tasks | `library().prompt()` output, `example`, `only`, the adapter option, variants, and the members of a library. |
 | `guide/writing.md` | guide | Tasks | `write` with both adapters, props that are not strings, and `stringify`. |
 | `guide/streaming.md` | guide | Tasks | `partial` on `read` and on `safeParse`, `pending`, and one stream row by row. |
 | `guide/standard-schema.md` | guide | Tasks | A block as a Standard Schema, a Standard Schema as a prop, and `toJsonSchema`. |
 | `guide/atoms.md` | reference | Lookup | Every scalar, part, fragment, wrapper and action in tables, with options. |
-| `guide/issues.md` | reference | Lookup | The result, the fields of an issue, the message format and every code with its sentence. Every code is here and nowhere else. |
-| `integrations/comark.md` | guide | | `comark().read`, nested fences, what the adapter does not know, `from(node)`, and writing a fence. |
+| `guide/issues.md` | reference | Lookup | The result, the fields of an issue, the message format, every code with its sentence, and hints. Every code is here and nowhere else. |
+| `integrations/comark.md` | guide | | `comark().read`, nested fences, bound props, what the adapter does not know, `from(node)`, `sourceOf` for highlighted code, and writing a fence. |
 | `integrations/markdown.md` | guide | | A whole file, files and lines, `split: "h2"`, writing a file, and the options. |
 | `integrations/frontmatter.md` | guide | | `m.frontmatter` on a `SKILL.md`. |
-| `integrations/comark-ui.md` | concept | | How a hand-written reader of a comark-ui block maps to a schema. No claim about the port, which lives in that repository. |
+| `integrations/comark-ui.md` | concept | | How a hand-written reader of a comark-ui block maps to a schema, what `diff`, `chart` and `screenshot` each need, and a sentence built from the parts of an issue. No claim about the port, which lives in that repository. |
 | `integrations/cli.md` | reference | | The command run in `examples/basic` with its real output, the config, arguments, lines for fences, the JSON report, `prompt`, exit codes and the skill. `test/example.test.ts` pins every output. |
