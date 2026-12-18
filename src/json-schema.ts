@@ -8,7 +8,7 @@ import {
   type Prop,
   type Shape,
 } from "./model.ts";
-import { isPromiseLike, isStandardSchema } from "./standard.ts";
+import { isRequired, isStandardSchema, jsonSchemaOf } from "./standard.ts";
 
 export interface JsonSchema {
   $schema?: string;
@@ -67,20 +67,16 @@ function shapeSchema(shape: Shape): JsonSchema {
     ...(shape.description === undefined ? {} : { description: shape.description }),
     type: "object",
     properties: Object.fromEntries(props.map(([key, prop]) => [key, propSchema(prop)])),
-    required: props.filter(([, prop]) => isRequired(prop)).map(([key]) => key),
+    required: props
+      .filter(([, prop]) => (isStandardSchema(prop) ? isRequired(prop) : !prop.optional))
+      .map(([key]) => key),
   };
 }
 
-function isRequired(prop: Prop): boolean {
-  if (!isStandardSchema(prop)) return prop.optional !== true;
-  // Another library's validator does not say whether it is optional, so it is asked about nothing.
-  const result = prop["~standard"].validate(undefined);
-  return isPromiseLike(result) || result.issues !== undefined;
-}
-
 function propSchema(prop: Prop): JsonSchema {
-  // Only the validator's own library can describe it, so any value is allowed here.
-  if (isStandardSchema(prop)) return {};
+  // Only the validator's own library can describe it: the value as it is written, and any value
+  // when the library gives no JSON Schema. It may use keywords `JsonSchema` does not list.
+  if (isStandardSchema(prop)) return jsonSchemaOf(prop, "input") ?? {};
   const atom = view(prop);
   if (atom.type === "flag" && atom.of) {
     return {

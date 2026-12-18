@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
 import { createSSRApp, defineComponent, h } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import { renderToString } from "vue/server-renderer";
+import { z } from "zod";
 import * as m from "../src/index.ts";
 import type { Node } from "../src/types.ts";
 import { Nodes, propsOf } from "../src/vue.ts";
@@ -86,6 +88,11 @@ test("propsOf declares every prop and fragment but the rest", () => {
       beds: m.number(),
       open: m.optional(m.boolean(), false),
       tags: v.array(v.string()),
+      links: z.array(z.object({ label: z.string() })),
+      note: toStandardJsonSchema(v.optional(v.string())),
+      // The component gets what the validator outputs, here a number.
+      day: z.string().transform(Number).pipe(z.number()),
+      until: z.string().nullable(),
     },
     fragments: {
       intro: m.paragraph(),
@@ -98,6 +105,10 @@ test("propsOf declares every prop and fragment but the rest", () => {
     beds: { type: Number, required: true },
     open: { type: Boolean, required: false, default: false },
     tags: { type: null },
+    links: { type: Array },
+    note: { type: String },
+    day: { type: Number },
+    until: { type: null },
     intro: { type: Array, required: true },
     photo: { type: Object, required: false },
   });

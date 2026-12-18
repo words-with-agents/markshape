@@ -6,7 +6,7 @@ import { draw, own } from "./draw.ts";
 import type { Drawn } from "./draw.ts";
 import { shapesOf, view } from "./model.ts";
 import type { AtomView, BlockSchema, InferOutput } from "./model.ts";
-import { isStandardSchema } from "./standard.ts";
+import { isStandardSchema, jsonSchemaOf } from "./standard.ts";
 import type { Nodes as NodeList, Rest } from "./types.ts";
 
 export type { Node, Rest } from "./types.ts";
@@ -68,6 +68,25 @@ function runtimeType(atom: AtomView): PropType<unknown> | null {
   }
 }
 
+/** The constructor for what another library's validator outputs, when its JSON Schema names one type. */
+function describedType(described: Record<string, unknown> | undefined): PropType<unknown> | null {
+  switch (described?.type) {
+    case "string":
+      return String;
+    case "number":
+    case "integer":
+      return Number;
+    case "boolean":
+      return Boolean;
+    case "array":
+      return Array;
+    case "object":
+      return Object;
+    default:
+      return null;
+  }
+}
+
 /**
  * The props of a block for `defineProps(propsOf(TrailCard))`, which is how a single-file component
  * gets them from the schema: its compiler cannot read `defineProps<Trail>()`, since it resolves no
@@ -79,8 +98,9 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
   const options: Record<string, object> = {};
   for (const shape of shapes) {
     for (const [name, prop] of Object.entries({ ...shape.props, ...shape.fragments })) {
-      // A validator from another library says nothing Vue can check, and neither does its type.
-      if (isStandardSchema(prop)) options[name] = { type: null };
+      // A validator from another library says what Vue can check only through its JSON Schema.
+      if (isStandardSchema(prop))
+        options[name] = { type: describedType(jsonSchemaOf(prop, "output")) };
       else if (prop.type !== "rest") {
         const { fallback } = prop;
         options[name] = {

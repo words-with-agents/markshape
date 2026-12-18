@@ -17,7 +17,7 @@ const BLOCK_TYPES = new Set([
   "block",
 ]);
 
-/** The text a reader sees, marks dropped. An image gives its alt text. */
+/** The text a reader sees, marks and HTML tags dropped. An image gives its alt text. */
 export function plainText(nodes: readonly Node[]): string {
   let out = "";
   for (const node of nodes) {
@@ -25,27 +25,39 @@ export function plainText(nodes: readonly Node[]): string {
     else if (node.type === "image")
       out += typeof node.attrs?.alt === "string" ? node.attrs.alt : "";
     else if (node.children) out += plainText(node.children);
+    // The plain adapter gives a tag as its own node and Comark gives the whole element as one.
+    else if (node.type === "html") out += (node.value ?? "").replace(TAG, breakOrNothing);
     else out += node.value ?? "";
   }
   return out;
 }
 
+const TAG = /<!--[\s\S]*?-->|<[^>]*>/g;
+
+function breakOrNothing(tag: string): string {
+  return /^<br\b/i.test(tag) ? " " : "";
+}
+
 /**
  * The inline content of a heading, a paragraph, an item or a cell. An item holds block nodes, so
- * its text is what its paragraphs hold, and a nested list or fence is not part of it; an item built
- * by hand may hold the text itself. The others hold inline nodes, where `html` and `block` are a
- * tag and a component inside the sentence.
+ * its text is what its first paragraph holds, and what `besideText` gives is not part of it; an
+ * item built by hand may hold the text itself. The others hold inline nodes, where `html` and
+ * `block` are a tag and a component inside the sentence.
  */
 export function inlineOf(node: Node): Node[] {
   const children = node.children ?? [];
   if (node.type !== "item") return children;
+  const first = children.find((child) => child.type === "paragraph");
   return children.flatMap((child) =>
-    child.type === "paragraph"
-      ? (child.children ?? [])
-      : BLOCK_TYPES.has(child.type)
-        ? []
-        : [child],
+    child === first ? (child.children ?? []) : BLOCK_TYPES.has(child.type) ? [] : [child],
   );
+}
+
+/** What an item holds after its text: a code block, a nested list, a second paragraph. */
+export function besideText(item: Node): Node[] {
+  const children = item.children ?? [];
+  const first = children.find((child) => child.type === "paragraph");
+  return children.filter((child) => child !== first && BLOCK_TYPES.has(child.type));
 }
 
 /** Joins neighbouring text nodes and trims both ends, so a split entry reads like parsed Markdown. */

@@ -1,4 +1,7 @@
+import { toStandardJsonSchema } from "@valibot/to-json-schema";
+import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
+import { z } from "zod";
 import * as m from "../src/index.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
 
@@ -44,6 +47,24 @@ test("puts every limit in words", () => {
       "One short paragraph for the top of a route page.",
       "Props: `days` (number), `loop` (optional `true` or `false`), `code` (text of up to 4 characters, matching `/^[A-Z]+$/`).",
       "Fragments: optional level 3 heading of up to 60 characters (`title`), paragraph of up to 40 words (`text`), table with the columns `leg`, `km` and at least 1 row (`legs`), up to 5 numbered items (`steps`), optional `xml` code block (`track`), body (`notes`).",
+    ].join("\n"),
+  );
+});
+
+test("prints the JSON Schema of a Zod or Valibot prop, and says when it is optional", () => {
+  const Page = m.block("page", {
+    props: {
+      links: z.array(z.object({ label: z.string() })),
+      tags: toStandardJsonSchema(v.optional(v.array(v.string()))),
+      note: v.optional(v.string()),
+      size: v.number(),
+    },
+  });
+
+  expect(m.library([Page]).prompt()).toBe(
+    [
+      "### `::page`",
+      'Props: `links` (value with the JSON Schema `{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"}},"required":["label"]}}`), `tags` (optional value with the JSON Schema `{"type":"array","items":{"type":"string"}}`), `note` (optional value), `size` (value).',
     ].join("\n"),
   );
 });
