@@ -139,7 +139,7 @@ test("describes a nested block under its parent", () => {
     [
       "### `::tabs`",
       "Routes to pick from.",
-      "Fragments: heading (`title`), optional nested `tab` block (`lead`), at least 2 nested `route` blocks (`tabs`).",
+      "Fragments, in this order: heading (`title`), optional nested `tab` block (`lead`), at least 2 nested `route` blocks (`tabs`).",
       "Inside it, each `::tab`:",
       "One route: its name, then what to expect.",
       "Props: `label` (text).",

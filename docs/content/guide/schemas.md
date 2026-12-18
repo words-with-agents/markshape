@@ -133,6 +133,10 @@ Fragments claim nodes by type, never by position. In schema order, each fragment
 
 Two fragments of the same type claim in schema order: with `intro: m.paragraph()` and `lead: m.paragraph(m.text())`, the first paragraph is `intro` and the second is `lead`. With one paragraph, `lead` is the fragment that is missing.
 
+When another kind of fragment is declared between them, each keeps its side of it. With `eyebrow: m.optional(m.paragraph())`, `title: m.heading()` and `description: m.optional(m.paragraph())`, a paragraph above the heading is `eyebrow` and one under it is `description`, also when it is the only paragraph. The rule in one sentence: a fragment never claims a node past the node of a fragment declared after it, or before the node of a fragment declared before it. It applies to a fragment whose type is declared twice, so a schema with one fragment of each type still reads in any order.
+
+`m.link()` and `m.image()` claim a paragraph that holds only a link or only an image before any `m.paragraph()` does, wherever they are declared.
+
 A required fragment whose options fit no node claims the first unclaimed node of its type and reports `fragment-invalid`. Here the schema asks for a level 3 heading, a `ts` or `js` code block and a numbered list, and the block has a level 2 heading, a `py` block and bullets:
 
 ```txt

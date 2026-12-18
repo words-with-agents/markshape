@@ -58,6 +58,8 @@ export function frontmatter<P extends Record<string, Prop>>(
   }) as BlockSchema<"frontmatter", RecordOutput<P>>;
 }
 
+const EMPTY_RECORD: Readonly<Record<string, never>> = /* @__PURE__ */ Object.freeze({});
+
 function define<N extends string>(
   name: N,
   type: BlockSchema["type"],
@@ -66,19 +68,21 @@ function define<N extends string>(
   const variants = isVariant(shape) ? shape : undefined;
   const plain: Shape = isVariant(shape) ? {} : shape;
   for (const one of variants ? variants.shapes : [plain]) {
-    const props = Object.keys(one.props ?? {});
-    if (one.fragments === undefined && props.includes("body")) {
+    const props = one.props;
+    const fragments = one.fragments;
+    if (props && fragments === undefined && Object.hasOwn(props, "body")) {
       throw new TypeError(
         `${name} has a prop named "body", which is where the content of a block with no fragments goes. Rename the prop, or write fragments: {} for a block that takes no content.`,
       );
     }
     // The output is one flat object, so a name on both sides would hide one of the two values.
-    const fragments = one.fragments ?? {};
-    const clash = props.find((key) => Object.hasOwn(fragments, key));
-    if (clash !== undefined) {
-      throw new TypeError(
-        `${name} uses "${clash}" for a prop and a fragment. Rename one: both land in the same object.`,
-      );
+    if (!props || !fragments) continue;
+    for (const key in props) {
+      if (Object.hasOwn(props, key) && Object.hasOwn(fragments, key)) {
+        throw new TypeError(
+          `${name} uses "${key}" for a prop and a fragment. Rename one: both land in the same object.`,
+        );
+      }
     }
   }
 
@@ -87,8 +91,8 @@ function define<N extends string>(
     type,
     name,
     ...(plain.description === undefined ? {} : { description: plain.description }),
-    props: Object.freeze({ ...plain.props }),
-    fragments: Object.freeze({ ...(variants ? {} : withBody(plain).fragments) }),
+    props: plain.props ? Object.freeze({ ...plain.props }) : EMPTY_RECORD,
+    fragments: variants ? EMPTY_RECORD : Object.freeze({ ...withBody(plain).fragments }),
     ...(plain.example === undefined ? {} : { example: plain.example }),
     ...(plain.loose === true ? { loose: true as const } : {}),
     ...(variants

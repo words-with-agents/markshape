@@ -1,4 +1,5 @@
 import { expect, test } from "vite-plus/test";
+import { comark } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import {
   TrailCard,
@@ -619,5 +620,130 @@ test("a rich text prop is one line of Markdown, read as nodes", () => {
   });
   expect(m.prompt([Card])).toContain(
     "Props: `title` (one line of Markdown), `note` (optional one line of Markdown).",
+  );
+});
+
+/** What `safeParse` gives for the nodes, and again for what `write` prints from that output. */
+async function twice<S extends m.BlockSchema>(
+  schema: S,
+  ...children: m.Node[]
+): Promise<m.Result<unknown>> {
+  const read = m.safeParse(schema, { name: schema.name, props: {}, children });
+  const [again] = await comark().read(m.write(schema, read.output as m.InferInput<S>));
+  expect(again && m.safeParse(schema, again).output).toEqual(read.output);
+  return read;
+}
+
+test("a fragment keeps its side of the fragments declared around it", async () => {
+  const fragments = {
+    eyebrow: m.optional(m.paragraph(m.text())),
+    title: m.heading(),
+    description: m.optional(m.paragraph(m.text())),
+  };
+  const Intro = m.block("intro", { fragments });
+  const title = heading("Gear list");
+
+  expect(
+    (await twice(Intro, paragraph("Before you go"), title, paragraph("Pack light."))).output,
+  ).toEqual({ eyebrow: "Before you go", title: "Gear list", description: "Pack light." });
+  expect((await twice(Intro, paragraph("Before you go"), title)).output).toEqual({
+    eyebrow: "Before you go",
+    title: "Gear list",
+  });
+  // The paragraph under the heading is never the eyebrow, though the eyebrow is declared first.
+  expect(await twice(Intro, title, paragraph("Pack light."))).toEqual({
+    success: true,
+    output: { title: "Gear list", description: "Pack light." },
+    issues: [],
+    pending: [],
+  });
+  expect((await twice(Intro, title)).output).toEqual({ title: "Gear list" });
+
+  // Each side has one fragment, so a second paragraph there is nobody's.
+  const Story = m.block("story", { fragments: { ...fragments, body: m.richText() } });
+  const more = paragraph("Check the forecast.");
+  const last = paragraph("Tell someone your route.");
+  const story = await twice(
+    Story,
+    paragraph("Before you go"),
+    more,
+    title,
+    paragraph("Pack light."),
+    last,
+  );
+  expect(story.output).toEqual({
+    eyebrow: "Before you go",
+    title: "Gear list",
+    description: "Pack light.",
+    body: [more, last],
+  });
+  expect(
+    (await twice(Intro, title, paragraph("Pack light."), last)).issues.map(
+      (issue) => issue.message,
+    ),
+  ).toEqual([
+    'intro "Gear list": the paragraph "Tell someone your route." fits no fragment. Remove it.',
+  ]);
+
+  // A fragment that claimed no node holds no side: the two paragraphs are first and second again.
+  const Loose = m.block("loose", {
+    fragments: { ...fragments, title: m.optional(m.heading()) },
+  });
+  expect((await twice(Loose, paragraph("Pack light."))).output).toEqual({ eyebrow: "Pack light." });
+  expect((await twice(Loose, paragraph("Before you go"), paragraph("Pack light."))).output).toEqual(
+    { eyebrow: "Before you go", description: "Pack light." },
+  );
+
+  // The nested blocks hold a side as the heading does, at their first and their last node.
+  const Tip = m.block("tip", { fragments: { text: m.paragraph(m.text()) } });
+  const Tips = m.block("tips", {
+    fragments: { ...fragments, tips: m.array(Tip), note: m.optional(m.paragraph(m.text())) },
+  });
+  const tip = (value: string): m.Node => ({
+    type: "block",
+    attrs: { name: "tip" },
+    children: [paragraph(value)],
+  });
+  expect(
+    (await twice(Tips, title, tip("Wool socks."), tip("A spare lamp."), paragraph("Weigh it.")))
+      .output,
+  ).toEqual({
+    title: "Gear list",
+    tips: [{ text: "Wool socks." }, { text: "A spare lamp." }],
+    note: "Weigh it.",
+  });
+});
+
+test("a link or an image claims its paragraph before a paragraph fragment does", async () => {
+  const text = m.paragraph(m.text());
+  const action = paragraph(link("See the route", "/routes/marmot-ridge"));
+  const output = {
+    text: "Two days, one hut.",
+    action: { href: "/routes/marmot-ridge", text: "See the route" },
+  };
+
+  for (const fragments of [
+    { text, action: m.link() },
+    { action: m.link(), text },
+  ]) {
+    const Cta = m.block("cta", { fragments });
+    expect(await twice(Cta, action, paragraph("Two days, one hut."))).toEqual({
+      success: true,
+      output,
+      issues: [],
+      pending: [],
+    });
+    expect((await twice(Cta, paragraph("Two days, one hut."), action)).output).toEqual(output);
+  }
+
+  const photo: m.Node = { type: "image", attrs: { src: "/hut.jpg", alt: "The hut at dusk" } };
+  const Shot = m.block("shot", { fragments: { caption: m.optional(text), photo: m.image() } });
+  expect((await twice(Shot, paragraph(photo))).output).toEqual({
+    photo: { src: "/hut.jpg", alt: "The hut at dusk" },
+  });
+  // With no link left to take it, a second link paragraph is a paragraph like any other.
+  const Pair = m.block("pair", { fragments: { action: m.link(), text } });
+  expect(m.safeParse(Pair, { name: "pair", props: {}, children: [action, action] }).output).toEqual(
+    { action: output.action, text: "See the route" },
   );
 });

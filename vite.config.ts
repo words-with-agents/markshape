@@ -48,6 +48,9 @@ const config: UserConfig = defineConfig({
   },
   test: {
     include: ["test/**/*.test.ts"],
+    benchmark: {
+      include: ["bench/**/*.bench.ts"],
+    },
   },
   staged: {
     "*": "vp check --fix",

@@ -82,7 +82,10 @@ function shapeLines(shape: Shape): string[] {
   return [
     ...(shape.description === undefined ? [] : [shape.description]),
     ...(props.length === 0 ? [] : [`Props: ${props.join(", ")}.`]),
-    ...(fragments.length === 0 ? [] : [`Fragments: ${fragments.join(", ")}.`]),
+    // The order is part of the instructions: it decides which of two paragraphs is which.
+    ...(fragments.length === 0
+      ? []
+      : [`Fragments${fragments.length > 1 ? ", in this order" : ""}: ${fragments.join(", ")}.`]),
   ];
 }
 

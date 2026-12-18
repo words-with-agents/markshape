@@ -103,7 +103,7 @@ test("writes and describes each shape", () => {
       'When `type` is `"closed"`:',
       "A closed trail: the reason, then the detours.",
       'Props: `type` (`"closed"`), `until` (text).',
-      "Fragments: paragraph (`reason`), bullet items (`detours`).",
+      "Fragments, in this order: paragraph (`reason`), bullet items (`detours`).",
       'When `type` is `"weather"` or `"tip"`:',
       "A weather warning or a tip: one heading.",
       'Props: `type` (`"weather"` | `"tip"`).',

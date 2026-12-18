@@ -415,7 +415,7 @@ test("prompt writes the instructions an agent reads", () => {
       "### `::trail-card`",
       "Trail name, then one stat per line as Label: value.",
       'Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).',
-      "Fragments: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).",
+      "Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).",
       "```md",
       '::trail-card{href="/routes/marmot-ridge" variant="outline"}',
       "## Marmot Ridge",
@@ -431,7 +431,7 @@ test("prompt writes the instructions an agent reads", () => {
       'When `type` is `"closed"`:',
       "A closed trail: the reason, then the detours.",
       'Props: `type` (`"closed"`), `until` (text).',
-      "Fragments: paragraph (`reason`), bullet items (`detours`).",
+      "Fragments, in this order: paragraph (`reason`), bullet items (`detours`).",
       'When `type` is `"weather"` or `"tip"`:',
       "A weather warning or a tip: one heading.",
       'Props: `type` (`"weather"` | `"tip"`).',
@@ -1360,7 +1360,7 @@ test("a leg takes a binding, a flag that is off, one kind of nested block and it
     after: { lang: "gpx", value: "new" },
   });
   expect(m.prompt([Leg])).toContain(
-    'Props: `guide` (bound as `:guide="…"`, text), `log` (bare, or `"short"` | `"full"`, default `false`), `climb` (number), `href` (optional URL).\nFragments: heading (`title`), code block (`before`), optional code block (`after`), optional body with only `tip` blocks nested (`body`).',
+    'Props: `guide` (bound as `:guide="…"`, text), `log` (bare, or `"short"` | `"full"`, default `false`), `climb` (number), `href` (optional URL).\nFragments, in this order: heading (`title`), code block (`before`), optional code block (`after`), optional body with only `tip` blocks nested (`body`).',
   );
   expect(m.toJsonSchema(Leg).properties).toMatchObject({
     guide: { type: "string", format: "reference" },
