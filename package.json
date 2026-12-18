@@ -59,6 +59,10 @@
       "types": "./dist/schema.d.mts",
       "default": "./dist/schema.mjs"
     },
+    "./doctor": {
+      "types": "./dist/doctor.d.mts",
+      "default": "./dist/doctor.mjs"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -112,6 +116,7 @@
     "comark": "^0.10.1",
     "react": "^19.0.0",
     "svelte": "^5.0.0",
+    "vite-doctor": "^0.3.3",
     "vue": "^3.3.0"
   },
   "peerDependenciesMeta": {
@@ -122,6 +127,9 @@
       "optional": true
     },
     "svelte": {
+      "optional": true
+    },
+    "vite-doctor": {
       "optional": true
     },
     "vue": {

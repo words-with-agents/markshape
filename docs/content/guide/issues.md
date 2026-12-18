@@ -70,31 +70,31 @@ One issue does not empty the output. In the block above, `result.output.title` i
 
 ## Codes
 
-Each sentence below is the output of a real run.
+Each sentence below is the output of a real run. A code is also an anchor on this page, such as `#prop-missing`, which a [Vite Doctor](/integrations/vite-doctor) diagnostic links to.
 
 | Code | When | Message |
 | --- | --- | --- |
-| `prop-missing` | a required prop is not there | `hut "Marmot hut", beds: the prop is missing. Add it to the block.` |
-| `prop-invalid` | a prop has the wrong kind of value | `hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.` |
-| `prop-unbound` | a `:prop` points at a value the data does not have | ``card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.`` |
-| `prop-unsafe` | a prop has a value Comark leaves out as unsafe, written or bound | ``screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out as unsafe. Bind an http or https URL, or a path.`` |
-| `prop-literal` | an `m.bound` prop is written as a value | `leg "Col", guide: "Ada" is written as a value, and the prop takes a binding. Write :guide="…" with a path into the data, such as frontmatter.guide.` |
-| `prop-unknown` | the schema has no such prop | `hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.` |
-| `fragment-missing` | a required fragment is not there | `trail-card, title: the heading is missing. Add a heading.` |
-| `fragment-invalid` | a node is there and its options or content do not fit | `hut "Marmot hut", title: the heading is level 1. Write it with ##.` |
-| `content-unexpected` | a node fits no fragment and the schema has no `m.rest()` | `hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.` |
-| `block-unknown` | a nested block is not one the `m.rest({ blocks })` takes | `leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.` |
-| `entry-separator` | an `m.entry` item has no separator | `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` |
-| `too-short` | `m.minLength` | `hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.` |
-| `too-long` | `m.maxLength` | `trail-card "T", stats: it has 5 items and the limit is 4. Remove 1.` |
-| `too-many-words` | `m.maxWords` | `hut "Marmot hut", intro: it has 9 words and the limit is 5. Cut 4.` |
-| `not-integer` | `m.integer` | `size, line: 2.5 is not a whole number. Write it without a fraction.` |
-| `too-small` | `m.minValue` | `size, line: 0 is below 1. Write 1 or more.` |
-| `too-large` | `m.maxValue` | `size, percent: 101 is above 100. Write 100 or less.` |
-| `pattern` | `m.pattern` | `hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".` |
-| `url` | `m.url` | `hut "Marmot hut", site: "ftp://example.com/hut" is not a link a page can use. Write an http, https or mailto URL, or a path.` |
-| `custom` | `m.custom` | `hut "Marmot hut", steps: Write an even number of steps.` |
-| `variant-unknown` | the prop of an `m.variant` matches no shape | `notice "Hi", type: "party" matches no variant. Write "closed", "weather" or "tip".` |
+| `prop-missing`{#prop-missing} | a required prop is not there | `hut "Marmot hut", beds: the prop is missing. Add it to the block.` |
+| `prop-invalid`{#prop-invalid} | a prop has the wrong kind of value | `hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.` |
+| `prop-unbound`{#prop-unbound} | a `:prop` points at a value the data does not have | ``card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.`` |
+| `prop-unsafe`{#prop-unsafe} | a prop has a value Comark leaves out as unsafe, written or bound | ``screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out as unsafe. Bind an http or https URL, or a path.`` |
+| `prop-literal`{#prop-literal} | an `m.bound` prop is written as a value | `leg "Col", guide: "Ada" is written as a value, and the prop takes a binding. Write :guide="…" with a path into the data, such as frontmatter.guide.` |
+| `prop-unknown`{#prop-unknown} | the schema has no such prop | `hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.` |
+| `fragment-missing`{#fragment-missing} | a required fragment is not there | `trail-card, title: the heading is missing. Add a heading.` |
+| `fragment-invalid`{#fragment-invalid} | a node is there and its options or content do not fit | `hut "Marmot hut", title: the heading is level 1. Write it with ##.` |
+| `content-unexpected`{#content-unexpected} | a node fits no fragment and the schema has no `m.rest()` | `hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.` |
+| `block-unknown`{#block-unknown} | a nested block is not one the `m.rest({ blocks })` takes | `leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.` |
+| `entry-separator`{#entry-separator} | an `m.entry` item has no separator | `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` |
+| `too-short`{#too-short} | `m.minLength` | `hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.` |
+| `too-long`{#too-long} | `m.maxLength` | `trail-card "T", stats: it has 5 items and the limit is 4. Remove 1.` |
+| `too-many-words`{#too-many-words} | `m.maxWords` | `hut "Marmot hut", intro: it has 9 words and the limit is 5. Cut 4.` |
+| `not-integer`{#not-integer} | `m.integer` | `size, line: 2.5 is not a whole number. Write it without a fraction.` |
+| `too-small`{#too-small} | `m.minValue` | `size, line: 0 is below 1. Write 1 or more.` |
+| `too-large`{#too-large} | `m.maxValue` | `size, percent: 101 is above 100. Write 100 or less.` |
+| `pattern`{#pattern} | `m.pattern` | `hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".` |
+| `url`{#url} | `m.url` | `hut "Marmot hut", site: "ftp://example.com/hut" is not a link a page can use. Write an http, https or mailto URL, or a path.` |
+| `custom`{#custom} | `m.custom` | `hut "Marmot hut", steps: Write an even number of steps.` |
+| `variant-unknown`{#variant-unknown} | the prop of an `m.variant` matches no shape | `notice "Hi", type: "party" matches no variant. Write "closed", "weather" or "tip".` |
 
 A picklist prop has its own `prop-invalid` sentence:
 
@@ -193,3 +193,4 @@ A table counts rows and a [nested block](/guide/schemas#nested-blocks) counts by
 - [Atoms](/guide/atoms), see which atom or action raises each code
 - [Streaming](/guide/streaming), hold back issues on a block still being written
 - [Command line](/integrations/cli), print the issues of a folder of files
+- [Vite Doctor](/integrations/vite-doctor), report them in a Doctor run

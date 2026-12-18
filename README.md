@@ -79,6 +79,7 @@ That is a run in [`examples/basic`](./examples/basic), which has this schema and
 - [Markdown from data](https://markshape.wordswithagents.com/guide/writing) with `m.write`, which parses back to the same data.
 - [Streaming](https://markshape.wordswithagents.com/guide/streaming): a block a model is still writing renders what has arrived.
 - Checks for [plain Markdown files](https://markshape.wordswithagents.com/integrations/markdown) and [front matter](https://markshape.wordswithagents.com/integrations/frontmatter), such as a `SKILL.md`.
+- The same issues in a [Vite Doctor](https://markshape.wordswithagents.com/integrations/vite-doctor) run, with `markshape/doctor`.
 
 ## For agents
 

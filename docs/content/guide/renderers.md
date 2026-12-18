@@ -192,6 +192,26 @@ A [nested block](/guide/schemas#nested-blocks) stays a prop: an object for `m.ch
 
 Each entry also exports the types `Nodes`, `Node` and `Rest`. `markshape/vue` has `propsOf` too, because a single-file component cannot take `Props<T>` in `defineProps`.
 
+## TypeScript
+
+The props come from the schema, so a component that disagrees with it does not compile. Reading a prop the schema lacks is an error, here in React:
+
+```tsx
+function TrailCard({ title, stars }: Props<Trail>) {
+  //                        ^ Property 'stars' does not exist on type 'Props<Trail>'.
+}
+```
+
+A required prop or fragment is not optional in `Props<Trail>`, and one wrapped in `m.optional` with no fallback is:
+
+```ts
+const title: Props<Trail>["title"] = undefined;
+//    ^ Type 'undefined' is not assignable to type 'string'.
+const href: Props<Trail>["href"] = undefined; // compiles: `href` is `string | undefined`
+```
+
+`propsOf` gives a Vue component the same two errors on `props`. In the Markdown, the same schema reports an unknown prop as [`prop-unknown`](/guide/issues#codes) and a missing one as `prop-missing`.
+
 ## Next
 
 - [Streaming](/guide/streaming), render a block before it is complete

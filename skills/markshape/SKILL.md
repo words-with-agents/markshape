@@ -28,3 +28,5 @@ error entry-separator docs/trails.md:5 trail-card "Marmot Ridge", stats item 2: 
 Apply the fix the sentence names, in that file, and rerun the same command until it exits 0. Fix the Markdown, not the schema: the schema changes only when the user asks for a different component.
 
 A fence that no schema names is not checked. `markshape --json` prints a `markshape/report@1` document whose `issues` carry `code`, `message`, `path`, `block`, `file` and `line`.
+
+A project that runs Vite Doctor with `markshape/doctor` in its `doctor.config.ts` reports the same issues as `MARKSHAPE0001` to `MARKSHAPE0021`, one per issue code, with the rule `markshape/<issue code>`, the file and line, and the same fix. Fix them the same way.

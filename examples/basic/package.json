@@ -4,10 +4,12 @@
   "type": "module",
   "scripts": {
     "check": "markshape",
+    "check:doctor": "vite-doctor . --config doctor.config.ts",
     "prompt": "markshape prompt"
   },
   "devDependencies": {
     "comark": "catalog:",
-    "markshape": "workspace:*"
+    "markshape": "workspace:*",
+    "vite-doctor": "catalog:"
   }
 }
