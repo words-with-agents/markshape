@@ -1,7 +1,6 @@
 // The first consumers: the `::diff`, `::chart` and `::screenshot` of comark-ui, whose readers were
 // written by hand. Each schema here says what its reader checks, reads a fence from that package's
 // docs to the data the reader takes from it, and names two mistakes its authors make.
-import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
 import { comark, sourceOf } from "../src/comark.ts";
 import * as m from "../src/index.ts";
@@ -27,15 +26,7 @@ const Diff = m.pipe(
       "A change to one file: the old lines in the first code block and the new lines in the second, both in the file's language.",
     props: {
       file: m.optional(m.string()),
-      line: m.optional(
-        m.pipe(
-          m.number(),
-          m.custom(
-            (line) => Number.isInteger(line) && line >= 1,
-            "Write the file's line number for the first line, a whole number from 1.",
-          ),
-        ),
-      ),
+      line: m.optional(m.pipe(m.number(), m.integer(), m.minValue(1))),
       label: m.optional(m.string()),
     },
     fragments: { before: m.code(), after: m.code() },
@@ -114,7 +105,7 @@ test("diff: names a missing second block, a file nobody named and a change that 
       await parse(Diff, "::diff{line=0}", "```ts", "a();", "```", "```ts", "a();", "```", "::"),
     ),
   ).toEqual([
-    "diff, line: Write the file's line number for the first line, a whole number from 1.",
+    "diff, line: 0 is below 1. Write 1 or more.",
     'diff, file: Name the file in the first block, as in ```ts [src/a.ts], or with file="src/a.ts".',
     "diff: Before and after are the same, so there is no change to show. Edit the after block, or remove the diff.",
   ]);
@@ -144,7 +135,7 @@ test("diff: checks the blocks beside a prop it does not have, and each issue nam
   // One block: the missing one is named, and so is what the block that is there gets wrong.
   const lone = await parse(Diff, "::diff{line=0}", "```diff", "-a();", "+b();", "```", "::");
   expect(lone.issues.map((issue) => [issue.code, issue.rule, issue.path])).toEqual([
-    ["custom", undefined, ["line"]],
+    ["too-small", undefined, ["line"]],
     ["fragment-missing", undefined, ["after"]],
     ["custom", "unified-diff", []],
   ]);
@@ -212,18 +203,6 @@ const named = (chart: { x?: string; y?: string; data: Table }): boolean => {
   const { x, series } = columnsOf(chart);
   return [x, ...series].every((name) => chart.data.headers.includes(name));
 };
-/** The first cell of a series that is not a number, as the path of its issue. */
-const notNumber = (chart: {
-  x?: string;
-  y?: string;
-  data: Table;
-}): [number, string] | undefined => {
-  for (const [index, row] of chart.data.rows.entries()) {
-    const column = columnsOf(chart).series.find((name) => !NUMBER.test(row.rest[name] ?? "0"));
-    if (column !== undefined) return [index, column];
-  }
-  return undefined;
-};
 const Chart = m.pipe(
   m.block("chart", {
     description:
@@ -235,8 +214,8 @@ const Chart = m.pipe(
       title: m.optional(m.string()),
       description: m.optional(m.string()),
       unit: m.optional(m.string()),
-      // `log` alone is the numbers' axis, and a picklist has no bare form.
-      log: v.optional(v.union([v.literal(true), v.picklist(["x", "y", "both"])])),
+      // `log` alone is the numbers' axis.
+      log: m.optional(m.flag(m.picklist(["x", "y", "both"]))),
       better: m.optional(m.picklist(["higher", "lower"])),
       labels: m.optional(m.boolean()),
       horizontal: m.optional(m.boolean()),
@@ -265,30 +244,31 @@ const Chart = m.pipe(
       `The table has ${chart.data.headers.join(", ")}. Name its columns, with a comma between two, as in y="before, after".`,
     { path: ["y"] },
   ),
+  // `y` says which columns hold numbers, so the rule is the block's: one issue per cell.
+  m.custom((chart) => {
+    if (!named(chart)) return true;
+    return chart.data.rows.flatMap((row, index) =>
+      columnsOf(chart)
+        .series.filter((name) => !NUMBER.test(row.rest[name] ?? "0"))
+        .map((name) => ({
+          path: ["data", index, name],
+          received: row.rest[name],
+          fix: `"${row.rest[name] ?? ""}" is not a number. Write the number alone, such as 1200 or 1,200, and put the unit in the header, as in "${name} (ms)".`,
+        })),
+    );
+  }, "Write a number."),
+  // A mark with an issue of its own is still here, so every `at` is checked against the rows.
   m.custom(
-    (chart) => !named(chart) || notNumber(chart) === undefined,
     (chart) => {
-      const [row = 0, column = ""] = notNumber(chart) ?? [];
-      return `"${chart.data.rows[row]?.rest[column] ?? ""}" is not a number. Write the number alone, such as 1200 or 1,200, and put the unit in the header, as in "${column} (ms)".`;
+      if (!named(chart)) return true;
+      const { x } = columnsOf(chart);
+      return chart.marks.flatMap((mark, index) =>
+        chart.data.rows.some((row) => row.rest[x] === mark.at)
+          ? []
+          : [{ path: ["marks", index, "at"], received: mark.at }],
+      );
     },
-    { path: (chart) => ["data", ...(notNumber(chart) ?? [])] },
-  ),
-  m.custom(
-    (chart) =>
-      !named(chart) ||
-      chart.marks.every((mark) =>
-        chart.data.rows.some((row) => row.rest[columnsOf(chart).x] === mark.at),
-      ),
     (chart) => `Copy \`at\` from the ${columnsOf(chart).x} column of the row it marks.`,
-    {
-      path: (chart) => [
-        "marks",
-        chart.marks.findIndex(
-          (mark) => !chart.data.rows.some((row) => row.rest[columnsOf(chart).x] === mark.at),
-        ),
-        "at",
-      ],
-    },
   ),
 );
 
@@ -355,6 +335,35 @@ test("chart: names a cell that is not a number, a column that is not there and a
   expect(messages(await wrong("| 6.5 |", "| 6.5 avg |"))).toEqual([
     `${title}, data row 2, pigeons (average): "6.5 avg" is not a number. Write the number alone, such as 1200 or 1,200, and put the unit in the header, as in "pigeons (average) (ms)".`,
   ]);
+  // Two cells and two marks: one issue each, and the mark with a stray prop is still checked.
+  const many = await parse(
+    Chart,
+    ...chart
+      .map((line) => line.replace("| 3.2 |", "| n/a |").replace("| 6.5 |", "| 6.5 avg |"))
+      .slice(0, -1),
+    ':::annotation{at="Sunday" colour="red"}',
+    "Closed.",
+    ":::",
+    ':::annotation{at="Someday" log}',
+    "Never.",
+    ":::",
+    "::",
+  );
+  expect(many.issues.map(({ code, path, received }) => [code, path, received])).toEqual([
+    ["prop-unknown", ["marks", 1, "colour"], undefined],
+    ["prop-unknown", ["marks", 2, "log"], undefined],
+    ["custom", ["data", 0, "pigeons (average)"], "n/a"],
+    ["custom", ["data", 1, "pigeons (average)"], "6.5 avg"],
+    ["custom", ["marks", 1, "at"], "Sunday"],
+    ["custom", ["marks", 2, "at"], "Someday"],
+  ]);
+  expect(many.output.marks).toHaveLength(3);
+  expect(
+    (await parse(Chart, ...chart.map((line) => line.replace("labels", 'log="both"')))).output.log,
+  ).toBe("both");
+  expect(
+    (await parse(Chart, ...chart.map((line) => line.replace("labels", "log")))).output.log,
+  ).toBe(true);
   expect(messages(await wrong("labels}", 'x="day" typ="line"}'))).toEqual([
     `${title}, typ: the block has no such prop. Did you mean \`type\`?`,
     `${title}, x: The table has no column "day". Write one of weekday, pigeons (average), crows.`,
@@ -590,7 +599,7 @@ test("the three schemas write the instructions their packages keep by hand", () 
     [
       "### `::diff`",
       "A change to one file: the old lines in the first code block and the new lines in the second, both in the file's language.",
-      "Props: `file` (optional text), `line` (optional number), `label` (optional text).",
+      "Props: `file` (optional text), `line` (optional whole number of at least 1), `label` (optional text).",
       "Fragments: code block (`before`), code block (`after`).",
     ].join("\n"),
   );

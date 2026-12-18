@@ -51,7 +51,7 @@ export type Trail = m.InferOutput<typeof TrailCard>;
 - **Props arrive as strings from fences**, so `number()` and `boolean()` read `"8"` and `"true"`. A bare attribute is `true`. A `:key="…"` attribute holds JSON, which is how `write` keeps a number, `false` or a list; front matter gives YAML's own types.
 - **Unknown props are issues**, except the attributes a page styles or tests by: `id`, `class`, `style`, `data-*` and `aria-*`.
 - **A bound prop** (`:title="frontmatter.title"`) is read by the Comark adapter from the file's front matter and from the `data` it is given. One that names nothing is `prop-unbound`, not `prop-missing`.
-- **Nested blocks.** `child(schema)` claims one nested block of that schema's name and `children(schema)` all of them. Each is read by its own schema, its output sits under the fragment's key, and its issues are told from the parent: `tabs "Routes", route 2, label: …` at `["tabs", 1, "label"]`.
+- **Nested blocks.** `child(schema)` claims one nested block of that schema's name and `children(schema)` all of them. Each is read by its own schema, its output sits under the fragment's key with every value that is valid, and its issues are told from the parent: `tabs "Routes", route 2, label: …` at `["tabs", 1, "label"]`.
 - **Schemas are data.** Every atom returns a frozen plain object, so `prompt`, `write` and `toJsonSchema` read a schema without running it.
 
 ## Behaviour
@@ -61,9 +61,9 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 1. **Read a block.** The trail card above parses to the typed output with `success: true`, and so does the same card with the list first. `test/parse.test.ts`
 2. **Every atom.** Each atom in Shape reads its node and reports its own issue codes. `test/atoms.test.ts`
 3. **Keep what is valid.** `- Climb 320 m` gives one `entry-separator` issue at `["stats", 1]`; `title` and the first stat are still in `output`. Its message is `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` `test/issues.test.ts`
-4. **Never throws.** `safeParse` returns issues for any `Block`, a malformed one included. `test/issues.test.ts`
+4. **Never throws.** `safeParse` returns issues for any `Block`, a malformed one included, and for a prop whose value throws when it is read. Only a check's own error is passed on. `test/issues.test.ts`
 5. **Inferred types.** `InferOutput` gives the type above, `InferInput` takes `body: []` for `write`, and `Props<Trail>` moves `body` to `children` or to the default slot. `test/types.test-d.ts`, `test/props.test-d.ts`
-6. **Variants.** `variant("type", […])` picks the shape whose `type` picklist holds the prop's value; no match is `variant-unknown`. `test/variant.test.ts`
+6. **Variants.** `variant("type", […])` picks the shape whose `type` picklist holds the prop's value; no match is `variant-unknown`. `variant("spec", […])` on a fragment picks the shape whose `spec` is in the block. `test/variant.test.ts`
 7. **Streaming.** With `{ partial: true }` a fragment that has not arrived is in `pending`, and the last node raises no issue. Without it the same block reports them. `test/partial.test.ts`
 8. **Standard Schema.** `TrailCard["~standard"].validate(block)` returns `{ value }` or `{ issues }`, and a Valibot or Zod prop validates and infers. `test/standard.test.ts`
 9. **JSON Schema.** `toJsonSchema` describes the props only: types, enums, defaults, required. `test/json-schema.test.ts`
@@ -83,10 +83,10 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 23. **Highlighted code.** `code()` reads the text inside Shiki's line spans, gives `filename` and `highlights` from the info string, and `sourceOf(node)` returns the Comark `pre`. `test/comark.test.ts`
 24. **Structured issues and hints.** An issue carries `label`, `where`, `problem`, `fix` and `received`, and `message` is built from them. A typo within two edits gets ``Did you mean `title`?``, a `fix` function gets the value that failed, and `fragment-missing` says what to add and beside which fragment. A `pattern` or `custom` with an `id` gives it as `rule`, at any depth, and `content-unexpected` has the `node` with its type and the Comark tag. `test/issues.test.ts`, `test/comark.test.ts`
 25. **Block checks.** `pipe(block(…), custom(check, fix, { path }))` runs beside an unknown prop or a missing fragment, is left out when it reads a key that has an issue, and `path` places the issue: `["steps", 1]` reads `steps item 2`. `test/parse.test.ts`
-26. **Free tables.** `table(columns, { rest: part })` gives `{ headers, rows }`, each row with the unnamed columns under `rest` by header; two free columns with one header, or one with none, are `fragment-invalid`. `test/table.test.ts`
+26. **Free tables.** `table(columns, { rest: part })` gives `{ headers, rows }`, each row with the unnamed columns under `rest` by header; two free columns with one header, or one with none, are `fragment-invalid` at `["data", "headers", index]`. A part on a column or an item gives one issue per bad cell or item. `test/table.test.ts`
 27. **Nested blocks.** `child` and `children` read, count, hold back while streaming, write back one fence deeper, appear in the prompt and under `$defs`, and reach a Vue, React or Svelte component as an object or a list. `test/nested.test.ts`, `test/props.test-d.ts`
 28. **The first consumers.** Schemas for `comark-ui`'s `diff`, `chart` and `screenshot` read a fence from each package's docs and name its typical mistakes in one sentence. The diff maps `rule` to its own code, reaches the `pre` of a code block and names a list that does not belong. `test/consumers.test.ts`
-29. **Back to the nodes.** `nodesOf(output, key)` gives the nodes a fragment claimed, as the adapter's own objects, for a nested block too; `sourceOf` then gives the Comark element of each. `test/parse.test.ts`, `test/comark.test.ts`
+29. **Back to the nodes.** `nodesOf(output, key)` gives the nodes a fragment claimed, as the adapter's own objects, for a nested block too, with or without an issue; `sourceOf` then gives the Comark element of each, and of loose text the paragraph Comark unwrapped. `test/parse.test.ts`, `test/comark.test.ts`
 
 ## Shape
 
@@ -100,9 +100,10 @@ type Fragment<O> = Atom<"fragment", O> // claims top-level nodes
 interface Action<I> { readonly kind: "action", readonly type: string } // a pipe step
 
 string(): Scalar<string>
-number(): Scalar<number>
+number(): Scalar<number> // text is a number when it is decimal digits with an optional sign and fraction: never `0x10`, `1e3` or `1,200`
 boolean(): Scalar<boolean>
 picklist<const T extends string>(options: readonly T[]): Scalar<T>
+flag<O>(schema: Scalar<O>): Scalar<true | O> // a bare prop is `true`, and one with a value is read by `schema`: `log`, `log="x"`
 text(): Part<string> // marks dropped
 inline(): Part<Nodes>
 entry<S extends Record<string, Part<unknown>>>(shape: S, options?: { separator?: string }): Part<{ [K in keyof S]: InferOutput<S[K]> }> // ":"; n keys split at the first n-1 separators; an optional part may be left off the end, and its key is then optional
@@ -126,10 +127,13 @@ pipe<S>(schema: S, ...actions: Action<InferOutput<S>>[]): S // on a block the ac
 minLength(n: number): Action<string | readonly unknown[]> // characters or items
 maxLength(n: number): Action<string | readonly unknown[]>
 maxWords(n: number): Action<string | Nodes>
+integer(): Action<number>
+minValue(n: number): Action<number>
+maxValue(n: number): Action<number>
 pattern(regex: RegExp, fix: string | ((value: string) => string), options?: { id?: string }): Action<string> // `fix` ends the message; `id` is the issue's `rule`
 url(): Action<string> // http, https, mailto, or a path; never `javascript:`
-custom<I>(check: (value: I) => boolean, fix: string | ((value: I) => string), options?: { id?: string, path?: Path | ((value: I) => Path) }): Action<I> // `id` is the issue's `rule`; `path` is where in the value the problem is, as an issue path
-variant<K extends string>(key: K, shapes: readonly Shape[]): Variant // each shape's props[key] is a picklist, else a `TypeError`; a shape carries its own description and example
+custom<I>(check: (value: I) => boolean | readonly { path?: Path, fix?: string, received?: unknown }[], fix: string | ((value: I) => string), options?: { id?: string, path?: Path | ((value: I) => Path) }): Action<I> // `id` is the issue's `rule`; `path` is where in the value the problem is, as an issue path; a check that returns a list raises one issue per entry, and an entry's own `path` and `fix` come first
+variant<K extends string>(key: K, shapes: readonly Shape[]): Variant // each shape's props[key] is a picklist, else a `TypeError`; when a shape has fragments[key], the first shape whose fragment of that name finds its node is read, else the first shape without it; a shape carries its own description and example
 
 interface Shape { description?: string, props?: Record<string, Scalar<unknown> | StandardSchemaV1>, fragments?: Record<string, Fragment<unknown>>, example?: unknown }
 block<const N extends string, S extends Shape | Variant>(name: N, shape: S): BlockSchema<N, /* props and fragments, flat */>
@@ -145,7 +149,7 @@ interface Issue { code: IssueCode, message: string, path: (string | number)[], b
 // message is `block "label", where: problem fix`; `where` is the path in words and is empty for the block itself
 // rule: the `id` of the `pattern` or `custom` that raised it. node: on `content-unexpected`, the node and the adapter's tag for it, as in { type: "list", tag: "ul" }
 type IssueCode = "prop-missing" | "prop-invalid" | "prop-unknown" | "prop-unbound" | "fragment-missing" | "fragment-invalid" | "content-unexpected"
-  | "entry-separator" | "too-short" | "too-long" | "too-many-words" | "pattern" | "url" | "custom" | "variant-unknown"
+  | "entry-separator" | "too-short" | "too-long" | "too-many-words" | "not-integer" | "too-small" | "too-large" | "pattern" | "url" | "custom" | "variant-unknown"
 
 write<S>(schema: S, data: InferInput<S>, options?: { adapter?: Adapter }): string // a Comark fence without an adapter; props and fragments in schema order, a prop at its default left out
 stringify(nodes: Nodes): string // Markdown that reads back as the same nodes in both adapters; they use it in `write`
@@ -198,9 +202,9 @@ interface Report { schema: typeof REPORT_SCHEMA, files: number, blocks: number, 
 - **The Comark adapter** reads a finished file as written and runs Comark's auto-close only with `partial`. A fence named like an HTML tag (`::a`, `::code`) reads as that tag, because Comark's tree does not tell them apart.
 - **An issue's line** is the line of the list item or table row it is in, else of the fragment's node, else of the block. The Markdown adapter gives every node a line and the Comark adapter gives none. The CLI has the file's text, so it gives a fence the line of its opening `::name`: it pairs the blocks and the openers of one name in order, and leaves the line off when their counts differ.
 - **Messages** are built by the core: block name, its label (the first heading, else a `title` prop), the path in words, what is wrong, the fix. `pattern` and `custom` supply their own fix. The same parts are fields of the issue, so a consumer that names its blocks another way builds its own sentence from `where`, `problem` and `fix`.
-- **Block checks** all run, whatever else the block got wrong. The output a check reads refuses a key that has an issue: a missing or invalid prop or fragment, and a list that dropped an item. A check that reads one is left out, with its fix and its path, because that key is already reported; one that reads only sound keys runs. An unknown prop and unexpected content stop no check. The keys are fixed before the first check, so a check that depends on another must test for it itself. With `partial` they wait until nothing is pending.
+- **Block checks** all run, whatever else the block got wrong. The output a check reads refuses a key that has an issue: a missing or invalid prop or fragment, and a list that dropped an item. A check that reads one is left out, with its fix and its path, because that key is already reported; one that reads only sound keys runs. An unknown prop and unexpected content stop no check. Inside a nested block the same holds key by key: `marks[1].at` is refused when that block's `at` has an issue, and the other marks are read. The keys are fixed before the first check, so a check that depends on another must test for it itself. With `partial` they wait until nothing is pending.
 - **`nodesOf`** reads a map kept beside the output, so the output stays the plain data `write` takes. `safeParse` keeps a sound node as the adapter's own object, which is how `sourceOf` finds it from the output; a node with a field of the wrong type is read as a copy.
-- **Bound props** resolve as Comark's renderers do: JSON first, else a path into `{ frontmatter, meta, ...data }`. `write` keeps `unbound` on a nested block's node, so a block read from it reports the same issue.
+- **Bound props** resolve as Comark's renderers do: JSON first, else a path into `{ frontmatter, meta, ...data }`. A path whose data throws is unbound, a bound value Comark leaves out as unsafe (a `javascript:` `href`) is left out, and a prop named `__proto__` is a prop. `write` keeps `unbound` on a nested block's node, so a block read from it reports the same issue.
 - **`propsOf`** reads the schema as data. A prop or fragment is `required` unless it is optional or the block has variants; a fallback is the Vue `default`; a Standard Schema prop is `{ type: null }`; the `rest()` key is left out. The runtime `type` is `String`, `Number`, `Boolean`, `Array` or `Object`, by what the atom outputs. In the types a prop with a fallback is `required`, because the output type does not tell it from a required one.
 - **The renderers** share `src/draw.ts`, which turns nodes into tags as plain data, so each binding only creates elements. A block with no entry in `components` renders its content. `markshape/svelte` ships `Nodes.svelte` as source, which the app compiles with its own Svelte.
 - **`partial`** holds back `fragment-missing` and `prop-missing` into `pending`, and every issue on the block's last node. `success` is `false` while anything is pending. The option alone decides, whatever `open` says: pass `{ partial: block.open }` to hold back only the block still being written.
