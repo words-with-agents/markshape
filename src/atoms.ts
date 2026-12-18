@@ -56,11 +56,10 @@ const CODE_DEFAULT = /* @__PURE__ */ Object.freeze({
   type: "code" as const,
   lang: undefined,
 });
-const IMAGE: Fragment<{ src: string; alt: string; title?: string }> = /* @__PURE__ */ Object.freeze(
-  { kind: "fragment", type: "image" },
-);
-const LINK: Fragment<{ href: string; text: string; title?: string }> =
-  /* @__PURE__ */ Object.freeze({ kind: "fragment", type: "link" });
+const IMAGE: Atom<"inline", { src: string; alt: string; title?: string }> =
+  /* @__PURE__ */ Object.freeze({ kind: "inline", type: "image" });
+const LINK: Atom<"inline", { href: string; text: string; title?: string }> =
+  /* @__PURE__ */ Object.freeze({ kind: "inline", type: "link" });
 const QUOTE: Fragment<Nodes> = /* @__PURE__ */ Object.freeze({ kind: "fragment", type: "quote" });
 const INTEGER: Action<number> = /* @__PURE__ */ Object.freeze({ kind: "action", type: "integer" });
 const URL_ACTION: Action<string> = /* @__PURE__ */ Object.freeze({ kind: "action", type: "url" });
@@ -230,13 +229,16 @@ export function code(options?: { lang?: string | readonly string[] }): Fragment<
   });
 }
 
-/** A paragraph holding one image. */
-export function image(): Fragment<{ src: string; alt: string; title?: string }> {
+/**
+ * One image. As a fragment it claims a paragraph that holds nothing else; as a part it is the whole
+ * of a list item, a table cell or an entry's piece.
+ */
+export function image(): Atom<"inline", { src: string; alt: string; title?: string }> {
   return IMAGE;
 }
 
-/** A paragraph holding one link. */
-export function link(): Fragment<{ href: string; text: string; title?: string }> {
+/** One link, as a fragment or as a part: see `image`. */
+export function link(): Atom<"inline", { href: string; text: string; title?: string }> {
   return LINK;
 }
 

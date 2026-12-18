@@ -688,3 +688,75 @@ test("array takes no item as an empty list, and says how to write one", () => {
     message: "demo, value item 2: Write each tag once.",
   });
 });
+
+test("image and link read a list item, a table cell and an entry's piece", () => {
+  const item = (...children: m.Node[]): m.Node => ({
+    type: "item",
+    children: [{ type: "paragraph", children }],
+  });
+  const items = (...all: m.Node[]): m.Node => ({ type: "list", children: all });
+  const map = { href: "/maps/marmot.pdf", text: "the map" };
+  const ridge = { src: "/ridge.jpg", alt: "The ridge at dawn" };
+
+  expect(read(m.list(m.link()), items(item(link("the map", map.href)))).value).toEqual([map]);
+  expect(read(m.list(m.image()), items(item(image), item(text(" "), image))).value).toEqual([
+    ridge,
+    ridge,
+  ]);
+  expect(
+    read(
+      m.list(m.entry({ label: m.text(), to: m.link() })),
+      items(item(text("Map: "), link("the map", map.href))),
+    ).value,
+  ).toEqual([{ label: "Map", to: map }]);
+
+  const cells = (...all: m.Node[][]): m.Node => ({
+    type: "row",
+    children: all.map((children) => ({ type: "cell", children })),
+  });
+  const grid: m.Node = {
+    type: "table",
+    children: [
+      cells([text("Photo")], [text("Route")]),
+      cells([image], [link("the map", map.href)]),
+      cells([{ type: "image", attrs: { src: "/hut.jpg" } }], [link("the map", map.href)]),
+    ],
+  };
+  expect(read(m.table({ photo: m.optional(m.image()), route: m.link() }), grid).value).toEqual([
+    { photo: ridge, route: map },
+    { photo: { src: "/hut.jpg", alt: "" }, route: map },
+  ]);
+});
+
+test("an item that is not exactly one link or image is an issue at its index", () => {
+  const item = (...children: m.Node[]): m.Node => ({
+    type: "item",
+    children: [{ type: "paragraph", children }],
+  });
+  const first = link("the map", "/maps/marmot.pdf");
+  const links = read(m.list(m.link()), {
+    type: "list",
+    children: [item(first), item(text("Read "), first), item(first, text(" "), first)],
+  });
+
+  expect(links.value).toEqual([{ href: "/maps/marmot.pdf", text: "the map" }]);
+  expect(
+    links.issues.map(({ code, path, message, received }) => [code, path, message, received]),
+  ).toEqual([
+    [
+      "fragment-invalid",
+      ["value", 1],
+      'demo, value item 2: "Read the map" is not one link. Write one link and nothing else, as in [the map](/map.pdf).',
+      "Read the map",
+    ],
+    [
+      "fragment-invalid",
+      ["value", 2],
+      'demo, value item 3: "the map the map" is not one link. Write one link and nothing else, as in [the map](/map.pdf).',
+      "the map the map",
+    ],
+  ]);
+  expect(
+    read(m.list(m.image()), { type: "list", children: [item(text("The ridge"))] }).issues[0]?.fix,
+  ).toBe("Write one image and nothing else, as in ![The ridge](/ridge.jpg).");
+});

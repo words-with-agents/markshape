@@ -687,3 +687,70 @@ test("a list in a prop reads from a JSON attribute, the YAML props and front mat
   expect(m.safeParse(Post, first(await comark().read(wrong))).issues).toMatchObject(issues);
   expect(m.safeParse(Post, first(files.read(bad))).issues).toMatchObject(issues);
 });
+
+test("a link or an image fills a list item, a table cell and an entry's piece in both adapters", async () => {
+  const Gallery = m.block("gallery", {
+    fragments: {
+      title: m.heading(),
+      photos: m.pipe(m.list(m.image()), m.minLength(1)),
+      links: m.list(m.entry({ label: m.text(), to: m.link() })),
+      huts: m.table({ hut: m.text(), photo: m.optional(m.image()), page: m.link() }),
+    },
+  });
+  const body = [
+    "## Marmot Ridge",
+    "",
+    "- ![The ridge at dawn](/img/ridge.jpg)",
+    '- ![The hut](/img/hut.jpg "In June")',
+    "",
+    "1. Map: [the map](/maps/marmot.pdf)",
+    "2. Track: [the GPX file](/maps/marmot.gpx)",
+    "",
+    "| Hut | Photo | Page |",
+    "| --- | --- | --- |",
+    "| Marmot | ![The hut](/img/hut.jpg) | [Marmot hut](/huts/marmot) |",
+    "| Pass |  | [Pass hut](/huts/pass) |",
+  ];
+  const data: m.InferOutput<typeof Gallery> = {
+    title: "Marmot Ridge",
+    photos: [
+      { src: "/img/ridge.jpg", alt: "The ridge at dawn" },
+      { src: "/img/hut.jpg", alt: "The hut", title: "In June" },
+    ],
+    links: [
+      { label: "Map", to: { href: "/maps/marmot.pdf", text: "the map" } },
+      { label: "Track", to: { href: "/maps/marmot.gpx", text: "the GPX file" } },
+    ],
+    huts: [
+      {
+        hut: "Marmot",
+        photo: { src: "/img/hut.jpg", alt: "The hut" },
+        page: { href: "/huts/marmot", text: "Marmot hut" },
+      },
+      { hut: "Pass", page: { href: "/huts/pass", text: "Pass hut" } },
+    ],
+  };
+  const expected = { success: true, output: data, issues: [], pending: [] };
+  const files = markdown({ name: "gallery" });
+  const fenced = async (source: string) => m.safeParse(Gallery, first(await comark().read(source)));
+  const filed = (source: string) => unlined(m.safeParse(Gallery, first(files.read(source))));
+
+  expect(await fenced(["::gallery", ...body, "::"].join("\n"))).toEqual(expected);
+  expect(filed([...body, ""].join("\n"))).toEqual(expected);
+  expect(await fenced(m.write(Gallery, data))).toEqual(expected);
+  expect(filed(m.write(Gallery, data, { adapter: files }))).toEqual(expected);
+
+  const wrong = body.map((line) =>
+    line.startsWith("- ![The hut]") ? "- The hut, ![in June](/img/hut.jpg)" : line,
+  );
+  const issue = {
+    code: "fragment-invalid",
+    path: ["photos", 1],
+    message:
+      'gallery "Marmot Ridge", photos item 2: "The hut, in June" is not one image. Write one image and nothing else, as in ![The ridge](/ridge.jpg).',
+  };
+  expect((await fenced(["::gallery", ...wrong, "::"].join("\n"))).issues).toMatchObject([issue]);
+  expect(m.safeParse(Gallery, first(files.read(wrong.join("\n")))).issues).toMatchObject([
+    { ...issue, line: 4 },
+  ]);
+});

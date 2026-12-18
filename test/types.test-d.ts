@@ -50,6 +50,23 @@ test("each atom infers its output", () => {
   expectTypeOf(m.bound(m.number())).toEqualTypeOf<m.Scalar<number>>();
   expectTypeOf(m.bound()).toEqualTypeOf<m.Scalar<unknown>>();
   expectTypeOf(m.richText({ blocks: ["note"] })).toEqualTypeOf<m.Atom<"richText", m.Nodes>>();
+  // `image` and `link` are a fragment and a part.
+  expectTypeOf(m.link()).toExtend<m.Fragment<{ href: string; text: string; title?: string }>>();
+  expectTypeOf(m.image()).toExtend<m.Part<{ src: string; alt: string; title?: string }>>();
+  expectTypeOf(m.list(m.link())).toEqualTypeOf<
+    m.Fragment<{ href: string; text: string; title?: string }[]>
+  >();
+  expectTypeOf(
+    m.table({ hut: m.text(), photo: m.optional(m.image()), to: m.entry({ page: m.link() }) }),
+  ).toEqualTypeOf<
+    m.Fragment<
+      {
+        hut: string;
+        photo?: { src: string; alt: string; title?: string };
+        to: { page: { href: string; text: string; title?: string } };
+      }[]
+    >
+  >();
   expectTypeOf(m.array(m.string())).toEqualTypeOf<m.Scalar<string[]>>();
   expectTypeOf(m.array(m.picklist(["easy", "hard"]))).toEqualTypeOf<
     m.Scalar<("easy" | "hard")[]>

@@ -139,3 +139,28 @@ test("says how a list in a prop is written, in a fence and in a file", () => {
     'Props: `tags` (list of 1 to 5, each text), `levels` (optional list, each `"easy"` | `"hard"`).',
   );
 });
+
+test("says that an item is one link or one image", () => {
+  const Gallery = m.block("gallery", {
+    fragments: { photos: m.pipe(m.list(m.image()), m.minLength(1)), links: m.list(m.link()) },
+    example: {
+      photos: [{ src: "/img/ridge.jpg", alt: "The ridge at dawn" }],
+      links: [{ href: "/maps/marmot.pdf", text: "the map" }],
+    },
+  });
+
+  expect(m.prompt([Gallery])).toBe(
+    [
+      "### `::gallery`",
+      "Fragments, in this order: at least 1 bullet items as one image, `![alt](/path.jpg)` (`photos`), bullet items as one link, `[text](/path)` (`links`).",
+      "```md",
+      "::gallery",
+      "- ![The ridge at dawn](/img/ridge.jpg)",
+      "",
+      // Comark changes the marker so the second list does not join the first.
+      "* [the map](/maps/marmot.pdf)",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+});

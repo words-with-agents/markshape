@@ -177,6 +177,8 @@ function describePart(part: AtomView): string {
   if (part.type === "picklist") return ` as ${(part.options ?? []).map(literal).join(" | ")}`;
   if (part.type === "number") return " as a number";
   if (part.type === "boolean") return " as `true` or `false`";
+  if (part.type === "link") return " as one link, `[text](/path)`";
+  if (part.type === "image") return " as one image, `![alt](/path.jpg)`";
   return size(part);
 }
 

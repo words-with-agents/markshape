@@ -151,6 +151,7 @@ function textNode(value: unknown): Node {
 
 function partNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "richText") return soundNodes(value);
+  if (atom.type === "image" || atom.type === "link") return [figureNode(atom.type, value)];
   if (atom.type !== "entry") return [textNode(value)];
   const record = isRecord(value) ? value : undefined;
   const nodes: Node[] = [];
@@ -208,15 +209,22 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
       const rec = isRecord(record) ? record : undefined;
       const cells: Node[][] = [];
       for (const [key, column] of columns) {
-        cells.push(partNodes(column, propOf(rec, key) ?? ""));
+        const cell = propOf(rec, key);
+        cells.push(cell === undefined ? [] : partNodes(column, cell));
       }
       rows.push(tableRow(cells));
     }
     return [{ type: "table", children: rows }];
   }
-  const record = isRecord(value) ? value : undefined;
-  const source = propOf(record, "value");
-  const text = propOf(record, "text");
+  if (atom.type === "code") {
+    const record = isRecord(value) ? value : undefined;
+    return [{ type: "code", value: String(propOf(record, "value")), attrs: attrsOf(record) }];
+  }
+  return [{ type: "paragraph", children: [figureNode(atom.type, value)] }];
+}
+
+/** The fields of a code block, an image or a link that are attributes of its node. */
+function attrsOf(record: Record<string, unknown> | undefined): Record<string, unknown> {
   const attrs: Record<string, unknown> = {};
   if (record) {
     for (const key in record) {
@@ -226,10 +234,14 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
       attrs[key] = record[key];
     }
   }
-  if (atom.type === "code") return [{ type: "code", value: String(source), attrs }];
-  const inner: Node =
-    atom.type === "image"
-      ? { type: "image", attrs }
-      : { type: "link", attrs, children: [textNode(text)] };
-  return [{ type: "paragraph", children: [inner] }];
+  return attrs;
+}
+
+/** The inline node of `image()` or `link()`, which is alone in its paragraph, item or cell. */
+function figureNode(type: string, value: unknown): Node {
+  const record = isRecord(value) ? value : undefined;
+  const attrs = attrsOf(record);
+  return type === "image"
+    ? { type: "image", attrs }
+    : { type: "link", attrs, children: [textNode(propOf(record, "text"))] };
 }

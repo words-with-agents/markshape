@@ -1261,6 +1261,28 @@ test("schemas: a list in a prop is read item by item", async () => {
   );
 });
 
+test("atoms: a link or an image fills a list item", async () => {
+  const Gallery = m.block("gallery", {
+    fragments: {
+      photos: m.list(m.image()),
+      links: m.list(m.entry({ label: m.text(), to: m.link() })),
+    },
+  });
+  const read = async (photo: string) =>
+    m.safeParse(
+      Gallery,
+      await one(`::gallery\n${photo}\n\n1. Map: [the map](/maps/marmot.pdf)\n::`),
+    );
+
+  expect((await read("- ![The ridge at dawn](/img/ridge.jpg)")).output).toEqual({
+    photos: [{ src: "/img/ridge.jpg", alt: "The ridge at dawn" }],
+    links: [{ label: "Map", to: { href: "/maps/marmot.pdf", text: "the map" } }],
+  });
+  expect((await read("- The ridge: ![at dawn](/img/ridge.jpg)")).issues).toMatchObject([
+    { code: "fragment-invalid", path: ["photos", 0] },
+  ]);
+});
+
 test("schemas: a check that throws is an issue that names it", () => {
   const Stage = m.pipe(
     m.block("stage", { fragments: { title: m.heading() } }),

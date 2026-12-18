@@ -31,6 +31,8 @@ A part reads the inline content of a heading, a paragraph, a list item or a tabl
 | `m.text()` | `string`, marks and HTML tags dropped | `m.heading(m.text())` |
 | `m.richText()` | nodes, so bold and links reach the component. It is a [fragment](#fragments) too, and a [prop](/guide/schemas#markdown-in-a-prop) | `m.paragraph(m.richText())` |
 | `m.entry(parts, options?)` | an object with one key per part | `m.entry({ label: m.text(), value: m.richText() })` |
+| `m.link()` | `{ href, text, title? }`, from content that is one link and nothing else. It is a [fragment](#fragments) too | `m.list(m.link())` |
+| `m.image()` | `{ src, alt, title? }`, from content that is one image and nothing else. It is a [fragment](#fragments) too | `m.table({ hut: m.text(), photo: m.image() })` |
 
 `m.entry` splits the content at a separator, `":"` by default. With n keys it splits at the first n-1 separators, so a value can hold a colon. `{ separator: ";" }` changes it. An optional part may be left off the end:
 
@@ -39,6 +41,19 @@ m.list(m.entry({ day: m.text(), hours: m.number(), note: m.optional(m.text()) },
 ```
 
 `- Monday; 6; over the pass` reads as `{ day: "Monday", hours: 6, note: "over the pass" }` and `- Tuesday; 4` as `{ day: "Tuesday", hours: 4 }`. An item with no separator is an `entry-separator` issue, and the other items stay in the output.
+
+`m.link()` and `m.image()` read a list of links or a gallery without a nested block for each:
+
+```ts
+const Gallery = m.block("gallery", {
+  fragments: {
+    photos: m.list(m.image()),
+    links: m.list(m.entry({ label: m.text(), to: m.link() })),
+  },
+});
+```
+
+`- ![The ridge at dawn](/img/ridge.jpg)` reads as `{ src: "/img/ridge.jpg", alt: "The ridge at dawn" }` and `1. Map: [the map](/maps/marmot.pdf)` as `{ label: "Map", to: { href: "/maps/marmot.pdf", text: "the map" } }`. An item with words beside its image is a `fragment-invalid` issue at that item, and the other items stay in the output.
 
 ## Fragments
 

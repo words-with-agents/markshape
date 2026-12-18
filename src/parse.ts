@@ -579,7 +579,22 @@ function readPart(
   if (atom.type === "text") value = precomputedText ?? plainText(nodes).trim();
   else if (atom.type === "richText") value = tidyInline(nodes);
   else if (atom.type === "entry") value = readEntry(atom, nodes, place, emit);
-  else {
+  else if (atom.type === "image" || atom.type === "link") {
+    const inner = sole(nodes, atom.type);
+    if (inner) value = figure(atom.type, inner);
+    else {
+      const written = plainText(nodes).trim();
+      emit(
+        "fragment-invalid",
+        place,
+        `${quoted(written)} is not one ${atom.type}.`,
+        atom.type === "image"
+          ? "Write one image and nothing else, as in ![The ridge](/ridge.jpg)."
+          : "Write one link and nothing else, as in [the map](/map.pdf).",
+        written,
+      );
+    }
+  } else {
     raw = precomputedText ?? plainText(nodes).trim();
     value = readScalar(atom, raw, place, emit, "fragment-invalid");
   }
@@ -914,11 +929,22 @@ function isSafeUrl(value: string): boolean {
   return lower === "http" || lower === "https" || lower === "mailto";
 }
 
-function sole(node: Node, type: Node["type"]): Node | undefined {
-  const [first, ...others] = (node.children ?? []).filter(
+/** The one image or link that some inline content holds and nothing else, blank text aside. */
+function sole(nodes: readonly Node[], type: Node["type"]): Node | undefined {
+  const [first, ...others] = nodes.filter(
     (child) => child.type !== "text" || (child.value ?? "").trim() !== "",
   );
   return first?.type === type && others.length === 0 ? first : undefined;
+}
+
+/** What `image()` and `link()` give for their node, as a fragment and as a part. */
+function figure(type: "image" | "link", inner: Node): object {
+  const { src, alt, href, title } = inner.attrs ?? {};
+  const text = plainText(inner.children ?? []);
+  const end = typeof title === "string" ? { title } : {};
+  return type === "image"
+    ? { src: asText(src), alt: typeof alt === "string" ? alt : text, ...end }
+    : { href: asText(href), text, ...end };
 }
 
 /** Whether a node may stay in rich text that takes only the named blocks. */
@@ -947,7 +973,7 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
     );
   }
   if (atom.type === "image" || atom.type === "link") {
-    return node.type === "paragraph" && sole(node, atom.type) !== undefined;
+    return node.type === "paragraph" && sole(node.children ?? [], atom.type) !== undefined;
   }
   if (atom.type === "block" || atom.type === "array") {
     return node.type === "block" && node.attrs?.name === atom.schema?.name;
@@ -1020,17 +1046,8 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
     };
   }
   if (atom.type === "image" || atom.type === "link") {
-    const inner = sole(node, atom.type);
-    const { src, alt, href, title } = inner?.attrs ?? {};
-    const text = plainText(inner?.children ?? []);
-    const end = typeof title === "string" ? { title } : {};
-    return {
-      value:
-        atom.type === "image"
-          ? { src: asText(src), alt: typeof alt === "string" ? alt : text, ...end }
-          : { href: asText(href), text, ...end },
-      whole: true,
-    };
+    const inner = sole(node.children ?? [], atom.type);
+    return inner && { value: figure(atom.type, inner), whole: true };
   }
   return { value: node.children ?? [], whole: true };
 }
@@ -1277,7 +1294,8 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
       // An optional column with nothing in its cell reads as a column left out of the table.
       if (part.optional) {
         precomputed = plainText(inline).trim();
-        if (precomputed === "") {
+        // An image with no alt text has no text and is still a cell that was written.
+        if (precomputed === "" && !(part.type === "image" && sole(inline, "image"))) {
           if (part.fallback !== undefined) out[key] = part.fallback;
           continue;
         }

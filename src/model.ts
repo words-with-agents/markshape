@@ -3,8 +3,11 @@
 import { isStandardSchema, type StandardProps, type StandardSchemaV1 } from "./standard.ts";
 import type { Block, Nodes, RichText } from "./types.ts";
 
-/** `richText` is the kind of the one atom that is a part and a fragment. */
-export type Kind = "scalar" | "part" | "fragment" | "richText" | "block";
+/**
+ * `richText` and `inline` are the kinds of the atoms that are a part and a fragment: `richText()`,
+ * and `image()` and `link()`, an inline node that is alone in its paragraph, item or cell.
+ */
+export type Kind = "scalar" | "part" | "fragment" | "richText" | "inline" | "block";
 
 export interface Schema<K extends Kind, Output, Failed = Output> {
   readonly kind: K;
@@ -26,9 +29,13 @@ export interface Atom<K extends Kind, Output, Failed = Output> extends Schema<K,
 /** A prop, or a part. */
 export type Scalar<Output> = Atom<"scalar", Output>;
 /** Reads the inline content of a fragment. */
-export type Part<Output> = Atom<"part" | "scalar" | "richText", Output>;
+export type Part<Output> = Atom<"part" | "scalar" | "richText" | "inline", Output>;
 /** Claims top-level nodes. */
-export type Fragment<Output, Failed = Output> = Atom<"fragment" | "richText", Output, Failed>;
+export type Fragment<Output, Failed = Output> = Atom<
+  "fragment" | "richText" | "inline",
+  Output,
+  Failed
+>;
 
 /** A pipe step. */
 export interface Action<Input> {
