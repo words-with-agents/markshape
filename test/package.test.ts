@@ -12,7 +12,7 @@ const entries = config.pack && !Array.isArray(config.pack) ? config.pack.entry :
 
 test("every export and the bin has a pack entry with a source file", () => {
   const subpaths = Object.keys(pkg.exports)
-    .filter((path) => path !== "./package.json")
+    .filter((path) => path !== "./package.json" && !path.startsWith("./spec/"))
     .map((path) => (path === "." ? "index" : path.slice(2)));
   const bins = Object.values(pkg.bin).map((path) => path.replace(/^\.\/dist\/|\.mjs$/g, ""));
 

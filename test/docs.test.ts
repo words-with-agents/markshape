@@ -1,6 +1,7 @@
 // Every sample of the docs site and the README, run against the built package. A page quotes the
 // output asserted here, so a change that breaks a test changes a page.
 import { createMarkdownParser, type ElementNode as ComarkElement } from "comark";
+import { fromDescription, toDescription } from "markshape/description";
 import * as m from "markshape";
 import { comark, sourceOf, sourcesOf } from "markshape/comark";
 import { jsonRender, toCatalog } from "markshape/json-render";
@@ -589,6 +590,16 @@ test("a block is a Standard Schema, a prop takes one, and the props have a JSON 
     },
     required: [],
   });
+  expect(toDescription(TrailCard).props).toEqual({
+    href: { type: "string", pipe: [{ type: "url" }], optional: true },
+    variant: {
+      type: "picklist",
+      options: ["plain", "outline"],
+      optional: true,
+      fallback: "plain",
+    },
+  });
+  expect(fromDescription(toDescription(TrailCard)).name).toBe("trail-card");
   expect(m.toJsonSchema(Notice).oneOf?.map((shape) => shape.required)).toEqual([
     ["type", "until"],
     ["type"],

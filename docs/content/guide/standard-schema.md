@@ -84,6 +84,31 @@ Fragments are Markdown, not JSON, so they are not in the schema. A block made wi
 
 A Valibot or Zod prop is described by its own library when the schema has `~standard.jsonSchema`: a Zod 4 schema does, and a Valibot schema gets it from `toStandardJsonSchema` of `@valibot/to-json-schema`. The agent instructions print the same JSON Schema for that prop. Without it, the prop is `{}`, which allows any value.
 
+## Block Description
+
+`toDescription(schema)` from `markshape/description` returns the whole block as plain JSON: props, fragments, shapes, slots, sections, labels, limits and nested blocks. It is a draft, `markshape: 0`, and it may change in any release. [`spec/block-description.md`](https://github.com/words-with-agents/markshape/blob/main/spec/block-description.md) and `spec/block-description.schema.json` ship in the package.
+
+```ts
+import { fromDescription, toDescription } from "markshape/description";
+
+console.log(toDescription(TrailCard).props);
+const same = fromDescription(toDescription(TrailCard));
+```
+
+```txt [Output]
+{
+  href: { type: 'string', pipe: [ { type: 'url' } ], optional: true },
+  variant: {
+    type: 'picklist',
+    options: [ 'plain', 'outline' ],
+    optional: true,
+    fallback: 'plain'
+  }
+}
+```
+
+`fromDescription` gives a schema that reads Markdown as the original does. A `check` is a function, so the description names it by its `id` and `fix`, sets `partial: true`, and the rebuilt schema does not run it.
+
 ## Which one to use
 
 | You want | Use |
@@ -92,6 +117,7 @@ A Valibot or Zod prop is described by its own library when the schema has `~stan
 | To pass a block to a library that takes Standard Schema | the block itself |
 | A rule or a transform on one prop | a Valibot or Zod schema in `props` |
 | A form or a tool definition for the props | `m.toJsonSchema` |
+| The whole block for a tool that is not TypeScript | `toDescription` |
 
 ## Next
 
