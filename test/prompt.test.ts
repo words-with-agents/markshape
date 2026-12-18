@@ -28,7 +28,7 @@ test("prints the instructions of the launch post for the trail card", () => {
       "### `::trail-card`",
       "Trail name, then one stat per line as Label: value.",
       'Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).',
-      "Fragments: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).",
+      "Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).",
       "```md",
       '::trail-card{href="/routes/marmot-ridge" variant="outline"}',
       "## Marmot Ridge",
@@ -46,7 +46,7 @@ test("puts every limit in words", () => {
       "### `::summary`",
       "One short paragraph for the top of a route page.",
       "Props: `days` (number), `loop` (optional `true` or `false`), `code` (text of up to 4 characters, matching `/^[A-Z]+$/`).",
-      "Fragments: optional level 3 heading of up to 60 characters (`title`), paragraph of up to 40 words (`text`), table with the columns `leg`, `km` and at least 1 row (`legs`), up to 5 numbered items (`steps`), optional `xml` code block (`track`), body (`notes`).",
+      "Fragments, in this order: optional level 3 heading of up to 60 characters (`title`), paragraph of up to 40 words (`text`), table with the columns `leg`, `km` and at least 1 row (`legs`), up to 5 numbered items (`steps`), optional `xml` code block (`track`), body (`notes`).",
     ].join("\n"),
   );
 });

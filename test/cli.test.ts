@@ -214,7 +214,7 @@ describe("markshape prompt", () => {
     "### `::trail-card`",
     "Trail name, then one stat per line as Label: value.",
     'Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).',
-    "Fragments: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).",
+    "Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).",
     "```md",
     '::trail-card{href="/routes/marmot-ridge" variant="outline"}',
     "## Marmot Ridge",
@@ -258,7 +258,7 @@ describe("markshape prompt", () => {
 
     expect(stdout).toContain(trailCard.join("\n"));
     expect(stdout).toContain(
-      "### `question`\nFragments: level 2 heading (`title`), body (`answer`).",
+      "### `question`\nFragments, in this order: level 2 heading (`title`), body (`answer`).",
     );
     expect(stdout).toContain("### `frontmatter`\nProps: `name` (text), `description` (text).");
     expect(status).toBe(0);

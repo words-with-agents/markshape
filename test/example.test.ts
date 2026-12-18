@@ -88,7 +88,7 @@ test("`markshape prompt` prints the instructions of every schema", () => {
 ### \`::trail-card\`
 Trail name, then one stat per line as Label: value.
 Props: \`href\` (optional URL), \`variant\` (\`"plain"\` | \`"outline"\`, default \`"plain"\`).
-Fragments: heading (\`title\`), 1 to 4 bullet items as \`Label: value\` (\`stats\`), optional body (\`body\`).
+Fragments, in this order: heading (\`title\`), 1 to 4 bullet items as \`Label: value\` (\`stats\`), optional body (\`body\`).
 \`\`\`md
 ::trail-card{href="/routes/marmot-ridge" variant="outline"}
 ## Marmot Ridge
@@ -100,7 +100,7 @@ Fragments: heading (\`title\`), 1 to 4 bullet items as \`Label: value\` (\`stats
 ### \`route-guide\`
 One route: its name, a short summary, then one row per stage.
 Props: \`region\` (text), \`days\` (number), \`difficulty\` (\`"easy"\` | \`"moderate"\` | \`"hard"\`).
-Fragments: level 1 heading (\`title\`), paragraph of up to 40 words (\`summary\`), table with the columns \`stage\`, \`distance\` and at least 1 row (\`stages\`), optional body (\`notes\`).
+Fragments, in this order: level 1 heading (\`title\`), paragraph of up to 40 words (\`summary\`), table with the columns \`stage\`, \`distance\` and at least 1 row (\`stages\`), optional body (\`notes\`).
 \`\`\`md
 ---
 region: North valley
@@ -139,7 +139,7 @@ const trailCard = `✔ no problems
 ### \`::trail-card\`
 Trail name, then one stat per line as Label: value.
 Props: \`href\` (optional URL), \`variant\` (\`"plain"\` | \`"outline"\`, default \`"plain"\`).
-Fragments: heading (\`title\`), 1 to 4 bullet items as \`Label: value\` (\`stats\`), optional body (\`body\`).
+Fragments, in this order: heading (\`title\`), 1 to 4 bullet items as \`Label: value\` (\`stats\`), optional body (\`body\`).
 \`\`\`md
 ::trail-card{href="/routes/marmot-ridge" variant="outline"}
 ## Marmot Ridge

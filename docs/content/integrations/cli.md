@@ -143,7 +143,7 @@ $ npx markshape prompt trail-card
 ### `::trail-card`
 Trail name, then one stat per line as Label: value.
 Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).
-Fragments: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
+Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
 ```md
 ::trail-card{href="/routes/marmot-ridge" variant="outline"}
 ## Marmot Ridge

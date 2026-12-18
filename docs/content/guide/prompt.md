@@ -21,7 +21,7 @@ console.log(m.prompt(blocks));
 ### `::trail-card`
 Trail name, then one stat per line as Label: value.
 Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).
-Fragments: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
+Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
 ```md
 ::trail-card{href="/routes/marmot-ridge" variant="outline"}
 ## Marmot Ridge
@@ -32,7 +32,7 @@ Fragments: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), o
 
 ### `::hut`
 Props: `beds` (number).
-Fragments: level 2 heading (`title`), paragraph of up to 5 words (`intro`), numbered items (`steps`), optional table with the columns `item`, `grams` (`gear`), optional `ts` code block (`src`).
+Fragments, in this order: level 2 heading (`title`), paragraph of up to 5 words (`intro`), numbered items (`steps`), optional table with the columns `item`, `grams` (`gear`), optional `ts` code block (`src`).
 ````
 
 Each section has the block's `description`, one line for the props, one for the fragments, and the example. Limits from `m.pipe` are in the text: `1 to 4 bullet items`, `paragraph of up to 5 words`. A block with no description or example leaves those lines out.
@@ -90,7 +90,7 @@ m.prompt(blocks, { only: ["trail-card"], adapter: markdown({ name: "trail-card" 
 ### `trail-card`
 Trail name, then one stat per line as Label: value.
 Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).
-Fragments: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
+Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
 ```md
 ---
 href: /routes/marmot-ridge
@@ -113,7 +113,7 @@ A block made with [`m.variant`](/guide/schemas#variants) gets one group of lines
 When `type` is `"closed"`:
 A closed trail: the reason, then the detours.
 Props: `type` (`"closed"`), `until` (text).
-Fragments: paragraph (`reason`), bullet items (`detours`).
+Fragments, in this order: paragraph (`reason`), bullet items (`detours`).
 When `type` is `"weather"` or `"tip"`:
 A weather warning or a tip: one heading.
 Props: `type` (`"weather"` | `"tip"`).

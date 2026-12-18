@@ -577,3 +577,40 @@ test("a rich text prop is parsed by an adapter that has the schema, and written 
     expect(m.safeParse(Card, first(await read(written, [Card]))).output).toEqual({ title });
   }
 });
+
+test("a fragment keeps its side of the heading, and a link its paragraph, in both adapters", async () => {
+  const Intro = m.block("intro", {
+    fragments: {
+      eyebrow: m.optional(m.paragraph(m.text())),
+      title: m.heading(),
+      description: m.optional(m.paragraph(m.text())),
+      action: m.optional(m.link()),
+    },
+  });
+  const plain = markdown({ name: "intro" });
+  const action = { href: "/routes/marmot-ridge", text: "See the route" };
+
+  for (const [content, output] of [
+    [
+      ["## Gear list", "", "Pack light.", "", "[See the route](/routes/marmot-ridge)"],
+      { title: "Gear list", description: "Pack light.", action },
+    ],
+    // The link's paragraph is not the eyebrow's or the description's, which are declared before it.
+    [["## Gear list", "", "[See the route](/routes/marmot-ridge)"], { title: "Gear list", action }],
+  ] as const) {
+    const fenced = first(await comark().read(["::intro", ...content, "::"].join("\n")));
+    for (const [block, adapter] of [
+      [fenced, comark()],
+      [first(plain.read(content.join("\n"))), plain],
+    ] as const) {
+      expect(unlined(m.safeParse(Intro, block))).toEqual({
+        success: true,
+        output,
+        issues: [],
+        pending: [],
+      });
+      const written = await adapter.read(m.write(Intro, output, { adapter }));
+      expect(unlined(m.safeParse(Intro, first(written)).output)).toEqual(output);
+    }
+  }
+});

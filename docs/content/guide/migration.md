@@ -49,6 +49,10 @@ A shape with no `fragments` key now takes any Markdown and gives it as `body`, a
 
 Add `fragments: {}` to a block that must stay empty. `m.write` takes the key too, so pass `body: []` for a block written with props alone, and rename a prop called `body` or add `fragments: {}` beside it, because `m.block` now throws on it. Each shape of a `m.variant` follows the same rule.
 
+## Which node a fragment claims
+
+Two fragments of one type with another fragment declared between them now keep their side of it, and `m.link()` and `m.image()` claim their paragraph before `m.paragraph()` wherever they are declared: see [the claiming rule](/guide/schemas#the-claiming-rule). In 0.0.1 a lone paragraph under the heading went to a paragraph fragment declared above it. `m.prompt` now lists two or more fragments as `Fragments, in this order:`.
+
 ## Next
 
 - [Atoms](/guide/atoms), look up every atom under its new name

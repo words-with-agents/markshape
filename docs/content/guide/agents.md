@@ -32,7 +32,7 @@ console.log(m.prompt([TrailCard]));
 ### `::trail-card`
 Trail name, then one stat per line as Label: value.
 Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).
-Fragments: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
+Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
 ```
 
 Put that text in `AGENTS.md`, a skill or a system prompt. Print it from the schema each time, so the instructions change when the schema does. [Agent instructions](/guide/prompt) covers examples and variants.
