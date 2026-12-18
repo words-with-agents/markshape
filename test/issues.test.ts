@@ -277,7 +277,7 @@ test("says what a missing fragment is and where it goes", () => {
 });
 
 test("a bound value that throws when it is read is an issue, and nothing throws", () => {
-  const { proxy, revoke } = Proxy.revocable({}, {});
+  const { proxy, revoke } = Proxy.revocable<Record<string, unknown>>({}, {});
   revoke();
   const Card = m.block("card", {
     props: { ink: m.string(), size: m.number(), mode: m.picklist(["a", "b"]), any: v.string() },

@@ -15,11 +15,13 @@ import {
   type Place,
 } from "./issues.ts";
 import {
+  byFragment,
   variantOptions,
   view,
   type ActionView,
   type AtomView,
   type BlockSchema,
+  type CheckIssue,
   type InferOutput,
   type Shape,
 } from "./model.ts";
@@ -84,14 +86,20 @@ export function readBlock(
   const emit: Emit = (...parts) => issues.push(issue(context, ...parts));
   const unbound = entriesOf(source.unbound);
 
-  const shape = pickShape(schema, props, partial, pending, emit);
+  const shape = pickShape(schema, props, children, partial, pending, emit);
   if (shape) {
     readProps(shape, props, unbound, output, partial, pending, emit);
     if (schema.type === "block") {
       readFragments(shape, children, output, partial, pending, context, issues);
     }
     // While a model is still writing, the key a check reads may be a token away.
-    if (pending.length === 0) runChecks(schema, output, issues, emit);
+    // Taken before the first check, so every check runs whatever the others found. What is wrong
+    // inside a nested block is refused there, key by key, and not here.
+    refused.set(
+      output,
+      new Set(issues.filter((found) => !deep.has(found)).map(({ path }) => path[0])),
+    );
+    if (pending.length === 0) runChecks(schema, output, emit);
   }
   return { output, issues, pending };
 }
@@ -99,12 +107,23 @@ export function readBlock(
 function pickShape(
   schema: BlockSchema,
   props: ReadonlyMap<string, unknown>,
+  children: readonly Node[],
   partial: boolean,
   pending: string[],
   emit: Emit,
 ): Shape | undefined {
   if (!schema.variant) return schema;
   const { key, shapes } = schema.variant;
+  if (byFragment(schema.variant)) {
+    // The first shape whose fragment finds its node, else the first one without that fragment.
+    const fits = (shape: Shape): boolean => {
+      const fragment = shape.fragments?.[key];
+      return children.some(
+        (child) => fragment !== undefined && matches(view(fragment), child, true),
+      );
+    };
+    return shapes.find(fits) ?? shapes.find((shape) => !shape.fragments?.[key]) ?? shapes[0];
+  }
   const value = props.get(key);
   const found = shapes.find((shape) =>
     variantOptions(shape, key).some((option) => option === value),
@@ -248,11 +267,17 @@ function readScalar(
     else emit(code, place, `${quoted(raw)} is not text.`, "Put it in quotes.", raw);
     return undefined;
   }
+  if (atom.type === "flag" && atom.of) {
+    if (raw === true) return true;
+    const inner = view(atom.of);
+    const value = readScalar(inner, raw, place, emit, code);
+    return value !== undefined && runPipe(inner, value, place, emit) ? value : undefined;
+  }
   if (atom.type === "number") {
     const value =
       typeof raw === "number"
         ? raw
-        : typeof raw === "string" && raw.trim() !== ""
+        : typeof raw === "string" && DECIMAL.test(raw)
           ? Number(raw)
           : NaN;
     if (Number.isFinite(value)) return value;
@@ -277,6 +302,10 @@ function readScalar(
   );
   return undefined;
 }
+
+// What a person writes for a number: digits, with a sign or a fraction. `Number()` would also read
+// `0x10`, `1e3` and `Infinity`, which a check after it could not tell from what was meant.
+const DECIMAL = /^\s*[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*$/;
 
 function readPart(atom: AtomView, nodes: readonly Node[], place: Place, emit: Emit): unknown {
   let value: unknown;
@@ -357,47 +386,50 @@ function act(
   place: Place,
   emit: Emit,
 ): boolean {
-  const problem = check(action, value);
-  if (!problem) return true;
-  // SAFETY: `pipe` types a path function for the value of its atom.
-  const path = typeof action.path === "function" ? action.path(value as never) : action.path;
-  const where: Place = path
-    ? { ...place, path: [...place.path, ...path], words: below(owner, place.words, path) }
-    : place;
-  emit(problem[0], where, problem[1], problem[2], problem[3], { rule: action.id });
-  return false;
+  let problems: Problem[];
+  try {
+    problems = check(action, value);
+  } catch (error) {
+    // Reading a key with an issue ends the check, its fix and its path alike: that key is reported.
+    if (error === UNREAD) return true;
+    throw error;
+  }
+  for (const [code, problem, fix, received, path] of problems) {
+    const where: Place = path
+      ? { ...place, path: [...place.path, ...path], words: below(owner, place.words, path) }
+      : place;
+    emit(code, where, problem, fix, received, { rule: action.id });
+  }
+  return problems.length === 0;
 }
 
 // What the output of a block throws when a check reads a key that did not parse.
 const UNREAD = new Error("A block check read a key that has an issue.");
+// The keys of each output that have an issue, and the issues that came from inside a nested block.
+const refused = new WeakMap<object, ReadonlySet<unknown>>();
+const deep = new WeakSet<Issue>();
+
+/** The value a check reads: a key that has an issue throws, in the block and in each nested one. */
+function guard(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  const failed = refused.get(value);
+  const nested = Array.isArray(value) && value.some((item) => isRecord(item) && refused.has(item));
+  if (!failed && !nested) return value;
+  return new Proxy(value, {
+    get(target, key, receiver): unknown {
+      if (typeof key === "string" && failed?.has(key)) throw UNREAD;
+      return guard(Reflect.get(target, key, receiver));
+    },
+  });
+}
 
 /**
  * The checks of a whole block. Each one runs unless it reads a prop or a fragment that has an
  * issue: that key is already reported, and a check of the other keys still has something to say.
  */
-function runChecks(
-  schema: BlockSchema,
-  output: Record<string, unknown>,
-  issues: readonly Issue[],
-  emit: Emit,
-): void {
-  // Taken before the first check, so every check runs whatever the others found.
-  const failed = new Set(issues.map((found) => found.path[0]));
-  const guarded = new Proxy(output, {
-    get(target, key, receiver): unknown {
-      if (typeof key === "string" && failed.has(key)) throw UNREAD;
-      return Reflect.get(target, key, receiver);
-    },
-  });
+function runChecks(schema: BlockSchema, output: Record<string, unknown>, emit: Emit): void {
   const actions: readonly ActionView[] = schema.pipe ?? [];
-  for (const action of actions) {
-    try {
-      act(schema, action, guarded, { path: [], words: "" }, emit);
-    } catch (error) {
-      // Reading a key with an issue ends the check, its fix and its path alike.
-      if (error !== UNREAD) throw error;
-    }
-  }
+  for (const action of actions) act(schema, action, guard(output), { path: [], words: "" }, emit);
 }
 
 /**
@@ -436,9 +468,29 @@ function fixOf(action: ActionView, value: unknown): string {
   return typeof action.fix === "function" ? action.fix(value as never) : (action.fix ?? "");
 }
 
-type Problem = [code: IssueCode, problem: string, fix?: string, received?: unknown];
+type Problem = [
+  code: IssueCode,
+  problem: string,
+  fix?: string,
+  received?: unknown,
+  path?: readonly (string | number)[],
+];
 
-function check(action: ActionView, value: unknown): Problem | undefined {
+function check(action: ActionView, value: unknown): Problem[] {
+  if (action.type !== "custom") {
+    const problem = limitOf(action, value);
+    return problem ? [problem] : [];
+  }
+  // SAFETY: `pipe` types the check, the fix and the path of a `custom` for the value of its atom.
+  const result = action.check?.(value as never);
+  const found = result === false ? [{}] : Array.isArray(result) ? result : [];
+  return found.map((one: CheckIssue): Problem => {
+    const path = typeof action.path === "function" ? action.path(value as never) : action.path;
+    return ["custom", "", one.fix ?? fixOf(action, value), one.received, one.path ?? path];
+  });
+}
+
+function limitOf(action: ActionView, value: unknown): Problem | undefined {
   const limit = action.value ?? 0;
   if (action.type === "minLength" || action.type === "maxLength") {
     // `pipe` types these two for a string or a list, and nothing else has a length to check.
@@ -479,10 +531,22 @@ function check(action: ActionView, value: unknown): Problem | undefined {
           value,
         ];
   }
-  // SAFETY: `custom` is the only action left, and `pipe` types its check for the value of its atom.
-  return action.check?.(value as never) === false
-    ? ["custom", "", fixOf(action, value)]
-    : undefined;
+  if (typeof value !== "number") return undefined;
+  if (action.type === "integer" && !Number.isInteger(value)) {
+    return [
+      "not-integer",
+      `${value} is not a whole number.`,
+      "Write it without a fraction.",
+      value,
+    ];
+  }
+  if (action.type === "minValue" && value < limit) {
+    return ["too-small", `${value} is below ${limit}.`, `Write ${limit} or more.`, value];
+  }
+  if (action.type === "maxValue" && value > limit) {
+    return ["too-large", `${value} is above ${limit}.`, `Write ${limit} or less.`, value];
+  }
+  return undefined;
 }
 
 function isSafeUrl(value: string): boolean {
@@ -686,13 +750,10 @@ function readNested(
       );
     }
     pending ||= inner.pending.length > 0;
-    if (inner.issues.length === 0) kept.push(inner.output);
+    // What is valid in a nested block stays, as in any block: its issues say what is not.
+    kept.push(inner.output);
   }
-  return {
-    value: atom.type === "children" ? kept : kept[0],
-    whole: kept.length === nodes.length,
-    pending,
-  };
+  return { value: atom.type === "children" ? kept : kept[0], whole: true, pending };
 }
 
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
@@ -723,7 +784,12 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
   let sound = true;
   for (const index of others) {
     const header = written[index] ?? "";
-    const where = at(place, "headers", `${place.words}, column ${index + 1}`, rows[0]);
+    const where = at(
+      at(place, "headers", place.words),
+      index,
+      `${place.words}, column ${index + 1}`,
+      rows[0],
+    );
     if (header === "") {
       emit("fragment-invalid", where, "the column has no header.", "Name it in the first row.");
     } else if (written.indexOf(header) !== index) {
@@ -840,7 +906,11 @@ function readFragments(
         node && atom.type === "child" ? [node] : blocks,
         place,
         partial,
-        emit,
+        (...parts) => {
+          emit(...parts);
+          const last = found.at(-1);
+          if (last) deep.add(last);
+        },
       );
       if (inner.pending && !pending.includes(name)) pending.push(name);
       read = inner;
@@ -876,7 +946,9 @@ function readFragments(
       continue;
     }
 
-    const passed = read?.whole === true && runPipe(atom, read.value, place, emit);
+    const inside = atom.type === "child" || atom.type === "children";
+    const passed =
+      read?.whole === true && runPipe(atom, inside ? guard(read.value) : read.value, place, emit);
     // While a model is still writing, the last node is unfinished: its problems may be gone a token later.
     const held =
       partial && found.length > 0 && (atom.type === "rest" ? left.at(-1) : node) === last;

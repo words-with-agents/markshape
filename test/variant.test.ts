@@ -112,3 +112,42 @@ test("writes and describes each shape", () => {
   );
   expect(m.toJsonSchema(Notice).oneOf).toHaveLength(2);
 });
+
+test("a variant on a fragment reads the shape whose fragment is there", () => {
+  const Chart = m.block(
+    "chart",
+    m.variant("spec", [
+      {
+        props: { title: m.optional(m.string()) },
+        fragments: { spec: m.code({ lang: "vega-lite" }) },
+      },
+      {
+        props: { type: m.optional(m.picklist(["bar", "line"])) },
+        fragments: { note: m.paragraph(m.text()) },
+      },
+    ]),
+  );
+  const spec: m.Node = { type: "code", attrs: { lang: "vega-lite" }, value: "{}" };
+  const note: m.Node = { type: "paragraph", children: [{ type: "text", value: "Hi" }] };
+  const read = (
+    props: Record<string, unknown>,
+    ...children: m.Node[]
+  ): m.Result<m.InferOutput<typeof Chart>> =>
+    m.safeParse(Chart, { name: "chart", props, children });
+
+  expect(read({ title: "A" }, spec).output).toEqual({
+    title: "A",
+    spec: { lang: "vega-lite", value: "{}" },
+  });
+  expect(read({ type: "bar" }, note).output).toEqual({ type: "bar", note: "Hi" });
+  expect(read({ type: "bar" }, spec).issues.map((issue) => issue.code)).toEqual(["prop-unknown"]);
+  expect(
+    m
+      .safeParse(Chart, { name: "chart", props: {}, children: [] })
+      .issues.map((issue) => issue.code),
+  ).toEqual(["fragment-missing"]);
+  expect(m.write(Chart, { spec: { lang: "vega-lite", value: "{}" } })).toContain("```vega-lite");
+  expect(m.write(Chart, { note: "Hi" })).toBe("::chart\nHi\n::");
+  expect(m.library([Chart]).prompt()).toContain("With a `vega-lite` code block (`spec`):\nProps");
+  expect(m.library([Chart]).prompt()).toContain("Without `spec`:\nProps");
+});

@@ -135,9 +135,13 @@ function flow(children: readonly ComarkChild[], data: Data): Node[] {
   let run: ComarkChild[] = [];
   const flush = (): void => {
     const content = phrasing(run, data);
+    if (content.some((node) => node.type !== "text" || node.value?.trim())) {
+      const read: Node = { type: "paragraph", children: content };
+      // Loose text has no element of its own, so its source is the paragraph Comark unwrapped.
+      sources.set(read, ["p", {}, ...run]);
+      nodes.push(read);
+    }
     run = [];
-    if (content.some((node) => node.type !== "text" || node.value?.trim()))
-      nodes.push({ type: "paragraph", children: content });
   };
   for (const child of children) {
     if (!isElement(child) || isPhrasing(child)) {
@@ -384,6 +388,8 @@ function binding(value: string, data: Data): unknown {
   }
 }
 
+const NO_DATA = { frontmatter: {}, meta: {}, data: {}, props: {} };
+
 // Comark's renderers leave out a bound value that is unsafe where it lands, such as a `javascript:`
 // `href`. Its own resolver is asked, so the rule is Comark's.
 function unsafe(tag: string, name: string, value: unknown): boolean {
@@ -391,7 +397,7 @@ function unsafe(tag: string, name: string, value: unknown): boolean {
   if (name === "__proto__") return false;
   try {
     const bound = { [`:${name}`]: typeof value === "string" ? JSON.stringify(value) : value };
-    return !Object.hasOwn(resolveAttributes(bound, {}, { parseJson: true, tag }), name);
+    return !Object.hasOwn(resolveAttributes(bound, NO_DATA, { parseJson: true, tag }), name);
   } catch {
     // A value that cannot be read is kept, and `safeParse` reports it.
     return false;

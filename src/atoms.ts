@@ -4,6 +4,7 @@ import type {
   Action,
   Atom,
   BlockSchema,
+  CheckIssue,
   Fragment,
   InferOutput,
   Kind,
@@ -17,7 +18,10 @@ export function string(): Scalar<string> {
   return Object.freeze({ kind: "scalar", type: "string" });
 }
 
-/** Reads `8` and `"8"`, since a fence gives every prop as a string. */
+/**
+ * Reads `8` and `"8"`, since a fence gives every prop as a string. Text is a number when it is
+ * decimal digits with an optional sign and fraction: `-3.5`, never `0x10`, `1e3` or `1,200`.
+ */
 export function number(): Scalar<number> {
   return Object.freeze({ kind: "scalar", type: "number" });
 }
@@ -29,6 +33,13 @@ export function boolean(): Scalar<boolean> {
 
 export function picklist<const T extends string>(options: readonly T[]): Scalar<T> {
   return Object.freeze({ kind: "scalar", type: "picklist", options: Object.freeze([...options]) });
+}
+
+/**
+ * A prop that is a bare flag or a value: `log` is `true`, and `log="x"` is read by `schema`.
+ */
+export function flag<O>(schema: Scalar<O>): Scalar<true | O> {
+  return Object.freeze({ kind: "scalar", type: "flag", of: schema });
 }
 
 /** The text of the inline content, marks dropped. */
@@ -202,6 +213,19 @@ export function maxWords(value: number): Action<string | Nodes> {
   return Object.freeze({ kind: "action", type: "maxWords", value });
 }
 
+/** A whole number. */
+export function integer(): Action<number> {
+  return Object.freeze({ kind: "action", type: "integer" });
+}
+
+export function minValue(value: number): Action<number> {
+  return Object.freeze({ kind: "action", type: "minValue", value });
+}
+
+export function maxValue(value: number): Action<number> {
+  return Object.freeze({ kind: "action", type: "maxValue", value });
+}
+
 /**
  * `fix` ends the message, so it says what to write. As a function it gets the value that failed.
  * `id` is the issue's `rule`, which tells a consumer which of its patterns failed.
@@ -224,10 +248,11 @@ type Path = readonly (string | number)[];
 /**
  * `fix` is the message, so it says what to write. As a function it gets the value that failed.
  * `id` is the issue's `rule`, which tells a consumer which of its checks failed. `path` says where
- * in the value the problem is, which a check on a whole block needs.
+ * in the value the problem is, which a check on a whole block needs. A check that finds several
+ * problems returns one `{ path, fix, received }` each, and what one leaves out comes from here.
  */
 export function custom<I>(
-  check: (value: I) => boolean,
+  check: (value: I) => boolean | readonly CheckIssue[],
   fix: string | ((value: I) => string),
   options?: { id?: string; path?: Path | ((value: I) => Path) },
 ): Action<I> {

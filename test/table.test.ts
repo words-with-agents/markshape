@@ -126,3 +126,67 @@ test("describes the free columns, and gives Vue an object", () => {
     'A table with free columns keeps them under "rest". Rename the column "rest".',
   );
 });
+
+test("a rule on a cell or an item gives one issue per bad one, with its row and column", () => {
+  const cell = (value: string): m.Node => ({ type: "cell", children: [{ type: "text", value }] });
+  const row = (...cells: string[]): m.Node => ({ type: "row", children: cells.map(cell) });
+  const Data = m.block("data", {
+    fragments: {
+      data: m.table({ day: m.text() }, { rest: m.number() }),
+      steps: m.list(m.pipe(m.text(), m.maxLength(4))),
+    },
+  });
+  const item = (value: string): m.Node => ({ type: "item", children: [{ type: "text", value }] });
+  const steps: m.Node = {
+    type: "list",
+    attrs: { ordered: false },
+    children: [item("one"), item("three"), item("eleven")],
+  };
+  const table = (...rows: m.Node[]): m.Node => ({ type: "table", children: rows });
+  const read = (...children: m.Node[]): m.Result<m.InferOutput<typeof Data>> =>
+    m.safeParse(Data, { name: "data", props: {}, children });
+
+  const told = read(
+    table(
+      row("day", "a", "b"),
+      row("Mon", "1", "x"),
+      row("Tue", "0x10", "2"),
+      row("Wed", "3", "4"),
+    ),
+    steps,
+  );
+  expect(told.issues.map(({ code, path, message }) => [code, path, message])).toEqual([
+    [
+      "fragment-invalid",
+      ["data", 0, "b"],
+      'data, data row 1, b: "x" is not a number. Write a number such as 8.',
+    ],
+    [
+      "fragment-invalid",
+      ["data", 1, "a"],
+      'data, data row 2, a: "0x10" is not a number. Write a number such as 8.',
+    ],
+    [
+      "too-long",
+      ["steps", 1],
+      "data, steps item 2: it has 5 characters and the limit is 4. Remove 1.",
+    ],
+    [
+      "too-long",
+      ["steps", 2],
+      "data, steps item 3: it has 6 characters and the limit is 4. Remove 2.",
+    ],
+  ]);
+  expect(told.output.data?.rows).toEqual([{ day: "Wed", rest: { a: 3, b: 4 } }]);
+
+  expect(
+    read(table(row("day", "a", "a", ""), row("Mon", "1", "2", "3")), steps).issues.map(
+      ({ path }) => path,
+    ),
+  ).toEqual([
+    ["data", "headers", 2],
+    ["data", "headers", 3],
+    ["steps", 1],
+    ["steps", 2],
+  ]);
+});

@@ -419,3 +419,26 @@ test("a binding whose data throws is unbound, `__proto__` stays a prop and an un
   expect(block.unbound).toEqual({ size: "data.deep.x" });
   expect(() => safeParse(Card, block)).not.toThrow();
 });
+
+test("leads from the rest and from a nested block's output to their Comark elements", () => {
+  const Mark = m.block("mark", { props: { at: m.string() }, fragments: { note: m.rest() } });
+  const Shot = m.block("shot", { fragments: { marks: m.children(Mark), caption: m.rest() } });
+  // A renderer holds the unwrapped form: the lone paragraph of a block is its bare text.
+  const node: ComarkNode = [
+    "shot",
+    {},
+    ["mark", { at: "x", bogus: "1" }, "Loose ", ["strong", {}, "text"]],
+    ["p", {}, "A caption."],
+    ["ul", {}, ["li", {}, "One"]],
+  ];
+  const { output } = safeParse(Shot, adapter.from(node));
+  const tags = (nodes: m.Nodes): unknown[] => nodes.map((one) => sourceOf(one)?.[0]);
+
+  expect(tags(m.nodesOf(output, "caption"))).toEqual(["p", "ul"]);
+  expect(tags(output.caption ?? [])).toEqual(["p", "ul"]);
+  expect(tags(m.nodesOf(output, "marks"))).toEqual(["mark"]);
+  const [mark] = output.marks ?? [];
+  expect(m.nodesOf(mark!, "note").map((one) => sourceOf(one))).toEqual([
+    ["p", {}, "Loose ", ["strong", {}, "text"]],
+  ]);
+});
