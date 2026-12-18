@@ -16,7 +16,7 @@ function capture(): m.Adapter & { blocks: m.Block[] } {
   };
 }
 
-function roundTrip<S extends m.BlockSchema>(schema: S, data: m.InferOutput<S>) {
+function roundTrip<S extends m.BlockSchema>(schema: S, data: m.InferInput<S>) {
   const adapter = capture();
   m.write(schema, data, { adapter });
   return m.safeParse(schema, adapter.blocks[0] ?? { name: "", props: {}, children: [] });
@@ -40,16 +40,9 @@ test("writes the trail card as a Comark fence", () => {
 });
 
 test("leaves out a prop at its default and one that is not set", () => {
-  const data = {
-    variant: "plain" as const,
-    title: "Marmot Ridge",
-    stats: [],
-    body: m.safeParse(TrailCard, marmotRidge()).output.body,
-  };
+  const data = { variant: "plain" as const, title: "Marmot Ridge", stats: [], body: [] };
 
-  expect(m.write(TrailCard, data as m.InferOutput<typeof TrailCard>).split("\n")[0]).toBe(
-    "::trail-card",
-  );
+  expect(m.write(TrailCard, data).split("\n")[0]).toBe("::trail-card");
 });
 
 test("what it writes parses back to the data", () => {

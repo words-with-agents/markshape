@@ -130,6 +130,26 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
     ],
     html: "Still here",
   },
+  "a block without a component around a block with one": {
+    of: [
+      {
+        type: "block",
+        attrs: { name: "unknown", props: {} },
+        children: [
+          { type: "paragraph", children: [text("Pick one.")] },
+          {
+            type: "block",
+            attrs: { name: "trail-card", props: { variant: "plain" } },
+            children: [
+              { type: "paragraph", children: [text("Marmot Ridge")] },
+              { type: "paragraph", children: [text("Heron Lake")] },
+            ],
+          },
+        ],
+      },
+    ],
+    html: '<p>Pick one.</p><article data-variant="plain"><p>Marmot Ridge</p><p>Heron Lake</p></article>',
+  },
   "html as text": {
     of: [{ type: "html", value: "<script>alert(1)</script>" }],
     html: "&lt;script>alert(1)&lt;/script>",

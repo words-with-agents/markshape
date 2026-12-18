@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { Nodes } from "../src/react.ts";
 import { nodes, plain } from "./fixtures/nodes.ts";
 
@@ -17,6 +17,11 @@ function render(of: (typeof nodes)[string]["of"]): string {
 
 for (const [name, { of, html }] of Object.entries(nodes)) {
   test(`renders ${name}`, () => {
+    // React reports a problem with the elements it was given, such as a list with no keys, here.
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
     expect(render(of)).toBe(html);
+    expect(error.mock.calls).toEqual([]);
+    error.mockRestore();
   });
 }

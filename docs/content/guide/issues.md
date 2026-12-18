@@ -1,0 +1,104 @@
+---
+title: Issues
+description: What safeParse returns, the format of an issue message, every issue code with a real sentence, and how the valid part of a block stays in the output.
+navigation.order: 12
+navigation.group: Lookup
+icon: i-lucide-circle-alert
+---
+
+`m.safeParse(schema, block)` never throws. It returns the output it could read and one issue per problem.
+
+```ts
+const result = m.safeParse(TrailCard, block);
+// { success: true, output, issues: [], pending: [] }
+// { success: false, output: Partial<Trail>, issues: Issue[], pending: string[] }
+```
+
+`pending` is used only when [streaming](/guide/streaming).
+
+## An issue
+
+This is the issue for `- Climb 320 m` in a Markdown file, with every field:
+
+```txt
+{
+  code: 'entry-separator',
+  message: 'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".',
+  path: [ 'stats', 1 ],
+  block: 'trail-card',
+  file: 'trails/marmot-ridge.md',
+  line: 10
+}
+```
+
+| Field | Holds |
+| --- | --- |
+| `code` | one of the codes below |
+| `message` | one sentence for the author |
+| `path` | keys of the output: the prop or fragment, then the item and the part |
+| `block` | the name of the block |
+| `file` | the file, when the adapter was given one |
+| `line` | the line in the file, when the adapter knows it. The Markdown adapter does and the Comark adapter does not |
+
+## The message
+
+Every message has the same form, written for a person or an agent who has only the Markdown in front of them:
+
+```txt
+<block> "<label>", <where>: <problem>. <fix>.
+```
+
+The label is the text of the block's first heading, when it has one. The place is in words an author uses, such as `stats item 2`, with items counted from 1. The path counts from 0.
+
+## Keeping what is valid
+
+One issue does not empty the output. In the block above, `result.output.title` is `"Marmot Ridge"` and `result.output.stats` has the first stat. Only the item with the problem is left out. A page can render the valid part and show the sentence beside it.
+
+`output` is typed as `Partial` when `success` is `false`, so check `success` before you rely on a key.
+
+## Codes
+
+Each sentence below is the output of a real run.
+
+| Code | When | Message |
+| --- | --- | --- |
+| `prop-missing` | a required prop is not there | `hut "Marmot hut", beds: the prop is missing. Add it to the block.` |
+| `prop-invalid` | a prop has the wrong kind of value | `hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.` |
+| `prop-unknown` | the schema has no such prop | `hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.` |
+| `fragment-missing` | a required fragment is not there | `trail-card, title: the heading is missing. Add one.` |
+| `fragment-invalid` | a node is there and its options or content do not fit | `hut "Marmot hut", title: the heading is level 1. Write it with ##.` |
+| `content-unexpected` | a node fits no fragment and the schema has no `m.rest()` | `hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.` |
+| `entry-separator` | an `m.entry` item has no separator | `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` |
+| `too-short` | `m.minLength` | `hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.` |
+| `too-long` | `m.maxLength` | `trail-card "T", stats: it has 5 items and the limit is 4. Remove 1.` |
+| `too-many-words` | `m.maxWords` | `hut "Marmot hut", intro: it has 9 words and the limit is 5. Cut 4.` |
+| `pattern` | `m.pattern` | `hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".` |
+| `url` | `m.url` | `hut "Marmot hut", site: "ftp://example.com/hut" is not a link a page can use. Write an http, https or mailto URL, or a path.` |
+| `custom` | `m.custom` | `hut "Marmot hut", steps: Write an even number of steps.` |
+| `variant-unknown` | the prop of an `m.variant` matches no shape | `notice "Hi", type: "party" matches no variant. Write "closed", "weather" or "tip".` |
+
+A picklist prop has its own `prop-invalid` sentence:
+
+```txt
+trail-card "T", variant: "big" is not an option. Write "plain" or "outline".
+```
+
+## Issues inside an item
+
+An issue on a part of an entry or a table row has a longer path. For `- Thursday; long` in a list of `day; hours; note` entries, the path is `["rows", 3, "hours"]`:
+
+```txt
+times, rows item 4, hours: "long" is not a number. Write a number such as 8.
+```
+
+An item with no separator stops at the item, with the path `["rows", 2]`:
+
+```txt
+times, rows item 3: "Wednesday" has no semicolon. Write it as "day; hours; note".
+```
+
+## Next
+
+- [Atoms](/guide/atoms), see which atom or action raises each code
+- [Streaming](/guide/streaming), hold back issues on a block still being written
+- [Command line](/integrations/cli), print the issues of a folder of files

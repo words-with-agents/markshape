@@ -7,7 +7,7 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - `markshape` (`src/index.ts`): the core: atoms (`src/atoms.ts`), `block` (`src/block.ts`), `safeParse` (`src/parse.ts`), `write` (`src/write.ts`), `stringify` (`src/stringify.ts`), `library` (`src/prompt.ts`), `toJsonSchema` (`src/json-schema.ts`).
 - `markshape/comark` (`src/comark.ts`): the adapter for Comark fences. Its `read` is asynchronous, because Comark's parser is.
 - `markshape/markdown` (`src/markdown.ts`): the adapter for plain Markdown files and heading sections, on mdast and `yaml`.
-- `markshape/vue`, `markshape/react`, `markshape/svelte` (`src/vue.ts`, `src/react.ts`, `src/svelte.ts`): the `Nodes` component and `Props<T>`. All three draw through `src/draw.ts`; Svelte's component is `src/svelte/Nodes.svelte`.
+- `markshape/vue`, `markshape/react`, `markshape/svelte` (`src/vue.ts`, `src/react.ts`, `src/svelte.ts`): the `Nodes` component and `Props<T>`. All three draw through `src/draw.ts`; Svelte's component is `src/svelte/Nodes.svelte`. `markshape/vue` also has `propsOf`, the props of a single-file component built from a schema.
 - `markshape/schema` (`src/schema.ts`): the shape of the CLI's `--json` output.
 - `markshape` bin (`src/cli.ts`): the command line, built to `dist/cli.mjs`. `src/main.ts` reads the arguments and prints through readerly; `src/check.ts` loads the config, finds the files and builds the report.
 
@@ -24,13 +24,16 @@ markshape lets the author of a Markdown component describe it once: one schema c
 ## Easy to break
 
 - The public API is the entries in `vite.config.ts` (`pack.entry`). A new subpath needs an entry there, an `exports` entry in `package.json` and a line in `knip.jsonc`; `test/package.test.ts` fails when the first two differ.
-- `pnpm lint:words` checks `README.md` only. The unit that adds `docs/` adds `docs/content` to it, `docs` to `pnpm-workspace.yaml` and `knip.jsonc`, and the `fmt` and `lint` ignores to `vite.config.ts`.
+- `docs/` is the docs site, the private workspace package `markshape-docs` on ViteHub Docs. `vite.config.ts` keeps it out of `fmt` and `lint`, `pnpm lint:words` reads `README.md` and `docs/content`, and `docs/STRUCTURE.md` lists every page with its job.
+- Doctor reads `docs/.nuxt/doctor.manifest.json`. When it says the manifest is stale and ends as `incomplete`, run `pnpm --filter markshape-docs exec nuxt prepare` and run it again.
+- Every sample and output on a docs page or in the README is asserted in `test/docs.test.ts`. Change the test first when a message or an output changes, then paste the new text into the page.
 - `src/svelte/Nodes.svelte` is not compiled: a plugin in `pack.plugins` copies it to `dist/svelte/` and points its `.ts` imports at the built `.mjs` files. It is plain JavaScript, because the app that compiles it does not see `src/types.ts`.
 - The core and the renderers run in a browser, although `pack.platform` is `node` (the `neutral` platform cannot resolve the bin's `node:` imports). `src/cli.ts` and what only it imports (`src/main.ts`, `src/check.ts`) are the one place for `node:` modules and for `readerly`.
 
+- A Vue single-file component cannot take a type from `InferOutput` in `defineProps<T>()`: its compiler reads the syntax of a type and resolves no conditional type. `test/vue.test.ts` pins that error and compiles `defineProps(propsOf(TrailCard))`, and `test/fixtures/DocsTrailCard.vue` is the sample of the docs, compiled by `@vitejs/plugin-vue` in `vite.config.ts`. Do not document `defineProps<Trail>()`.
 - `src/stringify.ts` and `src/attrs.ts` are in the core's import graph, because `write` prints its default fence with `stringify`. An import of `comark`, mdast or `yaml` in either puts a parser in every page; `test/package.test.ts` then fails on `src/` and on `dist/index.mjs`.
 - `test/package.test.ts` reads `dist/index.mjs`, and `test/cli.test.ts` and `test/example.test.ts` run `dist/cli.mjs`, so `pnpm test` alone fails on a checkout that was never built and passes on stale output after a change to `src/`. `pnpm ready` builds first.
-- `test/example.test.ts` pins the exact output of the bin in `examples/basic`, which the README and the docs paste. A change to a message, to readerly or to that example changes those pages too. `examples/basic` is a workspace package, so its `markshape` is this checkout.
+- `test/example.test.ts` pins the exact output of the bin in `examples/basic`, which the README and the docs paste. A change to a message, to readerly or to that example changes those pages too. Its last test reads `README.md`, `docs/content/integrations/cli.md` and `docs/content/guide/agents.md` and fails when a pasted output differs. `examples/basic` is a workspace package, so its `markshape` is this checkout.
 - "Cannot run" is exit 2. readerly gives a `config` failure exit 1, so every such failure goes through `cannotRun` in `src/check.ts`.
 - `Adapter.read` returns `Block[] | Promise<Block[]>`. Code that takes any adapter awaits it; only `markdown()` is typed as synchronous.
 - An item's children are block nodes: its text is in a paragraph, and a nested list sits beside it. Read an item, a cell, a heading or a paragraph through `inlineOf` in `src/nodes.ts`, never through `children` directly. `write` builds its items the same way.
@@ -48,6 +51,7 @@ markshape lets the author of a Markdown component describe it once: one schema c
 | Unused files and exports      | `pnpm knip`                           |
 | Everything before a PR        | `pnpm ready`                          |
 | Vite Doctor, strict           | `pnpm check:doctor`                   |
+| Docs site                     | `pnpm --filter markshape-docs build`  |
 
 ## Conventions
 

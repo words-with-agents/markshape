@@ -1,0 +1,887 @@
+// Every sample of the docs site and the README, run against the built package. A page quotes the
+// output asserted here, so a change that breaks a test changes a page.
+import { createMarkdownParser, type ElementNode as ComarkElement } from "comark";
+import * as m from "markshape";
+import { comark } from "markshape/comark";
+import { markdown } from "markshape/markdown";
+import { Nodes as ReactNodes, type Props as ReactProps } from "markshape/react";
+import { Nodes as VueNodes } from "markshape/vue";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRawSnippet } from "svelte";
+import { render as renderSvelte } from "svelte/server";
+import * as v from "valibot";
+import { expect, test, vi } from "vite-plus/test";
+import { createSSRApp, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import SvelteTrailCard from "./fixtures/DocsTrailCard.svelte";
+import VueTrailCard from "./fixtures/DocsTrailCard.vue";
+
+export const TrailCard = m.block("trail-card", {
+  description: "Trail name, then one stat per line as Label: value.",
+  props: {
+    href: m.optional(m.pipe(m.string(), m.url())),
+    variant: m.optional(m.picklist(["plain", "outline"]), "plain"),
+  },
+  fragments: {
+    title: m.heading(),
+    stats: m.pipe(
+      m.list(m.entry({ label: m.text(), value: m.inline() })),
+      m.minLength(1),
+      m.maxLength(4),
+    ),
+    body: m.rest(),
+  },
+  example: {
+    href: "/routes/marmot-ridge",
+    variant: "outline",
+    title: "Marmot Ridge",
+    stats: [
+      {
+        label: "Distance",
+        value: [
+          { type: "strong", children: [{ type: "text", value: "8" }] },
+          { type: "text", value: " km" },
+        ],
+      },
+    ],
+    body: [],
+  },
+});
+export type Trail = m.InferOutput<typeof TrailCard>;
+
+const Notice = m.block(
+  "notice",
+  m.variant("type", [
+    {
+      description: "A closed trail: the reason, then the detours.",
+      props: { type: m.picklist(["closed"]), until: m.string() },
+      fragments: { reason: m.paragraph(m.text()), detours: m.list(m.text()) },
+    },
+    {
+      description: "A weather warning or a tip: one heading.",
+      props: { type: m.picklist(["weather", "tip"]) },
+      fragments: { title: m.heading() },
+    },
+  ]),
+);
+
+const fence = `::trail-card{variant="outline" href="/routes/marmot-ridge"}
+## Marmot Ridge
+
+Download [the map](/maps/marmot.pdf) before you lose signal.
+
+- Distance: **8** km
+- Climb: 320 m
+::`;
+const noColon =
+  'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".';
+
+async function one(source: string, options?: { partial?: boolean }): Promise<m.Block> {
+  const [block] = await comark().read(source, options);
+  if (!block) throw new Error("The source has no fence.");
+  return block;
+}
+
+/** `code path message` per issue, as the pages list them. */
+async function issuesOf(schema: m.BlockSchema, source: string): Promise<string[]> {
+  const { issues } = m.safeParse(schema, await one(source));
+  return issues.map((issue) => `${issue.code} ${JSON.stringify(issue.path)} ${issue.message}`);
+}
+
+async function trail(source = fence): Promise<Trail> {
+  const result = m.safeParse(TrailCard, await one(source));
+  if (!result.success) throw new Error(result.issues[0]?.message);
+  return result.output;
+}
+
+test("reads the trail card, whatever the order of its fragments", async () => {
+  const output = await trail();
+
+  expect(output).toMatchObject({ href: "/routes/marmot-ridge", variant: "outline" });
+  expect(output.title).toBe("Marmot Ridge");
+  expect(output.stats.map((stat) => stat.label)).toEqual(["Distance", "Climb"]);
+  expect(output.stats[0]?.value).toEqual([
+    { type: "strong", children: [{ type: "text", value: "8" }] },
+    { type: "text", value: " km" },
+  ]);
+  expect(output.body.map((node) => node.type)).toEqual(["paragraph"]);
+
+  const listFirst = await trail("::trail-card\n- Distance: **8** km\n\n## Marmot Ridge\n::");
+  expect(listFirst).toMatchObject({ variant: "plain", title: "Marmot Ridge", body: [] });
+});
+
+test("keeps what is valid and names the fix", async () => {
+  const result = m.safeParse(TrailCard, await one(fence.replace("Climb: 320", "Climb 320")));
+
+  expect(result.success).toBe(false);
+  expect(result.issues).toEqual([
+    { code: "entry-separator", message: noColon, path: ["stats", 1], block: "trail-card" },
+  ]);
+  expect(result.output.title).toBe("Marmot Ridge");
+  expect(result.output.stats).toHaveLength(1);
+  expect(m.safeParse(TrailCard, "not a block" as never).issues.map((issue) => issue.code)).toEqual([
+    "fragment-missing",
+    "fragment-missing",
+  ]);
+});
+
+test("a plain Markdown file gives every issue a file and a line", () => {
+  const file = `---
+variant: outline
+href: /routes/marmot-ridge
+---
+## Marmot Ridge
+
+Download [the map](/maps/marmot.pdf) before you lose signal.
+
+- Distance: **8** km
+- Climb 320 m
+`;
+  const [block] = markdown({ name: "trail-card" }).read(file, { file: "trails/marmot-ridge.md" });
+
+  expect(block).toMatchObject({
+    name: "trail-card",
+    props: { variant: "outline", href: "/routes/marmot-ridge" },
+    line: 1,
+  });
+  expect(m.safeParse(TrailCard, block!).issues).toEqual([
+    {
+      code: "entry-separator",
+      message: noColon,
+      path: ["stats", 1],
+      block: "trail-card",
+      file: "trails/marmot-ridge.md",
+      line: 10,
+    },
+  ]);
+});
+
+test("every issue code has one sentence", async () => {
+  const Hut = m.block("hut", {
+    props: {
+      beds: m.number(),
+      open: m.optional(m.boolean(), false),
+      code: m.pipe(
+        m.string(),
+        m.pattern(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".'),
+      ),
+      name: m.pipe(m.string(), m.minLength(3), m.maxLength(10)),
+      site: m.optional(m.pipe(m.string(), m.url())),
+    },
+    fragments: {
+      title: m.heading(m.text(), { depth: 2 }),
+      intro: m.pipe(m.paragraph(), m.maxWords(5)),
+      steps: m.pipe(
+        m.list(m.text(), { ordered: true }),
+        m.custom((items) => items.length % 2 === 0, "Write an even number of steps."),
+      ),
+    },
+  });
+
+  expect(
+    await issuesOf(
+      Hut,
+      '::hut{beds="many" code="mrh" name="ab" site="ftp://example.com/hut" colour="red"}\n# Marmot hut\n\nThis intro has more than five words in it.\n\n1. One\n::',
+    ),
+  ).toEqual([
+    'prop-invalid ["beds"] hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.',
+    'pattern ["code"] hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".',
+    'too-short ["name"] hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.',
+    'url ["site"] hut "Marmot hut", site: "ftp://example.com/hut" is not a link a page can use. Write an http, https or mailto URL, or a path.',
+    'prop-unknown ["colour"] hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.',
+    'fragment-invalid ["title"] hut "Marmot hut", title: the heading is level 1. Write it with ##.',
+    'too-many-words ["intro"] hut "Marmot hut", intro: it has 9 words and the limit is 5. Cut 4.',
+    'custom ["steps"] hut "Marmot hut", steps: Write an even number of steps.',
+  ]);
+  expect(
+    await issuesOf(
+      Hut,
+      "::hut{#marmot .wide}\n## Marmot hut\n\nShort intro.\n\n1. One\n2. Two\n\nExtra paragraph.\n::",
+    ),
+  ).toEqual([
+    'prop-missing ["beds"] hut "Marmot hut", beds: the prop is missing. Add it to the block.',
+    'prop-missing ["code"] hut "Marmot hut", code: the prop is missing. Add it to the block.',
+    'prop-missing ["name"] hut "Marmot hut", name: the prop is missing. Add it to the block.',
+    'content-unexpected [] hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.',
+  ]);
+  expect(
+    m.safeParse(
+      Hut,
+      await one(
+        '::hut{beds="12" open code="MRH" name="Marmot"}\n## Marmot hut\n\nShort intro.\n\n1. One\n2. Two\n::',
+      ),
+    ).output,
+  ).toEqual({
+    beds: 12,
+    open: true,
+    code: "MRH",
+    name: "Marmot",
+    title: "Marmot hut",
+    intro: [{ type: "text", value: "Short intro." }],
+    steps: ["One", "Two"],
+  });
+
+  expect(await issuesOf(TrailCard, "::trail-card\nJust a paragraph.\n::")).toEqual([
+    'fragment-missing ["title"] trail-card, title: the heading is missing. Add one.',
+    'fragment-missing ["stats"] trail-card, stats: the list is missing. Add one.',
+  ]);
+  expect(
+    await issuesOf(TrailCard, "::trail-card\n## T\n- A: 1\n- B: 2\n- C: 3\n- D: 4\n- E: 5\n::"),
+  ).toEqual([
+    'too-long ["stats"] trail-card "T", stats: it has 5 items and the limit is 4. Remove 1.',
+  ]);
+  expect(await issuesOf(TrailCard, '::trail-card{variant="big"}\n## T\n- A: 1\n::')).toEqual([
+    'prop-invalid ["variant"] trail-card "T", variant: "big" is not an option. Write "plain" or "outline".',
+  ]);
+  expect(await issuesOf(Notice, '::notice{type="party"}\n## Hi\n::')).toEqual([
+    'variant-unknown ["type"] notice "Hi", type: "party" matches no variant. Write "closed", "weather" or "tip".',
+  ]);
+});
+
+test("a fragment whose options fit no node claims the first of its type", async () => {
+  const Snippet = m.block("snippet", {
+    fragments: {
+      title: m.heading(m.text(), { depth: 3 }),
+      source: m.code({ lang: ["ts", "js"] }),
+      steps: m.list(m.text(), { ordered: true }),
+    },
+  });
+
+  expect(
+    await issuesOf(Snippet, "::snippet\n## Title\n\n```py\nprint(1)\n```\n\n- one\n::"),
+  ).toEqual([
+    'fragment-invalid ["title"] snippet "Title", title: the heading is level 2. Write it with ###.',
+    'fragment-invalid ["source"] snippet "Title", source: the code block is "py". Open it with ```ts.',
+    'fragment-invalid ["steps"] snippet "Title", steps: the list has bullets. Number its items, as in 1. and 2.',
+  ]);
+});
+
+test("every fragment atom reads its node", () => {
+  const Guide = m.block("guide", {
+    props: {
+      title: m.string(),
+      days: m.number(),
+      draft: m.optional(m.boolean(), false),
+      level: m.picklist(["easy", "hard"]),
+    },
+    fragments: {
+      name: m.heading(),
+      intro: m.paragraph(),
+      lead: m.paragraph(m.text()),
+      stops: m.list(),
+      gear: m.table({ item: m.text(), grams: m.number(), packed: m.optional(m.boolean()) }),
+      gpx: m.code({ lang: "xml" }),
+      photo: m.image(),
+      map: m.link(),
+      tip: m.quote(),
+      body: m.rest(),
+    },
+  });
+  const source = `---
+title: Two days on the ridge
+days: 2
+level: easy
+---
+# Marmot Ridge
+
+A loop with **one** hut.
+
+Start early.
+
+- Trailhead
+- [Marmot hut](/huts/marmot)
+
+| Item | Grams |
+| --- | --- |
+| Tent | 1200 |
+
+\`\`\`xml title="ridge.gpx"
+<gpx version="1.1"></gpx>
+\`\`\`
+
+![The ridge at dawn](/img/ridge.jpg "Dawn")
+
+[Download the map](/maps/marmot.pdf)
+
+> Carry two litres of water.
+
+Anything else.
+`;
+  const result = m.safeParse(Guide, markdown({ name: "guide" }).read(source)[0]!);
+
+  expect(result.issues).toEqual([]);
+  expect(result.output).toMatchObject({
+    title: "Two days on the ridge",
+    days: 2,
+    draft: false,
+    level: "easy",
+    name: "Marmot Ridge",
+    lead: "Start early.",
+    gear: [{ item: "Tent", grams: 1200 }],
+    gpx: { lang: "xml", meta: 'title="ridge.gpx"', value: '<gpx version="1.1"></gpx>' },
+    photo: { src: "/img/ridge.jpg", alt: "The ridge at dawn", title: "Dawn" },
+    map: { href: "/maps/marmot.pdf", text: "Download the map" },
+  });
+  expect(m.stringify(result.output.intro ?? [])).toBe("A loop with **one** hut.");
+  expect((result.output.stops ?? []).map((stop) => m.stringify(stop))).toEqual([
+    "Trailhead",
+    "[Marmot hut](/huts/marmot)",
+  ]);
+  expect(m.stringify(result.output.tip ?? [])).toBe("Carry two litres of water.");
+  expect(m.stringify(result.output.body ?? [])).toBe("Anything else.");
+});
+
+test("entry splits at its separator and may leave an optional part off the end", async () => {
+  const Times = m.block("times", {
+    fragments: {
+      rows: m.list(
+        m.entry(
+          { day: m.text(), hours: m.number(), note: m.optional(m.text()) },
+          { separator: ";" },
+        ),
+      ),
+    },
+  });
+  const source =
+    "::times\n- Monday; 6; over the pass\n- Tuesday; 4\n- Wednesday\n- Thursday; long\n::";
+
+  expect(m.safeParse(Times, await one(source)).output).toEqual({
+    rows: [
+      { day: "Monday", hours: 6, note: "over the pass" },
+      { day: "Tuesday", hours: 4 },
+    ],
+  });
+  expect(await issuesOf(Times, source)).toEqual([
+    'entry-separator ["rows",2] times, rows item 3: "Wednesday" has no semicolon. Write it as "day; hours; note".',
+    'fragment-invalid ["rows",3,"hours"] times, rows item 4, hours: "long" is not a number. Write a number such as 8.',
+  ]);
+});
+
+test("an empty cell of an optional table column is left out", async () => {
+  const Gear = m.block("gear", {
+    fragments: {
+      gear: m.table({
+        item: m.text(),
+        packed: m.optional(m.boolean()),
+        grams: m.optional(m.number(), 0),
+      }),
+    },
+  });
+  const source = "::gear\n| Item | Packed | Grams |\n| --- | --- | --- |\n| Stove | | |\n::";
+
+  expect(await issuesOf(Gear, source)).toEqual([]);
+  expect(m.safeParse(Gear, await one(source)).output).toEqual({
+    gear: [{ item: "Stove", grams: 0 }],
+  });
+});
+
+test("a variant picks its shape by one prop", async () => {
+  const closed =
+    '::notice{type="closed" until="2026-06-01"}\nRockfall above the hut.\n\n- Take the lake path.\n::';
+
+  expect(m.safeParse(Notice, await one(closed)).output).toEqual({
+    type: "closed",
+    until: "2026-06-01",
+    reason: "Rockfall above the hut.",
+    detours: ["Take the lake path."],
+  });
+  expect(() =>
+    m.block("card", { props: { title: m.string() }, fragments: { title: m.heading() } }),
+  ).toThrow(
+    'card uses "title" for a prop and a fragment. Rename one: both land in the same object.',
+  );
+});
+
+test("the library writes the instructions an agent reads", () => {
+  const library = m.library([TrailCard, Notice]);
+
+  expect(library.prompt({ only: ["trail-card"] })).toBe(
+    [
+      "### `::trail-card`",
+      "Trail name, then one stat per line as Label: value.",
+      'Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).',
+      "Fragments: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).",
+      "```md",
+      '::trail-card{href="/routes/marmot-ridge" variant="outline"}',
+      "## Marmot Ridge",
+      "",
+      "- Distance: **8** km",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+  expect(library.prompt().split("\n\n").at(-1)).toBe(
+    [
+      "### `::notice`",
+      'When `type` is `"closed"`:',
+      "A closed trail: the reason, then the detours.",
+      'Props: `type` (`"closed"`), `until` (text).',
+      "Fragments: paragraph (`reason`), bullet items (`detours`).",
+      'When `type` is `"weather"` or `"tip"`:',
+      "A weather warning or a tip: one heading.",
+      'Props: `type` (`"weather"` | `"tip"`).',
+      "Fragments: heading (`title`).",
+    ].join("\n"),
+  );
+  expect(
+    library.prompt({ only: ["trail-card"], adapter: markdown({ name: "trail-card" }) }),
+  ).toContain("### `trail-card`\n");
+  expect(library.get("trail-card")).toBe(TrailCard);
+  expect(() =>
+    m.library([
+      m.block("short", {
+        fragments: { title: m.pipe(m.heading(), m.maxLength(3)) },
+        example: { title: "Too long" },
+      }),
+    ]),
+  ).toThrow(
+    'The example of short does not parse. short "Too long", title: it has 8 characters and the limit is 3. Remove 5.',
+  );
+});
+
+test("write gives Markdown that reads back as the same data", async () => {
+  const data: Trail = {
+    href: "/routes/heron-lake",
+    variant: "plain",
+    title: "Heron Lake",
+    stats: [
+      { label: "Distance", value: [{ type: "text", value: "3 km" }] },
+      {
+        label: "Climb",
+        value: [
+          { type: "strong", children: [{ type: "text", value: "40" }] },
+          { type: "text", value: " m" },
+        ],
+      },
+    ],
+    body: (await trail("::trail-card\n## T\n- A: 1\n\nFlat and shaded.\n::")).body,
+  };
+  const written = m.write(TrailCard, data);
+
+  expect(written).toBe(
+    '::trail-card{href="/routes/heron-lake"}\n## Heron Lake\n\n- Distance: 3 km\n- Climb: **40** m\n\nFlat and shaded.\n::',
+  );
+  expect(await trail(written)).toEqual(data);
+  expect(
+    m.write(
+      TrailCard,
+      { ...data, variant: "outline" },
+      { adapter: markdown({ name: "trail-card" }) },
+    ),
+  ).toBe(
+    "---\nhref: /routes/heron-lake\nvariant: outline\n---\n\n## Heron Lake\n\n- Distance: 3 km\n- Climb: **40** m\n\nFlat and shaded.\n",
+  );
+
+  const Rated = m.block("rated", {
+    props: {
+      stars: m.number(),
+      featured: m.optional(m.boolean(), false),
+      tags: v.array(v.string()),
+      title: m.string(),
+    },
+  });
+  const rated = m.write(Rated, {
+    stars: 4,
+    featured: true,
+    tags: ["hut", "pass"],
+    title: "Marmot Ridge",
+  });
+  expect(rated).toBe(
+    '::rated{:stars="4" featured :tags=\'["hut","pass"]\' title="Marmot Ridge"}\n::',
+  );
+  expect(m.safeParse(Rated, await one(rated)).output).toEqual({
+    stars: 4,
+    featured: true,
+    tags: ["hut", "pass"],
+    title: "Marmot Ridge",
+  });
+
+  expect(
+    m.stringify([
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", value: "Download " },
+          {
+            type: "link",
+            attrs: { href: "/maps/marmot.pdf" },
+            children: [{ type: "text", value: "the map" }],
+          },
+          { type: "text", value: " before you lose " },
+          { type: "strong", children: [{ type: "text", value: "signal" }] },
+          { type: "text", value: "." },
+        ],
+      },
+    ]),
+  ).toBe("Download [the map](/maps/marmot.pdf) before you lose **signal**.");
+});
+
+test("partial holds back what has not arrived", async () => {
+  const half = '::trail-card{variant="outline"}\n## Marmot Ridge\n\n- Distance: **8** km\n- Climb';
+  const block = await one(half, { partial: true });
+  const result = m.safeParse(TrailCard, block, { partial: block.open });
+
+  expect(block.open).toBe(true);
+  expect(result).toMatchObject({ success: false, issues: [], pending: ["stats"] });
+  expect(result.output.title).toBe("Marmot Ridge");
+  expect(result.output.stats).toHaveLength(1);
+  expect(m.safeParse(TrailCard, block).issues.map((issue) => issue.message)).toEqual([
+    'trail-card "Marmot Ridge", stats item 2: "Climb" has no colon. Write it as "label: value".',
+  ]);
+
+  const early = await one('::trail-card{variant="outline"}\n## Marmot', { partial: true });
+  expect(m.safeParse(TrailCard, early, { partial: true })).toMatchObject({
+    output: { variant: "outline", title: "Marmot", body: [] },
+    issues: [],
+    pending: ["stats"],
+  });
+});
+
+test("a block is a Standard Schema, a prop takes one, and the props have a JSON Schema", async () => {
+  const standard = TrailCard["~standard"];
+  expect([standard.version, standard.vendor]).toEqual([1, "markshape"]);
+  expect(standard.validate(await one(fence))).toHaveProperty("value.title", "Marmot Ridge");
+  expect(standard.validate(await one(fence.replace("Climb: 320", "Climb 320")))).toEqual({
+    issues: [{ message: noColon, path: ["stats", 1] }],
+  });
+
+  const Stage = m.block("stage", {
+    props: {
+      day: v.pipe(v.string(), v.transform(Number), v.integer("Write the day as a whole number")),
+      huts: v.optional(v.number(), 1),
+    },
+  });
+  expect(m.safeParse(Stage, await one('::stage{day="3"}\n::')).output).toEqual({ day: 3, huts: 1 });
+  expect(await issuesOf(Stage, '::stage{day="3.5"}\n::')).toEqual([
+    'prop-invalid ["day"] stage, day: "3.5" is not valid: Write the day as a whole number.',
+  ]);
+
+  expect(m.toJsonSchema(TrailCard)).toEqual({
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    title: "trail-card",
+    description: "Trail name, then one stat per line as Label: value.",
+    type: "object",
+    properties: {
+      href: { type: "string", format: "uri-reference" },
+      variant: { type: "string", enum: ["plain", "outline"], default: "plain" },
+    },
+    required: [],
+  });
+  expect(m.toJsonSchema(Notice).oneOf?.map((shape) => shape.required)).toEqual([
+    ["type", "until"],
+    ["type"],
+  ]);
+});
+
+test("split reads one block per section", () => {
+  const Question = m.block("question", {
+    fragments: {
+      question: m.heading(m.text(), { depth: 2 }),
+      answer: m.pipe(m.paragraph(), m.maxWords(12)),
+    },
+  });
+  const faq = `# Questions
+
+What people ask before a first hike.
+
+## Do I need a map?
+
+Yes. Download [the map](/maps/marmot.pdf) before you lose signal.
+
+## How long is the ridge?
+
+About four hours.
+
+Longer in fog.
+`;
+  const blocks = markdown({ name: "question", split: "h2" }).read(faq, { file: "faq.md" });
+  const results = blocks.map((block) => m.safeParse(Question, block));
+
+  expect(blocks.map((block) => [block.name, block.line, block.props])).toEqual([
+    ["question", 5, {}],
+    ["question", 9, {}],
+  ]);
+  expect(results.map((result) => result.output.question)).toEqual([
+    "Do I need a map?",
+    "How long is the ridge?",
+  ]);
+  expect(results[1]?.issues).toEqual([
+    {
+      code: "content-unexpected",
+      message:
+        'question "How long is the ridge?": the paragraph "Longer in fog." fits no fragment. Remove it.',
+      path: [],
+      block: "question",
+      file: "faq.md",
+      line: 13,
+    },
+  ]);
+});
+
+test("frontmatter checks the YAML of a skill file and ignores the body", () => {
+  const Skill = m.frontmatter({
+    name: m.pipe(
+      m.string(),
+      m.pattern(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes."),
+    ),
+    description: m.pipe(m.string(), m.maxLength(1024)),
+    license: m.optional(m.string()),
+  });
+  const skill = `---
+name: Trail Notes
+description: Use when writing a trail card.
+tags:
+  - hiking
+---
+
+# Trail notes
+
+The body can say anything.
+`;
+  const [block] = markdown({ name: "frontmatter" }).read(skill, {
+    file: "skills/trail-notes/SKILL.md",
+  });
+  const result = m.safeParse(Skill, block!);
+
+  expect(result.output).toEqual({ description: "Use when writing a trail card." });
+  expect(m.toJsonSchema(Skill).required).toEqual(["name", "description"]);
+  expect(result.issues.map((issue) => `${issue.file}:${issue.line} ${issue.message}`)).toEqual([
+    'skills/trail-notes/SKILL.md:1 frontmatter "Trail notes", name: "Trail Notes" does not match. Use lowercase letters, digits and dashes.',
+    'skills/trail-notes/SKILL.md:1 frontmatter "Trail notes", tags: the block has no such prop. Remove it, or use one of name, description, license.',
+  ]);
+});
+
+test("the Comark adapter reads nested fences and a node a renderer holds", async () => {
+  const guide = `# Trails
+
+::tabs
+:::tabs-item{label="Card"}
+::::trail-card{href="/routes/heron-lake"}
+## Heron Lake
+
+- Distance: 3 km
+::::
+:::
+::
+`;
+  const blocks = await comark().read(guide);
+
+  expect(blocks.map((block) => block.name)).toEqual(["tabs", "tabs-item", "trail-card"]);
+  expect(blocks.every((block) => block.line === undefined)).toBe(true);
+  expect(
+    (await comark().read('::trail-card{variant="outline"}\n## Marmot'))[0]?.open,
+  ).toBeUndefined();
+  expect(comark().from(["trail-card", { variant: "outline" }, ["h2", {}, "Marmot Ridge"]])).toEqual(
+    {
+      name: "trail-card",
+      props: { variant: "outline" },
+      children: [
+        {
+          type: "heading",
+          attrs: { depth: 2 },
+          children: [{ type: "text", value: "Marmot Ridge" }],
+        },
+      ],
+    },
+  );
+});
+
+test("the config is the object it was given", () => {
+  const config = m.defineConfig({ blocks: [TrailCard], files: { "trails/*.md": TrailCard } });
+
+  expect(config.blocks).toEqual([TrailCard]);
+});
+
+const html =
+  '<article data-variant="outline"><h2><a href="/routes/marmot-ridge">Marmot Ridge</a></h2>' +
+  "<dl><div><dt>Distance</dt><dd><strong>8</strong> km</dd></div><div><dt>Climb</dt><dd>320 m</dd></div></dl>" +
+  '<p>Download <a href="/maps/marmot.pdf">the map</a> before you lose signal.</p></article>';
+
+/** The markup without the comments a server renderer leaves for hydration. */
+function plain(markup: string): string {
+  return markup
+    .replaceAll(/<!--.*?-->/g, "")
+    .replaceAll(/>\s+</g, "><")
+    .trim();
+}
+
+test("the three renderers draw the same card", async () => {
+  const output = await trail();
+  const { body, ...props } = output;
+
+  // A single-file component that declares its props with `defineProps(propsOf(TrailCard))`.
+  const app = createSSRApp(() => h(VueTrailCard, props, () => h(VueNodes, { of: body })));
+  expect(plain(await renderToString(app))).toBe(html);
+  // A prop the Markdown leaves out gets the fallback of the schema.
+  const bare = createSSRApp(() => h(VueTrailCard, { title: "Heron Lake", stats: [] }));
+  expect(plain(await renderToString(bare))).toBe(
+    '<article data-variant="plain"><h2>Heron Lake</h2><dl></dl></article>',
+  );
+
+  const ReactCard = ({ variant, href, title, stats, children }: ReactProps<Trail>): ReactNode =>
+    createElement(
+      "article",
+      { "data-variant": variant },
+      createElement("h2", null, href ? createElement("a", { href }, title) : title),
+      createElement(
+        "dl",
+        null,
+        stats.map((stat) =>
+          createElement(
+            "div",
+            { key: stat.label },
+            createElement("dt", null, stat.label),
+            createElement("dd", null, createElement(ReactNodes, { of: stat.value })),
+          ),
+        ),
+      ),
+      children,
+    );
+  expect(
+    renderToStaticMarkup(createElement(ReactCard, props, createElement(ReactNodes, { of: body }))),
+  ).toBe(html);
+
+  const children = createRawSnippet(() => ({
+    render: () => '<p>Download <a href="/maps/marmot.pdf">the map</a> before you lose signal.</p>',
+  }));
+  expect(plain(renderSvelte(SvelteTrailCard, { props: { ...props, children } }).body)).toBe(html);
+});
+
+test("a scalar reads a list item, an entry part and a table cell", async () => {
+  const Levels = m.block("levels", {
+    fragments: {
+      days: m.list(m.number(), { ordered: false }),
+      stages: m.list(m.entry({ label: m.text(), level: m.picklist(["easy", "hard"]) }), {
+        ordered: true,
+      }),
+      huts: m.table({ hut: m.text(), level: m.picklist(["easy", "hard"]) }),
+    },
+  });
+  const result = m.safeParse(
+    Levels,
+    await one(
+      "::levels\n- 1\n- 2\n\n1. Start: 08:30: easy\n2. End: steep\n\n| Hut | Level |\n| --- | --- |\n| Marmot | hard |\n::",
+    ),
+  );
+
+  expect(result.output).toEqual({
+    days: [1, 2],
+    stages: [],
+    huts: [{ hut: "Marmot", level: "hard" }],
+  });
+  expect(result.issues.map((issue) => issue.message)).toEqual([
+    'levels, stages item 1, level: "08:30: easy" is not an option. Write "easy" or "hard".',
+    'levels, stages item 2, level: "steep" is not an option. Write "easy" or "hard".',
+  ]);
+  const Days = m.block("days", { fragments: { days: m.list(m.number(), { ordered: false }) } });
+  expect(await issuesOf(Days, "::days\n1. 1\n::")).toEqual([
+    'fragment-invalid ["days"] days, days: the list is numbered. Start each item with a dash.',
+  ]);
+});
+
+test("a stream of one card raises no issue on the way", async () => {
+  const full =
+    '::trail-card{variant="outline"}\n## Marmot Ridge\n\n- Distance: **8** km\n- Climb: 320 m\n::\n';
+  const rows = [];
+  for (const cut of [30, 52, 77, 86, full.length]) {
+    const block = await one(full.slice(0, cut), { partial: true });
+    const result = m.safeParse(TrailCard, block, { partial: block.open });
+    rows.push([
+      full.slice(0, cut).split("\n").at(-1),
+      block.open,
+      result.success,
+      result.pending,
+      result.output.stats?.length ?? 0,
+      result.issues.length,
+    ]);
+  }
+
+  expect(rows).toEqual([
+    ['::trail-card{variant="outline"', true, false, ["title", "stats"], 0, 0],
+    ["- D", true, false, ["stats"], 0, 0],
+    ["- Climb", true, false, ["stats"], 1, 0],
+    [":", true, true, [], 2, 0],
+    ["", undefined, true, [], 2, 0],
+  ]);
+});
+
+test("a node a reader holds goes through the same schema", async () => {
+  const Bars = m.block("bars", {
+    description: "A bar chart: a title, then a table with one row per bar.",
+    props: { unit: m.optional(m.string()) },
+    fragments: { title: m.heading(), rows: m.table({ trail: m.text(), km: m.number() }) },
+  });
+  const tree = await createMarkdownParser()(
+    '::bars{unit="km"}\n## Longest trails\n\n| Trail | Km |\n| --- | --- |\n| Marmot Ridge | 8 |\n| Heron Lake | three |\n::',
+  );
+  const result = m.safeParse(Bars, comark().from(tree.nodes[0] as ComarkElement));
+
+  expect(result.output).toEqual({
+    unit: "km",
+    title: "Longest trails",
+    rows: [{ trail: "Marmot Ridge", km: 8 }],
+  });
+  expect(result.issues.map((issue) => issue.message)).toEqual([
+    'bars "Longest trails", rows row 2, km: "three" is not a number. Write a number such as 8.',
+  ]);
+  expect(
+    (await trail('::trail-card{href="javascript:alert(1)"}\n## T\n- A: 1\n::')).href,
+  ).toBeUndefined();
+});
+
+test("a body renders a nested block with the component registered for it", async () => {
+  const Page = m.block("page", { fragments: { title: m.heading(), body: m.rest() } });
+  const { output } = m.safeParse(
+    Page,
+    await one(
+      '::page\n# Trails\n\nPick one.\n\n:::trail-card{variant="outline"}\n## Marmot Ridge\n\n- Distance: **8** km\n:::\n::',
+    ),
+  );
+  const Card = ({ variant, children }: { variant?: string; children?: ReactNode }): ReactNode =>
+    createElement("article", { "data-variant": variant }, children);
+  const body = output.body ?? [];
+  const content = "<h2>Marmot Ridge</h2><ul><li><p>Distance: <strong>8</strong> km</p></li></ul>";
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  expect(
+    renderToStaticMarkup(
+      createElement(ReactNodes, { of: body, components: { "trail-card": Card } }),
+    ),
+  ).toBe(`<p>Pick one.</p><article data-variant="outline">${content}</article>`);
+  expect(renderToStaticMarkup(createElement(ReactNodes, { of: body }))).toBe(
+    `<p>Pick one.</p>${content}`,
+  );
+  // React logs a list with no keys as an error, and a body is not such a list.
+  expect(error.mock.calls).toEqual([]);
+  error.mockRestore();
+});
+
+test("a card that was read takes a change and is written back", async () => {
+  const output = await trail();
+  const stats: Trail["stats"] = [
+    ...output.stats,
+    { label: "Time", value: [{ type: "text", value: "4 h" }] },
+  ];
+  const body = "Download [the map](/maps/marmot.pdf) before you lose signal.";
+  const list = "- Distance: **8** km\n- Climb: 320 m\n- Time: 4 h";
+
+  expect(m.write(TrailCard, { ...output, variant: "plain", stats })).toBe(
+    `::trail-card{href="/routes/marmot-ridge"}\n## Marmot Ridge\n\n${list}\n\n${body}\n::`,
+  );
+  expect(
+    m.write(TrailCard, { ...output, stats }, { adapter: markdown({ name: "trail-card" }) }),
+  ).toBe(
+    `---\nhref: /routes/marmot-ridge\nvariant: outline\n---\n\n## Marmot Ridge\n\n${list}\n\n${body}\n`,
+  );
+  // A body built by hand is a plain list of nodes, which `write` takes where the output has `Rest`.
+  expect(m.write(TrailCard, { ...output, body: [] })).not.toContain(body);
+  expect(
+    m.write(TrailCard, {
+      title: "Heron Lake",
+      variant: "plain",
+      stats: [{ label: "Distance", value: [{ type: "text", value: "3 km" }] }],
+      body: [{ type: "paragraph", children: [{ type: "text", value: "Flat and shaded." }] }],
+    }),
+  ).toBe("::trail-card\n## Heron Lake\n\n- Distance: 3 km\n\nFlat and shaded.\n::");
+});

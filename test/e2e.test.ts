@@ -244,6 +244,33 @@ test("a prop that is not text survives a Comark round trip", async () => {
   });
 });
 
+test("an empty cell of an optional column reads as a column left out, in both adapters", async () => {
+  const Gear = m.block("gear", {
+    fragments: { gear: m.table({ item: m.text(), packed: m.optional(m.boolean()) }) },
+  });
+  const rows = ["| Item | Packed |", "| --- | --- |", "| Stove | |", "| Tent | true |"];
+  const expected = {
+    success: true,
+    output: { gear: [{ item: "Stove" }, { item: "Tent", packed: true }] },
+    issues: [],
+    pending: [],
+  };
+
+  expect(
+    unlined(m.safeParse(Gear, first(markdown({ name: "gear" }).read(rows.join("\n"))))),
+  ).toEqual(expected);
+  const fenced = m.safeParse(
+    Gear,
+    first(await comark().read(["::gear", ...rows, "::"].join("\n"))),
+  );
+  expect(fenced).toEqual(expected);
+  // `write` leaves the cell of a missing key empty, so the row reads back as it was.
+  expect(
+    m.safeParse(Gear, first(await comark().read(m.write(Gear, { gear: [{ item: "Stove" }] }))))
+      .output,
+  ).toEqual({ gear: [{ item: "Stove" }] });
+});
+
 test("a tag inside a heading or a cell stays in its inline value", () => {
   const Legs = m.block("legs", {
     fragments: { title: m.heading(m.inline()), legs: m.table({ leg: m.inline(), km: m.number() }) },

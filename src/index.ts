@@ -33,6 +33,7 @@ export type {
   Atom,
   BlockSchema,
   Fragment,
+  InferInput,
   InferOutput,
   Part,
   Scalar,

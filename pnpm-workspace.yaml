@@ -1,5 +1,6 @@
 packages:
   - .
+  - docs
   - examples/*
 
 catalogMode: prefer
@@ -10,6 +11,7 @@ catalog:
   "@types/node": ^26.6.6
   "@types/react": ^19.3.4
   "@types/react-dom": ^19.3.0
+  "@vitejs/plugin-vue": ^6.1.1
   comark: ^0.10.1
   glosslint: ^0.2.3
   knip: ^6.50.0
@@ -31,11 +33,16 @@ catalog:
   zod: ^4.6.7
 
 minimumReleaseAgeExclude:
+  # The docs site (docs/) runs on ViteHub 0.7.0, released on 2026-12-02.
+  - "vite-hub"
+  - "@vite-hub/*"
   # words-with-agents publishes these.
-  # vite-doctor checks src/ (check:doctor).
+  # vite-doctor checks the docs app and src/ (check:doctor).
   - vite-doctor
-  # glosslint checks the words of README.md (lint:words).
+  # glosslint checks the words of README.md and docs/content (lint:words).
   - glosslint@0.2.3
 
 allowBuilds:
   esbuild: true
+  vue-demi: true
+  workerd: true
