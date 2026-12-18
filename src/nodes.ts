@@ -118,3 +118,13 @@ export function tagNode(node: Node, tag: string): void {
 export function tagOf(node: Node): string | undefined {
   return tags.get(node);
 }
+
+/** The nodes with no `line`: those of a prop were counted from the start of its own text. */
+export function withoutLines(nodes: readonly Node[]): Node[] {
+  return nodes.map((node) => {
+    const copy: Node = { ...node };
+    delete copy.line;
+    if (node.children) copy.children = withoutLines(node.children);
+    return copy;
+  });
+}

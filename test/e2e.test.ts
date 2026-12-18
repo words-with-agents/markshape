@@ -549,3 +549,31 @@ test("a loose block reads the props it names and leaves the others, in both adap
     ]);
   }
 });
+
+test("a rich text prop is parsed by an adapter that has the schema, and written back, in both adapters", async () => {
+  const Card = m.block("card", { props: { title: m.richText() }, fragments: {} });
+  const fence = '::card{title="Marmot **Ridge** at [dawn](/dawn)"}\n::';
+  const file = "---\ntitle: Marmot **Ridge** at [dawn](/dawn)\n---\n";
+  const title = [text("Marmot "), strong("Ridge"), text(" at "), link("dawn", "/dawn")];
+  const plain = markdown({ name: "card" });
+
+  for (const [read, source, adapter] of [
+    [
+      (source: string, blocks?: m.BlockSchema[]) => comark().read(source, { blocks }),
+      fence,
+      comark(),
+    ],
+    [(source: string, blocks?: m.BlockSchema[]) => plain.read(source, { blocks }), file, plain],
+  ] as const) {
+    // The core has no parser: the string an adapter leaves is one text node.
+    expect(m.safeParse(Card, first(await read(source))).output).toEqual({
+      title: [text("Marmot **Ridge** at [dawn](/dawn)")],
+    });
+    const result = m.safeParse(Card, first(await read(source, [Card])));
+    expect(result).toEqual({ success: true, output: { title }, issues: [], pending: [] });
+
+    const written = m.write(Card, { title }, { adapter });
+    expect(written.trim()).toBe(source.trim());
+    expect(m.safeParse(Card, first(await read(written, [Card]))).output).toEqual({ title });
+  }
+});

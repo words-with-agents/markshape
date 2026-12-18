@@ -582,3 +582,42 @@ test("a loose shape leaves out the props it does not name, and raises no issue",
   expect(codes("tip")).toEqual([]);
   expect(codes("closed")).toEqual(["prop-unknown"]);
 });
+
+test("a rich text prop is one line of Markdown, read as nodes", () => {
+  const Card = m.block("card", {
+    props: { title: m.richText(), note: m.optional(m.richText()) },
+    fragments: {},
+  });
+  const read = (props: Record<string, unknown>): m.Result<unknown> =>
+    m.safeParse(Card, { name: "card", props, children: [] });
+  const title = [text("Marmot "), strong("Ridge")];
+
+  // A plain string is one text node: the core has no parser to read its Markdown with.
+  expect(read({ title: "Marmot **Ridge**" })).toEqual({
+    success: true,
+    output: { title: [text("Marmot **Ridge**")] },
+    issues: [],
+    pending: [],
+  });
+  // An adapter that was given the schemas hands over the nodes.
+  expect(read({ title, note: "" }).output).toEqual({ title, note: [] });
+  expect(
+    [{}, { title: 8 }, { title: ["Marmot", "Ridge"] }, { title: true }].map((props) =>
+      read(props).issues.map((issue) => issue.message),
+    ),
+  ).toEqual([
+    ["card, title: the prop is missing. Add it to the block."],
+    ["card, title: 8 is not text. Put it in quotes."],
+    ["card, title: it is a list, not text. Write one line of text."],
+    ["card, title: it has no value. Write one after it."],
+  ]);
+
+  expect(m.write(Card, { title })).toBe('::card{title="Marmot **Ridge**"}\n::');
+  expect(m.toJsonSchema(Card).properties).toEqual({
+    title: { type: "string", contentMediaType: "text/markdown" },
+    note: { type: "string", contentMediaType: "text/markdown" },
+  });
+  expect(m.prompt([Card])).toContain(
+    "Props: `title` (one line of Markdown), `note` (optional one line of Markdown).",
+  );
+});

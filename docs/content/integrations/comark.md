@@ -85,6 +85,8 @@ card, title: `:title` points at frontmatter.name, which is not in the data. Fix 
 
 A value that is JSON, such as `:count="3"`, needs no data.
 
+`read` also takes `blocks`, the schemas of the fences in the source. It parses the Markdown of each [`m.richText()` prop](/guide/schemas#markdown-in-a-prop) they declare, which `from` cannot do: it leaves the string.
+
 A prop declared with [`m.bound`](/guide/atoms#scalars) must be written this way. The block names each prop bound to a path in `bound`, as in `bound: { title: "frontmatter.title", count: "stats.count" }`, and `safeParse` reports a value written in its place as `prop-literal`.
 
 Comark leaves out a value that is unsafe where it lands, such as a `javascript:` link in `href`. The block records it in `unsafe`, and `safeParse` reports it as `prop-unsafe`:

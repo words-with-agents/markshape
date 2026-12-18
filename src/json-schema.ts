@@ -20,6 +20,8 @@ export interface JsonSchema {
   enum?: readonly string[];
   default?: unknown;
   format?: string;
+  /** `text/markdown` for a `richText()` prop. */
+  contentMediaType?: string;
   minLength?: number;
   maxLength?: number;
   pattern?: string;
@@ -92,6 +94,7 @@ function propSchema(prop: Prop): JsonSchema {
       ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
     };
   }
+  if (atom.type === "richText") return { type: "string", contentMediaType: "text/markdown" };
   const out: JsonSchema =
     atom.type === "picklist"
       ? { type: "string", enum: atom.options ?? [] }

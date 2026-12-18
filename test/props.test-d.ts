@@ -144,3 +144,13 @@ test("a renderer cannot read a prop the schema lacks, and a required prop is not
   expectTypeOf<undefined>().not.toExtend<VueProps<Card>["title"]>();
   expectTypeOf<undefined>().not.toExtend<SvelteProps<Card>["title"]>();
 });
+
+test("a rich text prop stays a prop of the component, and the rich text fragment is the slot", () => {
+  const Card = m.block("card", { props: { title: m.richText() } });
+  type Output = m.InferOutput<typeof Card>;
+
+  expectTypeOf<ReactProps<Output>["title"]>().toEqualTypeOf<Nodes>();
+  expectTypeOf<VueProps<Output>>().toEqualTypeOf<{ title: Nodes }>();
+  expectTypeOf<SvelteProps<Output>["title"]>().toEqualTypeOf<Nodes>();
+  expectTypeOf(propsOf(Card).title.required).toEqualTypeOf<true>();
+});

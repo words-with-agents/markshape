@@ -1222,6 +1222,27 @@ test("schemas: a shape with no fragments takes any Markdown as its body", async 
   ]);
 });
 
+test("schemas: a rich text prop is one line of Markdown, parsed by an adapter that has the schema", async () => {
+  const Banner = m.block("banner", { props: { title: m.richText() }, fragments: {} });
+  const source = '::banner{title="Open **all** winter"}\n::';
+  const title = [
+    { type: "text", value: "Open " },
+    { type: "strong", children: [{ type: "text", value: "all" }] },
+    { type: "text", value: " winter" },
+  ];
+
+  const [block] = await comark().read(source, { blocks: [Banner] });
+  expect(m.safeParse(Banner, block!).output).toEqual({ title });
+  expect(m.write(Banner, { title } as m.InferInput<typeof Banner>)).toBe(source);
+  expect(m.safeParse(Banner, await one(source)).output).toEqual({
+    title: [{ type: "text", value: "Open **all** winter" }],
+  });
+  const [file] = markdown({ name: "banner" }).read("---\ntitle: Open **all** winter\n---\n", {
+    blocks: [Banner],
+  });
+  expect(m.safeParse(Banner, file!).output).toEqual({ title });
+});
+
 test("schemas: a check that throws is an issue that names it", () => {
   const Stage = m.pipe(
     m.block("stage", { fragments: { title: m.heading() } }),

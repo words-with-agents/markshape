@@ -236,3 +236,21 @@ test("a loose shape infers the props it names, and no others", () => {
   // @ts-expect-error `loose` is `true` or left out.
   m.block("post", { loose: false });
 });
+
+test("a rich text prop is a list of nodes, and a prop of the component", () => {
+  const Card = m.block("card", {
+    props: { title: m.richText(), note: m.optional(m.richText()) },
+    fragments: { body: m.richText() },
+  });
+  type Output = m.InferOutput<typeof Card>;
+
+  expectTypeOf<Output>().toEqualTypeOf<{ title: m.Nodes; note?: m.Nodes; body: m.RichText }>();
+  expectTypeOf<m.InferInput<typeof Card>>().toEqualTypeOf<{
+    title: m.Nodes;
+    note?: m.Nodes;
+    body: m.Nodes;
+  }>();
+  expectTypeOf(m.frontmatter({ title: m.richText() })).toMatchTypeOf<
+    m.BlockSchema<"frontmatter", { title: m.Nodes }>
+  >();
+});

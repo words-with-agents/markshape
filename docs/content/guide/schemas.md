@@ -58,6 +58,38 @@ Short intro.
 
 A prop that is not optional and is not there is a `prop-missing` issue. A prop the schema does not name is `prop-unknown`, unless the shape says `loose: true`: the prop is then left out of the output and raises nothing. `id`, `class`, `style` and every `data-*` and `aria-*` attribute are always allowed, so `::hut{#marmot .wide data-test="hut" aria-label="Hut"}` raises nothing for them. A prop also takes any [Standard Schema](/guide/standard-schema), such as a Valibot or Zod schema.
 
+### Markdown in a prop
+
+`m.richText()` as a prop is one line of Markdown, such as a title with a word in bold. The output is nodes, like any rich text.
+
+```ts [banner.ts]
+export const Banner = m.block("banner", { props: { title: m.richText() }, fragments: {} });
+```
+
+```md
+::banner{title="Open **all** winter"}
+::
+```
+
+Pass the schemas to the adapter and it parses the line. `m.write` prints the nodes back as the same attribute.
+
+```ts
+const [block] = await comark().read(source, { blocks: [Banner] });
+m.safeParse(Banner, block).output;
+```
+
+```txt [Output]
+{
+  title: [
+    { type: 'text', value: 'Open ' },
+    { type: 'strong', children: [ { type: 'text', value: 'all' } ] },
+    { type: 'text', value: ' winter' }
+  ]
+}
+```
+
+Without `blocks` the adapter leaves the string as it is, and the output is one text node that holds it. [`markdown()`](/integrations/markdown) takes the same option for a key of the front matter.
+
 ## Fragments
 
 A fragment is one top-level Markdown node inside the block: a heading, a paragraph, a list, a table, a code block, an image, a link or a quote. Most fragment atoms take a part, which says how to read the inline content: `m.text()` gives a string with the marks dropped, and `m.richText()` gives nodes so bold and links reach the component. [Atoms](/guide/atoms) lists them all.

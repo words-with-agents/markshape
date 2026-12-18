@@ -141,6 +141,7 @@ function describeProp(name: string, prop: Prop): string {
 function describeScalar(atom: AtomView): string {
   const actions: readonly ActionView[] = atom.pipe ?? [];
   if (atom.type === "flag") return `bare, or ${atom.of ? describeScalar(view(atom.of)) : "text"}`;
+  if (atom.type === "richText") return "one line of Markdown";
   if (atom.type === "picklist") return (atom.options ?? []).map(literal).join(" | ");
   if (atom.type === "boolean") return "`true` or `false`";
   if (atom.type === "number") {

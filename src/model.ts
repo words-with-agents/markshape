@@ -38,7 +38,8 @@ export interface Action<Input> {
   readonly "~input"?: ((value: Input) => void) | undefined;
 }
 
-export type Prop = Scalar<unknown> | StandardSchemaV1;
+/** `richText()` as a prop is one line of Markdown, read as `Nodes`. */
+export type Prop = Scalar<unknown> | Atom<"richText", unknown> | StandardSchemaV1;
 
 export interface Shape {
   readonly description?: string;
@@ -228,6 +229,18 @@ export function view(schema: Atom<Kind, unknown> | BlockSchema): AtomView {
 /** The shapes a block can take: one, or one per variant. */
 export function shapesOf(schema: BlockSchema): readonly Shape[] {
   return schema.variant ? schema.variant.shapes : [schema];
+}
+
+/**
+ * The props of the block called `name` that are `richText()`, for an adapter that was given the
+ * schemas: it parses the Markdown of each, which the core has no parser for.
+ */
+export function richProps(blocks: readonly BlockSchema[] | undefined, name: string): string[] {
+  return (blocks ?? [])
+    .filter((schema) => schema.name === name)
+    .flatMap(shapesOf)
+    .flatMap((shape) => Object.entries(shape.props ?? {}))
+    .flatMap(([key, prop]) => (!isStandardSchema(prop) && prop.type === "richText" ? [key] : []));
 }
 
 /** Whether a variant switches on a fragment being there, and not on a prop. */

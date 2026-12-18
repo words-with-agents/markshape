@@ -93,3 +93,30 @@ test("a loose front matter schema takes the keys it does not name", () => {
     pending: [],
   });
 });
+
+test("a rich text key is one line of Markdown, parsed when the adapter is given the schema", () => {
+  const Post = m.frontmatter({ title: m.richText(), summary: m.optional(m.richText()) });
+  const file =
+    "---\ntitle: Marmot **Ridge** at dawn\nsummary: '# Not one line'\n---\n\nBring water.\n";
+  const strong: m.Node = { type: "strong", children: [text("Ridge")] };
+
+  // Without the schema the adapter leaves the string, and the core reads it as one text node.
+  expect(m.safeParse(Post, adapter.read(file)[0]!).output).toEqual({
+    title: [text("Marmot **Ridge** at dawn")],
+    summary: [text("# Not one line")],
+  });
+  const [block] = adapter.read(file, { blocks: [Post] });
+  expect(m.safeParse(Post, block!)).toEqual({
+    success: true,
+    // What is not one paragraph stays the text it was written as.
+    output: {
+      title: [text("Marmot "), strong, text(" at dawn")],
+      summary: [text("# Not one line")],
+    },
+    issues: [],
+    pending: [],
+  });
+  expect(m.write(Post, { title: [text("Marmot "), strong, text(" at dawn")] }, { adapter })).toBe(
+    "---\ntitle: Marmot **Ridge** at dawn\n---\n\n\n",
+  );
+});
