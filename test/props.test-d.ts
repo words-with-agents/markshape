@@ -4,12 +4,14 @@ import type { ReactNode } from "react";
 import type { Component, Snippet } from "svelte";
 import { expectTypeOf, test } from "vite-plus/test";
 import { defineComponent, h } from "vue";
+import * as m from "../src/index.ts";
 import { Nodes as ReactNodes } from "../src/react.ts";
 import type { Props as ReactProps } from "../src/react.ts";
 import type { NodesProps as SvelteNodesProps, Props as SvelteProps } from "../src/svelte.ts";
 import type { Nodes, Rest } from "../src/types.ts";
-import { Nodes as VueNodes } from "../src/vue.ts";
+import { Nodes as VueNodes, propsOf } from "../src/vue.ts";
 import type { Props as VueProps } from "../src/vue.ts";
+import { TrailCard } from "./fixtures/trail-card.ts";
 
 // What `InferOutput` gives for the trail card of SPEC.md.
 interface Trail {
@@ -21,8 +23,39 @@ interface Trail {
 }
 type Kept = Omit<Trail, "body">;
 
-test("vue keeps the output as it is", () => {
-  expectTypeOf<VueProps<Trail>>().toEqualTypeOf<Trail>();
+test("vue leaves the rest to the default slot", () => {
+  expectTypeOf<VueProps<Trail>>().toEqualTypeOf<Kept>();
+});
+
+test("propsOf types the props a Vue component declares", () => {
+  defineComponent({
+    props: propsOf(TrailCard),
+    setup(props) {
+      expectTypeOf(props.href).toEqualTypeOf<string | undefined>();
+      expectTypeOf(props.variant).toEqualTypeOf<"plain" | "outline">();
+      expectTypeOf(props.title).toEqualTypeOf<string>();
+      expectTypeOf(props.stats).toEqualTypeOf<{ label: string; value: Nodes }[]>();
+      expectTypeOf(props).not.toHaveProperty("body");
+      return () => h("article", props.title);
+    },
+  });
+
+  const Notice = m.block(
+    "notice",
+    m.variant("type", [
+      { props: { type: m.picklist(["closed"]), until: m.string() } },
+      { props: { type: m.picklist(["tip"]) }, fragments: { body: m.rest() } },
+    ]),
+  );
+  defineComponent({
+    props: propsOf(Notice),
+    setup(props) {
+      expectTypeOf(props.type).toEqualTypeOf<"closed" | "tip">();
+      expectTypeOf(props.until).toEqualTypeOf<string | undefined>();
+      expectTypeOf(props).not.toHaveProperty("body");
+      return () => h("aside", props.until);
+    },
+  });
 });
 
 test("react moves the rest to children", () => {

@@ -12,9 +12,10 @@ import { createRawSnippet } from "svelte";
 import { render as renderSvelte } from "svelte/server";
 import * as v from "valibot";
 import { expect, test, vi } from "vite-plus/test";
-import { createSSRApp, defineComponent, h } from "vue";
+import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import SvelteTrailCard from "./fixtures/DocsTrailCard.svelte";
+import VueTrailCard from "./fixtures/DocsTrailCard.vue";
 
 export const TrailCard = m.block("trail-card", {
   description: "Trail name, then one stat per line as Label: value.",
@@ -709,26 +710,14 @@ test("the three renderers draw the same card", async () => {
   const output = await trail();
   const { body, ...props } = output;
 
-  const VueCard = defineComponent(
-    (card: Omit<Trail, "body">, { slots }) =>
-      () =>
-        h("article", { "data-variant": card.variant }, [
-          h("h2", card.href ? h("a", { href: card.href }, card.title) : card.title),
-          h(
-            "dl",
-            card.stats.map((stat) =>
-              h("div", { key: stat.label }, [
-                h("dt", stat.label),
-                h("dd", h(VueNodes, { of: stat.value })),
-              ]),
-            ),
-          ),
-          slots.default?.(),
-        ]),
-    { name: "TrailCard", props: ["href", "variant", "title", "stats"] },
-  );
-  const app = createSSRApp(() => h(VueCard, props, () => h(VueNodes, { of: body })));
+  // A single-file component that declares its props with `defineProps(propsOf(TrailCard))`.
+  const app = createSSRApp(() => h(VueTrailCard, props, () => h(VueNodes, { of: body })));
   expect(plain(await renderToString(app))).toBe(html);
+  // A prop the Markdown leaves out gets the fallback of the schema.
+  const bare = createSSRApp(() => h(VueTrailCard, { title: "Heron Lake", stats: [] }));
+  expect(plain(await renderToString(bare))).toBe(
+    '<article data-variant="plain"><h2>Heron Lake</h2><dl></dl></article>',
+  );
 
   const ReactCard = ({ variant, href, title, stats, children }: ReactProps<Trail>): ReactNode =>
     createElement(

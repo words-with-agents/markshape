@@ -92,6 +92,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@vitejs/plugin-vue": "catalog:",
     "comark": "catalog:",
     "glosslint": "catalog:",
     "knip": "catalog:",

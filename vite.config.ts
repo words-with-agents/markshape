@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
+import vue from "@vitejs/plugin-vue";
 import { defineConfig, type UserConfig } from "vite-plus";
 
 const config: UserConfig = defineConfig({
-  // The tests render `markshape/svelte` on a server, and its component is a `.svelte` file.
-  plugins: [svelte()],
+  // The tests render `markshape/svelte` on a server, and its component is a `.svelte` file. They
+  // also render a Vue single-file component, to prove that it gets its props from a schema.
+  plugins: [svelte(), vue()],
   // ESM with types, one entry per subpath export and the bin, and publint on the result. One file per
   // source module, so a bundler that takes one atom from an entry loads only the modules it needs.
   pack: {

@@ -1,20 +1,95 @@
 // `markshape/vue`: the renderer binding. `Nodes` draws inline and block nodes; `Props<T>` types the
 // component of a block.
 import { defineComponent, h } from "vue";
-import type { Component, DefineSetupFnComponent, VNodeChild } from "vue";
+import type { Component, DefineSetupFnComponent, PropType, VNodeChild } from "vue";
 import { draw, own } from "./draw.ts";
 import type { Drawn } from "./draw.ts";
-import type { Nodes as NodeList } from "./types.ts";
+import { shapesOf, view } from "./model.ts";
+import type { AtomView, BlockSchema, InferOutput } from "./model.ts";
+import { isStandardSchema } from "./standard.ts";
+import type { Nodes as NodeList, Rest } from "./types.ts";
 
 export type { Node, Rest } from "./types.ts";
 /** A list of nodes, as in `markshape`. The component of the same name renders one. */
 export type Nodes = NodeList;
 
+/** The props of the component that renders a block: its output, without the key `rest()` filled, which is the default slot. */
+export type Props<T> = {
+  [K in keyof T as [NonNullable<T[K]>] extends [Rest] ? never : K]: T[K];
+};
+
+// A block with variants has one output per shape, so a key is looked up in each.
+type Keys<T> = T extends unknown ? keyof T : never;
+type Value<T, K> = T extends unknown ? (K extends keyof T ? T[K] : undefined) : never;
+
 /**
- * The props of the component that renders a block: its output as it is, for `defineProps<T>()`.
- * The key `rest()` filled is also what the binding puts in the default slot.
+ * What `propsOf` returns, as `defineProps` reads it. A prop with a default is `required` here: the
+ * output type does not tell the two apart, and the component always gets a value for both.
  */
-export type Props<T> = T;
+export type PropOptions<T> = {
+  [K in Keys<T> as [NonNullable<Value<T, K>>] extends [Rest] ? never : K]: undefined extends Value<
+    T,
+    K
+  >
+    ? { type: PropType<Exclude<Value<T, K>, undefined>>; required: false }
+    : { type: PropType<Value<T, K>>; required: true };
+};
+
+/** The constructor Vue checks a value against in development. */
+function runtimeType(atom: AtomView): PropType<unknown> {
+  if (atom.part && (atom.type === "heading" || atom.type === "paragraph")) {
+    return runtimeType(view(atom.part));
+  }
+  switch (atom.type) {
+    case "string":
+    case "picklist":
+    case "text":
+      return String;
+    case "number":
+      return Number;
+    case "boolean":
+      return Boolean;
+    case "inline":
+    case "list":
+    case "table":
+    case "quote":
+      return Array;
+    // An entry, a code block, an image and a link.
+    default:
+      return Object;
+  }
+}
+
+/**
+ * The props of a block for `defineProps(propsOf(TrailCard))`, which is how a single-file component
+ * gets them from the schema: its compiler cannot read `defineProps<Trail>()`, since it resolves no
+ * inferred type. Every prop and fragment is a prop, with the fallback of an optional one as its
+ * default. The key `rest()` fills is left out, because that content is the default slot.
+ */
+export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutput<S>> {
+  const shapes = shapesOf(schema);
+  const options: Record<string, object> = {};
+  for (const shape of shapes) {
+    for (const [name, prop] of Object.entries({ ...shape.props, ...shape.fragments })) {
+      // A validator from another library says nothing Vue can check, and neither does its type.
+      if (isStandardSchema(prop)) options[name] = { type: null };
+      else if (prop.type !== "rest") {
+        const { fallback } = prop;
+        options[name] = {
+          type: runtimeType(view(prop)),
+          // A key of one variant is not there in another.
+          required: !prop.optional && shapes.length === 1,
+          // Vue takes a list or an object as a default only from a function.
+          ...(fallback !== undefined && {
+            default: typeof fallback === "object" ? () => fallback : fallback,
+          }),
+        };
+      }
+    }
+  }
+  // SAFETY: one entry per key of the output but the rest, which is what `PropOptions` lists.
+  return options as PropOptions<InferOutput<S>>;
+}
 
 export interface NodesProps {
   of: NodeList;

@@ -33,35 +33,60 @@ if (result.success) render(result.output);
 
 ## Vue
 
-Pass the output as one prop and render nodes with `Nodes`.
+A single-file component declares its props with `propsOf`, which builds them from the schema. Each prop and each fragment is a prop, typed as in `Trail`, and the `m.rest()` key is the default slot.
 
 ```vue [TrailCard.vue]
 <script setup lang="ts">
-import { Nodes } from "markshape/vue";
-import type { Trail } from "./trail-card";
+import { Nodes, propsOf } from "markshape/vue";
+import { TrailCard } from "./trail-card";
 
-defineProps<{ trail: Trail }>();
+defineProps(propsOf(TrailCard));
 </script>
 
 <template>
-  <article :data-variant="trail.variant">
+  <article :data-variant="variant">
     <h2>
-      <a v-if="trail.href" :href="trail.href">{{ trail.title }}</a>
-      <template v-else>{{ trail.title }}</template>
+      <a v-if="href" :href="href">{{ title }}</a>
+      <template v-else>{{ title }}</template>
     </h2>
     <dl>
-      <div v-for="s in trail.stats" :key="s.label">
+      <div v-for="s in stats" :key="s.label">
         <dt>{{ s.label }}</dt>
         <dd><Nodes :of="s.value" /></dd>
       </div>
     </dl>
-    <Nodes :of="trail.body" />
+    <slot />
   </article>
 </template>
 ```
 
-::note
-`defineProps<Trail>()` does not compile in a single-file component: the Vue compiler cannot resolve a type that comes from `m.InferOutput`. Wrap it in a prop, as above, or write the component with `defineComponent`.
+Bind the output without its body, and pass the body through `Nodes`.
+
+```vue [Page.vue]
+<script setup lang="ts">
+const { body, ...props } = result.output;
+</script>
+
+<template>
+  <TrailCard v-bind="props">
+    <Nodes :of="body" />
+  </TrailCard>
+</template>
+```
+
+`propsOf` reads the schema, so it also declares what a type cannot:
+
+| In the schema | The Vue prop |
+| --- | --- |
+| a prop or a fragment | required |
+| `m.optional(atom)` | not required |
+| `m.optional(atom, fallback)` | not required, with the fallback as its default |
+| a Standard Schema prop | any value, not required |
+| `m.rest()` | no prop: it is the default slot |
+| a key of a variant | not required, since another variant may not have it |
+
+::warning
+`defineProps<Trail>()` does not compile in a single-file component. Vue's compiler builds the props from the syntax of the type, follows `Trail` to `m.InferOutput` and stops with `Unresolvable type: TSConditionalType`. Use `propsOf`. To keep the output in one prop, `defineProps<{ trail: Trail }>()` compiles, and the template then reads `trail.title`.
 ::
 
 ## React
@@ -159,11 +184,11 @@ A block with no registered component still shows its content. To check a nested 
 
 | Entry | `Props<T>` |
 | --- | --- |
-| `markshape/vue` | `T` as it is |
+| `markshape/vue` | `T` without the `m.rest()` key, which is the default slot |
 | `markshape/react` | `T` without the `m.rest()` key, plus `children?: ReactNode` |
 | `markshape/svelte` | `T` without the `m.rest()` key, plus `children?: Snippet` |
 
-Each entry also exports the types `Nodes`, `Node` and `Rest`.
+Each entry also exports the types `Nodes`, `Node` and `Rest`. `markshape/vue` has `propsOf` too, because a single-file component cannot take `Props<T>` in `defineProps`.
 
 ## Next
 
