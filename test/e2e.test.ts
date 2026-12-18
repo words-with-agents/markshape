@@ -799,3 +799,130 @@ test("array of a fragment reads a code group and a row of links in both adapters
   expect(short.issues).toMatchObject([issue]);
   expect(m.safeParse(Install, first(files.read(one.join("\n")))).issues).toMatchObject([issue]);
 });
+
+const Step = m.block("step", {
+  fragments: {
+    text: m.paragraph(m.text()),
+    code: m.optional(m.code({ lang: "ts" })),
+    notes: m.optional(m.list(m.text())),
+  },
+});
+const Guide = m.block("guide", { fragments: { steps: m.list(Step, { ordered: true }) } });
+const Task = m.block("task", {
+  props: { checked: m.boolean() },
+  fragments: { text: m.paragraph(m.text()) },
+});
+const Checklist = m.block("checklist", { fragments: { tasks: m.list(Task) } });
+
+test("a list of a block schema reads each item as that block, and is written back, in both adapters", async () => {
+  const source = [
+    "1. Create the config file.",
+    "",
+    "   ```ts",
+    "   export default {};",
+    "   ```",
+    "",
+    "2. Pass its path to the plugin.",
+    "   - In dev",
+    "   - In build",
+  ];
+  const steps = [
+    { text: "Create the config file.", code: { lang: "ts", value: "export default {};" } },
+    { text: "Pass its path to the plugin.", notes: ["In dev", "In build"] },
+  ];
+  const expected = { success: true, output: { steps }, issues: [], pending: [] };
+  const files = markdown({ name: "guide" });
+
+  expect(m.safeParse(Guide, first(files.read(source.join("\n"))))).toEqual(expected);
+  expect(
+    m.safeParse(Guide, first(await comark().read(["::guide", ...source, "::"].join("\n")))),
+  ).toEqual(expected);
+
+  const written = m.write(Guide, { steps });
+  expect(written).toBe(["::guide", ...source.toSpliced(5, 1), "::"].join("\n"));
+  expect(m.safeParse(Guide, first(await comark().read(written)))).toEqual(expected);
+  expect(
+    m.safeParse(Guide, first(files.read(m.write(Guide, { steps }, { adapter: files })))),
+  ).toEqual(expected);
+});
+
+test("a task list item gives whether it is ticked as `checked`, in both adapters", async () => {
+  const source = ["- [x] Tag the release", "- [ ] Publish the package"];
+  const tasks = [
+    { checked: true, text: "Tag the release" },
+    { checked: false, text: "Publish the package" },
+  ];
+  const expected = { success: true, output: { tasks }, issues: [], pending: [] };
+  const files = markdown({ name: "checklist" });
+
+  expect(m.safeParse(Checklist, first(files.read(source.join("\n"))))).toEqual(expected);
+  expect(
+    m.safeParse(Checklist, first(await comark().read(["::checklist", ...source, "::"].join("\n")))),
+  ).toEqual(expected);
+
+  const written = m.write(Checklist, { tasks });
+  expect(written).toBe(["::checklist", ...source, "::"].join("\n"));
+  expect(m.safeParse(Checklist, first(await comark().read(written)))).toEqual(expected);
+});
+
+test("an issue inside an item is placed under the item's index, in both adapters", async () => {
+  const source = [
+    "1. Create the config file.",
+    "",
+    "   ```sh",
+    "   touch config.ts",
+    "   ```",
+    "",
+    "2. > Pass its path.",
+    "3. Run the build.",
+  ];
+  const expected = {
+    success: false,
+    output: {
+      steps: [{ text: "Create the config file." }, {}, { text: "Run the build." }],
+    },
+    issues: [
+      {
+        code: "content-unexpected",
+        path: ["steps", 0],
+        message: "guide, steps item 1: the code block fits no fragment. Remove it.",
+      },
+      {
+        code: "fragment-missing",
+        path: ["steps", 1, "text"],
+        message: "guide, steps item 2, text: the paragraph is missing. Add a paragraph.",
+      },
+      { code: "content-unexpected", path: ["steps", 1], node: { type: "quote" } },
+    ],
+  };
+
+  const read = m.safeParse(Guide, first(markdown({ name: "guide" }).read(source.join("\n"))));
+  expect(read).toMatchObject(expected);
+  expect(read.issues.map((issue) => issue.line)).toEqual([3, 7, 7]);
+  expect(
+    m.safeParse(Guide, first(await comark().read(["::guide", ...source, "::"].join("\n")))),
+  ).toMatchObject(expected);
+
+  const plain = m.safeParse(
+    Checklist,
+    first(markdown({ name: "checklist" }).read("- Tag the release")),
+  );
+  expect(plain.issues).toMatchObject([
+    {
+      code: "prop-missing",
+      path: ["tasks", 0, "checked"],
+      message:
+        "checklist, tasks item 1, checked: the item has no task box. Start it with [ ] or [x].",
+    },
+  ]);
+});
+
+test("a list of a block schema refuses a prop an item cannot hold", () => {
+  const Named = m.block("named", { props: { title: m.string() }, fragments: {} });
+
+  expect(() => m.list(Named)).toThrow(
+    new TypeError(
+      'named has a prop named "title", and a list item holds no prop but `checked`, its task box. Make it a fragment.',
+    ),
+  );
+});

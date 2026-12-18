@@ -192,3 +192,20 @@ test("labels each shape of a variant, the block around them and a nested block",
     $defs: { tabs: { title: "Tabs" }, callout: { title: "Callout" } },
   });
 });
+
+test("lists the props of a list item's block under `$defs`", () => {
+  const Task = m.block("task", {
+    props: { checked: m.boolean() },
+    fragments: { text: m.paragraph() },
+  });
+  const Checklist = m.block("checklist", { fragments: { tasks: m.array(m.list(Task)) } });
+
+  expect(m.toJsonSchema(Checklist).$defs).toEqual({
+    task: {
+      title: "task",
+      type: "object",
+      properties: { checked: { type: "boolean" } },
+      required: ["checked"],
+    },
+  });
+});

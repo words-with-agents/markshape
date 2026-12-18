@@ -216,7 +216,8 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly options?: readonly string[];
   readonly shape?: Readonly<Record<string, Part<unknown>>>;
   readonly separator?: string;
-  readonly part?: Part<unknown>;
+  /** A list's part is a block schema when each item is read as that block. */
+  readonly part?: Part<unknown> | BlockSchema;
   readonly depth?: number;
   readonly ordered?: boolean;
   readonly columns?: Readonly<Record<string, Part<unknown>>>;
@@ -281,6 +282,12 @@ export function metaOf(owner: Pick<Shape, "title" | "description" | "pipe">): Me
 /** The schemas of the nested blocks a fragment claims. */
 export function nestedOf(atom: AtomView): readonly BlockSchema[] {
   return atom.schemas ?? (atom.schema ? [atom.schema] : []);
+}
+
+/** The block schema each item of a list is read by, for `list(Step)` and for `array(list(Step))`. */
+export function itemSchemaOf(atom: AtomView): BlockSchema | undefined {
+  const list = atom.type === "array" && atom.item ? view(atom.item) : atom;
+  return list.type === "list" && list.part ? view(list.part).schema : undefined;
 }
 
 /** A block schema placed in `fragments` reads as the fragment that claims one nested block. */

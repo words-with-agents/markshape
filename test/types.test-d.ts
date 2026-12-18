@@ -339,3 +339,16 @@ test("meta fits the pipe of any atom, a block and a shape, and changes no output
   // @ts-expect-error a title is text
   m.meta({ title: 1 });
 });
+
+test("a list of a block schema infers one output of that block per item", () => {
+  const Task = m.block("task", {
+    props: { checked: m.optional(m.boolean()) },
+    fragments: { text: m.paragraph(m.text()), code: m.optional(m.code()) },
+  });
+  const Checklist = m.block("checklist", { fragments: { tasks: m.list(Task) } });
+  type Item = { checked?: boolean; text: string; code?: m.InferOutput<ReturnType<typeof m.code>> };
+
+  expectTypeOf<m.InferOutput<typeof Checklist>>().toEqualTypeOf<{ tasks: Item[] }>();
+  expectTypeOf<m.InferFailed<typeof Checklist>>().toEqualTypeOf<{ tasks?: Partial<Item>[] }>();
+  expectTypeOf<m.InferInput<typeof Checklist>>().toEqualTypeOf<{ tasks: Item[] }>();
+});

@@ -2,6 +2,7 @@
 import {
   byFragment,
   metaOf,
+  itemSchemaOf,
   nestedOf,
   shapesOf,
   variantOptions,
@@ -71,6 +72,13 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
         }
       }
     }
+    for (const fragment of Object.values(shape.fragments ?? {})) {
+      const item = itemSchemaOf(view(fragment));
+      if (!item) continue;
+      for (const inner of shapesOf(item)) {
+        lines.push(`Inside each \`${item.name}\` item:`, ...itemLines(inner));
+      }
+    }
     if (shape.example === undefined) continue;
     const example = printBlock(toBlock(schema, shape.example), adapter);
     const ticks = example.includes("```") ? "````" : "```";
@@ -102,6 +110,18 @@ function noteLines(fields: Shape["props"] | Shape["fragments"]): string[] {
     if (title === "" && said.length === 0) return [];
     return [`\`${name}\`${title}${said.length === 0 ? "" : `: ${said.join(" ")}`}`];
   });
+}
+
+/** The one prop of an item is not an attribute, so it is said as what the writer types. */
+function itemLines(shape: Shape): string[] {
+  const box = shape.props?.checked;
+  const optional = box !== undefined && !isStandardSchema(box) && box.optional === true;
+  return [
+    ...(box
+      ? [`A${optional ? "n optional" : ""} task box, \`[x]\` or \`[ ]\` (\`checked\`).`]
+      : []),
+    ...shapeLines({ ...shape, props: {} }, false),
+  ];
 }
 
 /** `fence` says the block is written as a Comark fence, whose attributes are text unless marked. */
@@ -203,6 +223,7 @@ function describeScalar(atom: AtomView): string {
 
 /** How a part is written, such as `` as `Label: value` ``; empty for plain text. */
 function describePart(part: AtomView): string {
+  if (part.schema) return `, each a \`${part.schema.name}\``;
   if (part.type === "entry") {
     const keys = Object.keys(part.shape ?? {});
     const words = keys.map((key, index) => (index === 0 ? capitalize(key) : key));

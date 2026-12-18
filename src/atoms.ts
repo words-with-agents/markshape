@@ -152,13 +152,31 @@ export function paragraph<P extends Part<unknown> = Part<Nodes>>(
   return Object.freeze({ kind: "fragment", type: "paragraph", part });
 }
 
+/**
+ * One value per item. A part reads the item's one paragraph. A block schema reads the item as that
+ * block: what the item holds fills the schema's fragments, and its task box is the prop `checked`.
+ */
+export function list<S extends BlockSchema>(
+  item: S,
+  options?: { ordered?: boolean },
+): Fragment<InferOutput<S>[], InferFailed<S>[]>;
 export function list<P extends Part<unknown> = Part<Nodes>>(
   item?: P,
   options?: { ordered?: boolean },
-): Fragment<InferOutput<P>[]> {
-  if (item === undefined && options?.ordered === undefined) {
-    // SAFETY: with no `item`, `P` defaults to `Part<Nodes>`, matching `LIST_DEFAULT`.
-    return LIST_DEFAULT as Fragment<InferOutput<P>[]>;
+): Fragment<InferOutput<P>[]>;
+export function list(
+  item?: Part<unknown> | BlockSchema,
+  options?: { ordered?: boolean },
+): Fragment<unknown> {
+  if (item === undefined && options?.ordered === undefined) return LIST_DEFAULT;
+  if (item?.kind === "block") {
+    for (const { props } of shapesOf(item)) {
+      const name = Object.keys(props ?? {}).find((key) => key !== "checked");
+      if (name === undefined) continue;
+      throw new TypeError(
+        `${item.name} has a prop named "${name}", and a list item holds no prop but \`checked\`, its task box. Make it a fragment.`,
+      );
+    }
   }
   return Object.freeze({
     kind: "fragment",
