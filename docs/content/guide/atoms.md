@@ -27,7 +27,7 @@ A part reads the inline content of a heading, a paragraph, a list item or a tabl
 
 | Atom | Returns | Example |
 | --- | --- | --- |
-| `m.text()` | `string`, marks dropped | `m.heading(m.text())` |
+| `m.text()` | `string`, marks and HTML tags dropped | `m.heading(m.text())` |
 | `m.inline()` | nodes, so bold and links reach the component | `m.paragraph(m.inline())` |
 | `m.entry(parts, options?)` | an object with one key per part | `m.entry({ label: m.text(), value: m.inline() })` |
 
@@ -66,7 +66,7 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 - `m.code` takes `{ lang }`, one language or a list of them.
 - `m.table` takes `{ rest }`, a part for the columns no key names.
 
-A code block written as `` ```ts [src/a.ts] {2,4-5} `` also returns `filename: "src/a.ts"` and `highlights: [2, 4, 5]`. [Schemas](/guide/schemas#nested-blocks) shows `m.child` and `m.children`.
+A code block written as `` ```ts [src/a.ts] {2,4-5} `` also returns `filename: "src/a.ts"` and `highlights: [2, 4, 5]`. The file name can sit anywhere in the info line, or be written as `title="src/a.ts"` or `filename="src/a.ts"`. [Schemas](/guide/schemas#nested-blocks) shows `m.child` and `m.children`.
 
 ### Tables
 

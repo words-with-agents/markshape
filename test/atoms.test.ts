@@ -48,6 +48,18 @@ test("string reads text and refuses a bare attribute", () => {
   );
 });
 
+test("string says what arrived when it is a list or an object", () => {
+  expect(prop(m.string(), ["hut", "pass"]).issues[0]).toMatchObject({
+    code: "prop-invalid",
+    message: "demo, value: it is a list, not text. Write one line of text.",
+    received: ["hut", "pass"],
+  });
+  expect(prop(m.string(), { hut: true }).issues[0]?.message).toBe(
+    "demo, value: it is an object, not text. Write one line of text.",
+  );
+  expect(prop(m.string(), new Date(0)).issues[0]?.fix).toBe("Put it in quotes.");
+});
+
 test("number reads a number and the string a fence gives", () => {
   expect(prop(m.number(), "8").value).toBe(8);
   expect(prop(m.number(), 8.5).value).toBe(8.5);
@@ -87,6 +99,23 @@ test("text drops the marks and inline keeps them", () => {
 
   expect(read(m.heading(), title).value).toBe("Marmot Ridge");
   expect(read(m.heading(m.inline()), title).value).toEqual([text("Marmot "), strong("Ridge")]);
+});
+
+test("text drops an HTML tag and keeps the text inside it", () => {
+  const html = (value: string): m.Node => ({ type: "html", value });
+  const title = heading("");
+  title.children = [
+    html("<small>"),
+    text("8.4"),
+    html("</small>"),
+    text(" Marmot"),
+    html("<br>"),
+    html("<kbd>Ridge</kbd>"),
+    html("<!-- draft -->"),
+  ];
+
+  expect(read(m.heading(), title).value).toBe("8.4 Marmot Ridge");
+  expect(read(m.heading(m.inline()), title).value).toEqual(title.children);
 });
 
 test("a scalar reads the text of a fragment", () => {
@@ -131,6 +160,35 @@ test("list reads items written tight or loose, and can ask for numbers", () => {
   expect(read(m.list(m.text(), { ordered: true }), list("Water")).issues[0]).toMatchObject({
     code: "fragment-invalid",
     message: "demo, value: the list has bullets. Number its items, as in 1. and 2.",
+  });
+});
+
+test("an item that holds more than its paragraph is an issue for each node it would lose", () => {
+  const fence: m.Node = { type: "code", value: "fill", attrs: { lang: "sh" } };
+  const packed = list([paragraph("Water"), fence], [paragraph("Map"), list("Paper")], "Food");
+  const twice = list([paragraph("Food"), paragraph("For two days.")]);
+
+  const lost = read(m.list(m.text()), packed);
+  expect(lost.value).toEqual(["Water", "Map", "Food"]);
+  expect(lost.issues).toMatchObject([
+    {
+      code: "content-unexpected",
+      path: ["value", 0],
+      message:
+        "demo, value item 1: the code block is inside the item, which takes one paragraph. Move it out of the list.",
+      node: { type: "code" },
+    },
+    { code: "content-unexpected", path: ["value", 1], node: { type: "list" } },
+  ]);
+  expect(read(m.list(), packed).codes).toEqual(["content-unexpected", "content-unexpected"]);
+  expect(read(m.list(m.text()), twice)).toMatchObject({
+    value: ["Food"],
+    issues: [
+      {
+        path: ["value", 0],
+        problem: 'the paragraph "For two days." is inside the item, which takes one paragraph.',
+      },
+    ],
   });
 });
 
@@ -205,6 +263,21 @@ test("code gives its language, meta and source, and can ask for a language", () 
     code: "fragment-invalid",
     message: 'demo, value: the code block is "xml". Open it with ```json.',
   });
+});
+
+test("code finds the file name in brackets anywhere, or as a title or a filename", () => {
+  const named = (meta: string): unknown => {
+    const value = read(m.code(), { type: "code", value: "", attrs: { meta } }).value;
+    return (value as { filename?: string }).filename;
+  };
+
+  expect(named("[src/a.ts] {2}")).toBe("src/a.ts");
+  expect(named("{2} [src/a.ts]")).toBe("src/a.ts");
+  expect(named('title="src/a.ts" {2}')).toBe("src/a.ts");
+  expect(named("showLineNumbers filename='src/a.ts'")).toBe("src/a.ts");
+  expect(named('[[1, 4, "a"], [2, 3, "b"], [3, 1, "c"]]')).toBeUndefined();
+  expect(named('[[1, 4, "a"]] [src/a.ts]')).toBe("src/a.ts");
+  expect(named("subtitle=a.ts")).toBeUndefined();
 });
 
 test("image and link read a paragraph that holds only one", () => {
