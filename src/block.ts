@@ -1,7 +1,9 @@
 // `block`, `variant` and `frontmatter`: the schema of a whole component.
 import {
   byFragment,
+  sectionDepth,
   variantOptions,
+  view,
   type BlockFailed,
   type BlockOutput,
   type BlockSchema,
@@ -75,6 +77,27 @@ function define<N extends string>(
         `${name} has a prop named "body", which is where the content of a block with no fragments goes. Rename the prop, or write fragments: {} for a block that takes no content.`,
       );
     }
+    for (const key of one.slots ?? []) {
+      if (fragments && Object.hasOwn(fragments, key) && !one.sections?.includes(key)) continue;
+      throw new TypeError(
+        `${name} lists "${key}" in slots, which takes the names of fragments that are not sections. Add the fragment, or remove the name.`,
+      );
+    }
+    for (const key of one.sections ?? []) {
+      const fragment = fragments && Object.hasOwn(fragments, key) ? fragments[key] : undefined;
+      const read = fragment && view(fragment).schema;
+      if (!read) {
+        throw new TypeError(
+          `${name} lists "${key}" in sections, which takes the names of fragments that are a block schema or an \`array\` of one. Add that fragment, or remove the name.`,
+        );
+      }
+      // Without a depth every heading would open a section, and a sub-heading would end one.
+      if (sectionDepth(read) === undefined) {
+        throw new TypeError(
+          `${read.name} is a section of ${name}, so its first heading needs a depth, as in heading(text(), { depth: 2 }): that heading opens each section.`,
+        );
+      }
+    }
     // The output is one flat object, so a name on both sides would hide one of the two values.
     if (!props || !fragments) continue;
     for (const key in props) {
@@ -94,6 +117,8 @@ function define<N extends string>(
     ...(plain.description === undefined ? {} : { description: plain.description }),
     props: plain.props ? Object.freeze({ ...plain.props }) : EMPTY_RECORD,
     fragments: variants ? EMPTY_RECORD : Object.freeze({ ...withBody(plain).fragments }),
+    ...(plain.slots === undefined ? {} : { slots: Object.freeze([...plain.slots]) }),
+    ...(plain.sections === undefined ? {} : { sections: Object.freeze([...plain.sections]) }),
     ...(plain.example === undefined ? {} : { example: plain.example }),
     ...(plain.loose === true ? { loose: true as const } : {}),
     ...(variants

@@ -88,38 +88,35 @@ const HeadingStep = m.block("step", {
   fragments: { title: m.heading(m.text(), { depth: 3 }), body: m.richText() },
 });
 const HeadingSteps = m.block("steps", {
+  sections: ["steps"],
   props: { level: m.optional(m.number()) },
   fragments: { steps: m.array(HeadingStep) },
 });
 
-test.fails("G5 vitehub steps: one step per ### heading inside a fence (U10)", async () => {
+test("G5 vitehub steps: one step per ### heading inside a fence (U10)", async () => {
   const result = m.safeParse(HeadingSteps, await fence("vitehub-steps.md", "steps"));
 
   expect(result.issues).toEqual([]);
   expect(result.output.steps?.map((step) => step.title)).toEqual(["Install", "Configure"]);
 });
 
-const slot = (name: string) =>
-  m.block("template", {
-    props: { name: m.picklist([name]) },
-    fragments: { code: m.code() },
-  });
 const SlotHero = m.block("markshape-hero", {
+  // The page writes `#agents` first. A slot is found by its name, so the order here is free.
+  slots: ["humans", "agents"],
   fragments: {
     title: m.heading(m.text(), { depth: 1 }),
     lead: m.paragraph(m.text()),
-    // The page writes `#agents` first. A slot is found by its name, so the order here is free.
-    humans: slot("humans"),
-    agents: slot("agents"),
+    humans: m.code(),
+    agents: m.code(),
   },
 });
 
-test.fails("G7 vitehub hero: a named slot is read by its name, in any order (U10)", async () => {
+test("G7 vitehub hero: a named slot is read by its name, in any order (U10)", async () => {
   const result = m.safeParse(SlotHero, await fence("vitehub-hero-slots.md", "markshape-hero"));
 
   expect(result.issues).toEqual([]);
-  expect(result.output.humans?.code?.value).toBe("pnpm add markshape");
-  expect(result.output.agents?.code?.lang).toBe("text");
+  expect(result.output.humans?.value).toBe("pnpm add markshape");
+  expect(result.output.agents?.lang).toBe("text");
 });
 
 const DocsFrontMatter = m.frontmatter({
@@ -183,7 +180,7 @@ test("nuxt page hero: the button inside a slot is read with its YAML props", asy
   });
 });
 
-test.fails("G7 nuxt page hero: a slot is written back as #title (U10)", async () => {
+test("G7 nuxt page hero: a slot is written back as #title (U10)", async () => {
   const adapter = comark();
   const [hero] = await adapter.read(sample("nuxt-page-hero.md"));
 
@@ -559,7 +556,7 @@ test("G4 landing hero buttons: every link as one list of actions (U7)", async ()
   ]);
 });
 
-test.fails("G5 landing skills: sub-headings that group the cards under them (U10)", async () => {
+test("G5 landing skills: sub-headings that group the cards under them (U10)", async () => {
   const Card = m.block("card", {
     props: { icon: m.optional(m.string()) },
     fragments: { title: m.heading(m.text(), { depth: 4 }), description: m.paragraph(m.text()) },
@@ -568,6 +565,7 @@ test.fails("G5 landing skills: sub-headings that group the cards under them (U10
     fragments: { title: m.heading(m.text(), { depth: 3 }), cards: m.array(Card) },
   });
   const Skills = m.block("skills", {
+    sections: ["groups"],
     fragments: {
       eyebrow: m.paragraph(m.text()),
       title: m.heading(m.text(), { depth: 2 }),
@@ -755,7 +753,7 @@ test("keep a changelog: today each ## section is a version, and its groups are f
   ]);
 });
 
-test.fails("G5 keep a changelog: versions that hold their groups of changes (U10)", () => {
+test("G5 keep a changelog: versions that hold their groups of changes (U10)", () => {
   const Group = m.block("changes", {
     fragments: {
       type: m.heading(
@@ -768,9 +766,11 @@ test.fails("G5 keep a changelog: versions that hold their groups of changes (U10
     },
   });
   const Version = m.block("version", {
+    sections: ["groups"],
     fragments: { title: VersionTitle, groups: m.array(Group) },
   });
   const Changelog = m.block("changelog", {
+    sections: ["versions"],
     fragments: {
       title: m.heading(m.picklist(["Changelog"]), { depth: 1 }),
       intro: m.paragraph(m.text()),
@@ -822,7 +822,7 @@ test("madr: the front matter and the title, with the sections as free content", 
   });
 });
 
-test.fails("G5 madr: the section named Decision Outcome, wherever it is (U10)", () => {
+test("G5 madr: the section named Decision Outcome, wherever it is (U10)", () => {
   const Outcome = m.block("decision-outcome", {
     fragments: {
       title: m.heading(m.picklist(["Decision Outcome"]), { depth: 2 }),
@@ -831,6 +831,7 @@ test.fails("G5 madr: the section named Decision Outcome, wherever it is (U10)", 
     },
   });
   const Adr = m.block("adr", {
+    sections: ["outcome"],
     props: adrProps,
     fragments: {
       title: m.heading(m.text(), { depth: 1 }),

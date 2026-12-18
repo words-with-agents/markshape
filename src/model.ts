@@ -79,6 +79,16 @@ export interface Shape {
    * key the block takes any Markdown, as `body: richText()`; `{}` takes no content.
    */
   readonly fragments?: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
+  /**
+   * The fragments written under a Comark slot, `#key`: each reads what its slot holds, wherever
+   * the slot is among the others. `write` prints them last, as Comark needs.
+   */
+  readonly slots?: readonly string[];
+  /**
+   * The fragments whose nested blocks are not fences but sections: a heading of the depth the
+   * nested schema's `heading` names, and every node up to the next heading of that depth or above.
+   */
+  readonly sections?: readonly string[];
   readonly example?: unknown;
   /** A prop the shape does not name is left out of the output, with no `prop-unknown` issue. */
   readonly loose?: true;
@@ -107,6 +117,10 @@ export interface BlockSchema<
   readonly description?: string;
   readonly props: Readonly<Record<string, Prop>>;
   readonly fragments: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
+  /** The fragments written under `#key`. With `variant`, each shape lists its own, and its sections. */
+  readonly slots?: readonly string[];
+  /** The fragments whose nested blocks are heading sections. */
+  readonly sections?: readonly string[];
   readonly example?: unknown;
   /** Set when a prop the schema does not name raises no issue. With `variant`, each shape says so. */
   readonly loose?: true;
@@ -284,6 +298,31 @@ export function metaOf(owner: Pick<Shape, "title" | "description" | "pipe">): Me
 /** The schemas of the nested blocks a fragment claims. */
 export function nestedOf(atom: AtomView): readonly BlockSchema[] {
   return atom.schemas ?? (atom.schema ? [atom.schema] : []);
+}
+
+/** The depth of the heading that opens a section read by `schema`: that of its first `heading`. */
+export function sectionDepth(schema: BlockSchema): number | undefined {
+  return Object.values(schema.fragments)
+    .map(view)
+    .find((atom) => atom.type === "heading")?.depth;
+}
+
+/**
+ * The fragments of a shape in the order `write` prints them: a section runs to the end of its
+ * block and a slot to the end of its fence, so both follow the rest, slots last.
+ */
+export function writtenOrder(
+  shape: Shape,
+): [name: string, atom: AtomView, where?: "slot" | "section"][] {
+  const rank = (name: string): number =>
+    shape.slots?.includes(name) ? 2 : shape.sections?.includes(name) ? 1 : 0;
+  return Object.entries(shape.fragments ?? {})
+    .map(([name, fragment]): [string, AtomView, ("slot" | "section")?] => [
+      name,
+      view(fragment),
+      ([undefined, "section", "slot"] as const)[rank(name)],
+    ])
+    .toSorted(([a], [b]) => rank(a) - rank(b));
 }
 
 /** The block schema each item of a list is read by, for `list(Step)` and for `array(list(Step))`. */

@@ -7,6 +7,8 @@ import {
   shapesOf,
   variantOptions,
   view,
+  sectionDepth,
+  writtenOrder,
   type ActionView,
   type AtomView,
   type BlockSchema,
@@ -64,11 +66,16 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
       );
     }
     lines.push(...shapeLines(shape, mark !== ""));
-    for (const fragment of Object.values(shape.fragments ?? {})) {
+    for (const [, atom, where] of writtenOrder(shape)) {
       // What goes inside a nested block is said under its parent, where the agent writes it.
-      for (const nested of nestedOf(view(fragment))) {
+      for (const nested of nestedOf(atom)) {
         for (const inner of shapesOf(nested)) {
-          lines.push(`Inside it, each ${named(nested, mark)}:`, ...shapeLines(inner, mark !== ""));
+          lines.push(
+            where === "section"
+              ? `Inside each \`${nested.name}\` section${titled(nested)}:`
+              : `Inside it, each ${named(nested, mark)}:`,
+            ...shapeLines(inner, mark !== "" && where !== "section"),
+          );
         }
       }
     }
@@ -129,9 +136,13 @@ function shapeLines(shape: Shape, fence: boolean): string[] {
   const props = Object.entries(shape.props ?? {}).map(
     ([name, prop]) => `\`${name}\` (${describeProp(name, prop, fence)})`,
   );
-  const fragments = Object.entries(shape.fragments ?? {}).map(
-    ([name, fragment]) => `${describeFragment(view(fragment))} (\`${name}\`)`,
-  );
+  const fragments = writtenOrder(shape).map(([name, atom, where]) => {
+    const what =
+      where === "section"
+        ? describeSection(atom)
+        : `${describeFragment(atom)}${where === "slot" ? ` under \`#${name}\`` : ""}`;
+    return `${what} (\`${name}\`)`;
+  });
   return [
     ...(shape.description === undefined ? [] : [shape.description]),
     ...(props.length === 0 ? [] : [`Props: ${props.join(", ")}.`]),
@@ -239,6 +250,18 @@ function describePart(part: AtomView): string {
 
 function capitalize(word: string): string {
   return word.slice(0, 1).toUpperCase() + word.slice(1);
+}
+
+/** A fragment of sections: how many, and the heading that opens each. */
+function describeSection(atom: AtomView): string {
+  const name = atom.schema?.name ?? "";
+  const depth = atom.schema && sectionDepth(atom.schema);
+  const count = range(atom);
+  const many =
+    atom.type === "array"
+      ? `${count === "" ? "any number of" : count} \`${name}\` sections, each opened`
+      : `${atom.optional ? "optional " : ""}\`${name}\` section, opened`;
+  return `${many} by its level ${String(depth)} heading`;
 }
 
 function describeFragment(atom: AtomView): string {

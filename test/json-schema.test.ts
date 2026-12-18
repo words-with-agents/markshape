@@ -209,3 +209,20 @@ test("lists the props of a list item's block under `$defs`", () => {
     },
   });
 });
+
+test("lists the block of a section under $defs, and a slot adds nothing", () => {
+  const Step = m.block("step", {
+    props: { level: m.optional(m.number()) },
+    fragments: { title: m.heading(m.text(), { depth: 3 }), body: m.richText() },
+  });
+  const Steps = m.block("steps", {
+    slots: ["note"],
+    sections: ["steps"],
+    fragments: { steps: m.array(Step), note: m.paragraph(m.text()) },
+  });
+
+  const schema = m.toJsonSchema(Steps);
+
+  expect(Object.keys(schema.$defs ?? {})).toEqual(["step"]);
+  expect(schema.properties).toEqual({});
+});
