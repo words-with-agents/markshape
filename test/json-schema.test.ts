@@ -1,5 +1,7 @@
+import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
+import { z } from "zod";
 import * as m from "../src/index.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
 
@@ -42,6 +44,40 @@ test("gives types, limits, defaults and what is required", () => {
       note: {},
     },
     required: ["day", "code", "tags"],
+  });
+});
+
+test("describes a Zod or Valibot prop with the JSON Schema its library gives", () => {
+  const Page = m.block("page", {
+    props: {
+      links: z.array(z.object({ label: z.string(), to: z.string().optional() })),
+      tags: toStandardJsonSchema(v.optional(v.array(v.string()))),
+      note: z.string().optional(),
+      day: z.string().transform(Number),
+      // Zod has no JSON Schema for a date, and its converter throws.
+      since: z.date(),
+    },
+  });
+
+  expect(m.toJsonSchema(Page)).toEqual({
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    title: "page",
+    type: "object",
+    properties: {
+      links: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { label: { type: "string" }, to: { type: "string" } },
+          required: ["label"],
+        },
+      },
+      tags: { type: "array", items: { type: "string" } },
+      note: { type: "string" },
+      day: { type: "string" },
+      since: {},
+    },
+    required: ["links", "day", "since"],
   });
 });
 

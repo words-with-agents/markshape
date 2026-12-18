@@ -82,6 +82,8 @@ console.log(m.toJsonSchema(TrailCard));
 
 Fragments are Markdown, not JSON, so they are not in the schema. A block made with [`m.variant`](/guide/schemas#variants) exports a `oneOf` with one object per shape. For the notice block, the two shapes require `["type", "until"]` and `["type"]`. A block with [nested blocks](/guide/schemas#nested-blocks) lists the props of each one under `$defs`, by block name.
 
+A Valibot or Zod prop is described by its own library when the schema has `~standard.jsonSchema`: a Zod 4 schema does, and a Valibot schema gets it from `toStandardJsonSchema` of `@valibot/to-json-schema`. The agent instructions print the same JSON Schema for that prop. Without it, the prop is `{}`, which allows any value.
+
 ## Which one to use
 
 | You want | Use |
