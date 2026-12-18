@@ -93,7 +93,7 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
     : { name: schema.name, props, children };
 }
 
-function blockNode(block: Block): Node {
+export function blockNode(block: Block): Node {
   return {
     type: "block",
     attrs: { name: block.name, props: block.props, ...(block.bound && { bound: block.bound }) },
@@ -133,7 +133,10 @@ function freeTable(atom: AtomView, free: AtomView, value: unknown): Node {
   return { type: "table", children: rows };
 }
 
-function propOf(record: Record<string, unknown> | undefined, key: string): unknown {
+export function propOf<T>(
+  record: Readonly<Record<string, T>> | undefined,
+  key: string,
+): T | undefined {
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
@@ -169,7 +172,7 @@ function partNodes(atom: AtomView, value: unknown): Node[] {
   return tidyInline(nodes);
 }
 
-function fragmentNodes(atom: AtomView, value: unknown): Node[] {
+export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   const part = atom.part && view(atom.part);
   if (atom.type === "richText") return soundNodes(value);
   if (atom.type === "quote") return [{ type: "quote", children: soundNodes(value) }];

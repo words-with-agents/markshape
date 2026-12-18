@@ -10,6 +10,7 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - `markshape/vue`, `markshape/react`, `markshape/svelte` (`src/vue.ts`, `src/react.ts`, `src/svelte.ts`): the `Nodes` component and `Props<T>`. All three draw through `src/draw.ts`; Svelte's component is `src/svelte/Nodes.svelte`. `markshape/vue` also has `propsOf`, the props of a single-file component built from a schema.
 - `markshape/schema` (`src/schema.ts`): the shape of the CLI's `--json` output.
 - `markshape/doctor` (`src/doctor.ts`): the Vite Doctor extension. It loads the config and checks the files with `src/check.ts`, as the bin does, and reads them through Doctor's file system. The number of a `MARKSHAPE` code is the place of its issue code in `titles`, so a new one goes at the end.
+- `markshape/json-render` and `markshape/openui` (`src/json-render.ts`, `src/openui.ts`): a catalog or library from block schemas, and an adapter that reads a spec or a program as blocks. Both build on `src/genui.ts` and `toJsonSchema`, read the formats as plain data and load no package of those libraries.
 - `markshape` bin (`src/cli.ts`): the command line, built to `dist/cli.mjs`. `src/main.ts` reads the arguments and prints through readerly; `src/check.ts` loads the config, finds the files and builds the report.
 
 `src/types.ts` holds the node model, `Block`, `Adapter`, `Issue` and `Result`; `src/issues.ts` builds the sentence of an issue from its parts. Every entry imports them from there.
