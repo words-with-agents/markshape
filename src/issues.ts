@@ -1,0 +1,95 @@
+// Builds every message: the block the way a reader finds it, where in it, what is wrong, the fix.
+import { plainText } from "./nodes.ts";
+import type { Issue, IssueCode, Node } from "./types.ts";
+
+/** What one `safeParse` call knows about the block it reads. */
+export interface Context {
+  readonly name: string;
+  /** The first heading, else a `title` prop. A fence has no line, so this is how a reader finds it. */
+  readonly label: string | undefined;
+  readonly file: string | undefined;
+  readonly line: number | undefined;
+}
+
+/** Where an issue is: the path for a program, the same path in words for a reader. */
+export interface Place {
+  readonly path: readonly (string | number)[];
+  readonly words: string;
+  /** The top-level node the value came from. */
+  readonly node?: Node | undefined;
+}
+
+export function at(place: Place, key: string | number, words: string): Place {
+  return { path: [...place.path, key], words, node: place.node };
+}
+
+export function issue(context: Context, code: IssueCode, place: Place, problem: string): Issue {
+  const label = context.label === undefined ? "" : ` ${quoted(context.label)}`;
+  const where = place.words === "" ? "" : `, ${place.words}`;
+  const line = place.node?.line ?? context.line;
+  return {
+    code,
+    message: `${context.name}${label}${where}: ${problem}`,
+    path: [...place.path],
+    block: context.name,
+    ...(context.file === undefined ? {} : { file: context.file }),
+    ...(line === undefined ? {} : { line }),
+  };
+}
+
+export function labelOf(children: readonly Node[], title: unknown): string | undefined {
+  const heading = children.find((node) => node.type === "heading");
+  if (heading) return plainText(heading.children ?? []).trim();
+  return typeof title === "string" ? title : undefined;
+}
+
+export function quoted(value: unknown): string {
+  return typeof value === "string" ? `"${value}"` : String(value);
+}
+
+/** `"plain" or "outline"`, `"a", "b" or "c"`. */
+export function oneOf(options: readonly string[]): string {
+  const all = options.map(quoted);
+  const last = all.pop() ?? "";
+  return all.length === 0 ? last : `${all.join(", ")} or ${last}`;
+}
+
+export function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+const SEPARATOR_NAMES = new Map([
+  [":", "colon"],
+  [";", "semicolon"],
+  [",", "comma"],
+  ["=", "equals sign"],
+  ["|", "bar"],
+  ["-", "dash"],
+]);
+
+export function separatorName(separator: string): string {
+  return SEPARATOR_NAMES.get(separator) ?? quoted(separator);
+}
+
+const NODE_NAMES = new Map([
+  ["heading", "heading"],
+  ["paragraph", "paragraph"],
+  ["list", "list"],
+  ["table", "table"],
+  ["code", "code block"],
+  ["quote", "quote"],
+  ["rule", "rule"],
+  ["html", "HTML"],
+  ["block", "block"],
+]);
+
+/** `the paragraph "Download the map before…"`, short enough to find in the file. */
+export function describeNode(node: Node): string {
+  const name = NODE_NAMES.get(node.type) ?? "text";
+  if (node.type === "block" && typeof node.attrs?.name === "string") {
+    return `the ${node.attrs.name} block`;
+  }
+  if (node.type !== "heading" && node.type !== "paragraph") return `the ${name}`;
+  const text = plainText(node.children ?? []).trim();
+  return `the ${name} ${quoted(text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text)}`;
+}

@@ -78,11 +78,19 @@
     "ready": "vp fmt && pnpm build && pnpm check && pnpm check:doctor && pnpm knip && pnpm test",
     "prepare": "vp config"
   },
+  "dependencies": {
+    "mdast-util-from-markdown": "catalog:",
+    "mdast-util-gfm": "catalog:",
+    "micromark-extension-gfm": "catalog:",
+    "yaml": "catalog:"
+  },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "catalog:",
+    "@types/mdast": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "comark": "catalog:",
     "glosslint": "catalog:",
     "knip": "catalog:",
     "publint": "catalog:",
@@ -91,16 +99,22 @@
     "svelte": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:",
+    "valibot": "catalog:",
     "vite-doctor": "catalog:",
     "vite-plus": "catalog:",
-    "vue": "catalog:"
+    "vue": "catalog:",
+    "zod": "catalog:"
   },
   "peerDependencies": {
+    "comark": "^0.10.1",
     "react": "^19.0.0",
     "svelte": "^5.0.0",
     "vue": "^3.3.0"
   },
   "peerDependenciesMeta": {
+    "comark": {
+      "optional": true
+    },
     "react": {
       "optional": true
     },

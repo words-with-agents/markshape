@@ -1,0 +1,90 @@
+// `block`, `variant` and `frontmatter`: the schema of a whole component.
+import {
+  variantOptions,
+  type BlockOutput,
+  type BlockSchema,
+  type Prop,
+  type Shape,
+  type Variant,
+} from "./model.ts";
+import { readBlock } from "./parse.ts";
+import type { StandardResult } from "./standard.ts";
+
+/** A block whose shape depends on one prop. Each shape gives that prop as a picklist. */
+export function variant<const K extends string, const Shapes extends readonly Shape[]>(
+  key: K,
+  shapes: Shapes,
+): Variant<K, Shapes> {
+  for (const shape of shapes) {
+    if (variantOptions(shape, key).length === 0) {
+      throw new TypeError(
+        `Every shape of a variant on "${key}" needs props.${key} to be a picklist.`,
+      );
+    }
+  }
+  return Object.freeze({ kind: "variant", key, shapes });
+}
+
+export function block<const N extends string, S extends Shape | Variant>(
+  name: N,
+  shape: S,
+): BlockSchema<N, BlockOutput<S>> {
+  // SAFETY: `readBlock` builds the output from this shape, and `BlockOutput<S>` is the type of that.
+  return define(name, "block", shape) as BlockSchema<N, BlockOutput<S>>;
+}
+
+/** For a file where only the front matter matters: it checks the props and ignores the Markdown. */
+export function frontmatter<P extends Record<string, Prop>>(
+  props: P,
+): BlockSchema<"frontmatter", BlockOutput<{ props: P }>> {
+  // SAFETY: `readBlock` builds the output from these props, and `BlockOutput` is the type of that.
+  return define("frontmatter", "frontmatter", { props }) as BlockSchema<
+    "frontmatter",
+    BlockOutput<{ props: P }>
+  >;
+}
+
+function define<N extends string>(
+  name: N,
+  type: BlockSchema["type"],
+  shape: Shape | Variant,
+): BlockSchema<N> {
+  const variants = isVariant(shape) ? shape : undefined;
+  const plain: Shape = isVariant(shape) ? {} : shape;
+  for (const one of variants ? variants.shapes : [plain]) {
+    // The output is one flat object, so a name on both sides would hide one of the two values.
+    const fragments = one.fragments ?? {};
+    const clash = Object.keys(one.props ?? {}).find((key) => Object.hasOwn(fragments, key));
+    if (clash !== undefined) {
+      throw new TypeError(
+        `${name} uses "${clash}" for a prop and a fragment. Rename one: both land in the same object.`,
+      );
+    }
+  }
+
+  const schema: BlockSchema<N> = Object.freeze({
+    kind: "block",
+    type,
+    name,
+    ...(plain.description === undefined ? {} : { description: plain.description }),
+    props: Object.freeze({ ...plain.props }),
+    fragments: Object.freeze({ ...plain.fragments }),
+    ...(plain.example === undefined ? {} : { example: plain.example }),
+    ...(variants ? { variant: variants } : {}),
+    "~standard": Object.freeze({
+      version: 1,
+      vendor: "markshape",
+      validate: (value: unknown): StandardResult<unknown> => {
+        const { output, issues } = readBlock(schema, value, false);
+        return issues.length === 0
+          ? { value: output }
+          : { issues: issues.map(({ message, path }) => ({ message, path })) };
+      },
+    }),
+  });
+  return schema;
+}
+
+function isVariant(shape: Shape | Variant): shape is Variant {
+  return "shapes" in shape;
+}

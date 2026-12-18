@@ -45,10 +45,10 @@ export type Trail = m.InferOutput<typeof TrailCard>;
 // { href?: string; variant: "plain" | "outline"; title: string; stats: { label: string; value: Nodes }[]; body: Rest }
 ```
 
-- **Claiming.** Fragments claim top-level nodes by type, never by index. In schema order, each fragment takes the first unclaimed node it can read; `rest()` takes what is left, in document order. A blank line or a moved paragraph changes nothing.
+- **Claiming.** Fragments claim top-level nodes by type, never by index. In schema order, each fragment takes the first unclaimed node it can read; `rest()` takes what is left, in document order. A blank line or a moved paragraph changes nothing. A required fragment whose options fit no node (a heading at another depth, a list with the other markers, a code block in another language) then claims the first unclaimed node of its type and reports `fragment-invalid`.
 - **Output is flat.** Props and fragments share one object, so a name used in both makes `block()` throw a `TypeError` when the schema is defined.
 - **Data or nodes.** `text()` gives a string the component can branch on; `inline()` gives `Nodes` a writer can bold.
-- **Props arrive as strings from fences**, so `number()` and `boolean()` read `"8"` and `"true"`. A bare attribute is `true`.
+- **Props arrive as strings from fences**, so `number()` and `boolean()` read `"8"` and `"true"`. A bare attribute is `true`. A `:key="…"` attribute holds JSON, which is how `write` keeps a number, `false` or a list; front matter gives YAML's own types.
 - **Unknown props are issues**, except `id` and `class`.
 - **Schemas are data.** Every atom returns a frozen plain object, so `prompt`, `write` and `toJsonSchema` read a schema without running it.
 
@@ -66,8 +66,8 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 8. **Standard Schema.** `TrailCard["~standard"].validate(block)` returns `{ value }` or `{ issues }`, and a Valibot or Zod prop validates and infers. `test/standard.test.ts`
 9. **JSON Schema.** `toJsonSchema` describes the props only: types, enums, defaults, required. `test/json-schema.test.ts`
 10. **Write.** `write(schema, data)` gives Markdown that parses back to `data`. `test/write.test.ts`
-11. **Prompt.** `library([TrailCard]).prompt()` prints the heading, description, props, fragments with their limits, and the `example` written by `write`. An example that does not parse throws when `library` is called. `test/prompt.test.ts`
-12. **Comark.** `comark().read(source)` returns every fence, nested ones included, with attributes as props and no line. An unclosed fence read with `partial` is `open`. `test/comark.test.ts`
+11. **Prompt.** `library([TrailCard]).prompt()` prints the heading, description, props, fragments with their limits, and the `example` written by `write`. An example that does not parse throws when `library` is called. The check runs on the block `write` builds, before an adapter prints it, since the core has no parser. `test/prompt.test.ts`
+12. **Comark.** `await comark().read(source)` returns every fence, nested ones included, with attributes as props and no line. An unclosed fence read with `partial` is `open`. `test/comark.test.ts`
 13. **Plain Markdown.** `markdown({ name }).read(source)` returns one block: front matter as props, the body as children, a line on every node. `test/markdown.test.ts`
 14. **Sections.** `markdown({ name, split: "h2" })` returns one block per `##` section, heading included, with empty props; text before the first `##` is skipped. `test/markdown.test.ts`
 15. **Front matter.** `frontmatter(props)` checks the YAML and ignores the body. `test/frontmatter.test.ts`
@@ -81,9 +81,10 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 ```ts
 // markshape
 interface Schema<Kind, Output> { readonly kind: Kind, readonly type: string } // plus the atom's own options
-type Scalar<O> = Schema<"scalar", O> // a prop, or a part
-type Part<O> = Schema<"part" | "scalar", O> // reads the inline content of a fragment
-type Fragment<O> = Schema<"fragment", O> // claims top-level nodes
+interface Atom<Kind, Output> extends Schema<Kind, Output> { readonly optional?: true, readonly fallback?: unknown, readonly pipe?: readonly Action[] } // set by `optional` and `pipe`
+type Scalar<O> = Atom<"scalar", O> // a prop, or a part
+type Part<O> = Atom<"part" | "scalar", O> // reads the inline content of a fragment
+type Fragment<O> = Atom<"fragment", O> // claims top-level nodes
 interface Action<I> { readonly kind: "action", readonly type: string } // a pipe step
 
 string(): Scalar<string>
@@ -92,7 +93,7 @@ boolean(): Scalar<boolean>
 picklist<const T extends string>(options: readonly T[]): Scalar<T>
 text(): Part<string> // marks dropped
 inline(): Part<Nodes>
-entry<S extends Record<string, Part<unknown>>>(shape: S, options?: { separator?: string }): Part<{ [K in keyof S]: InferOutput<S[K]> }> // ":"; n keys split at the first n-1 separators
+entry<S extends Record<string, Part<unknown>>>(shape: S, options?: { separator?: string }): Part<{ [K in keyof S]: InferOutput<S[K]> }> // ":"; n keys split at the first n-1 separators; an optional part may be left off the end, and its key is then optional
 
 heading<P = Part<string>>(part?: P, options?: { depth?: 1 | 2 | 3 | 4 | 5 | 6 }): Fragment<InferOutput<P>>
 paragraph<P = Part<Nodes>>(part?: P): Fragment<InferOutput<P>>
@@ -113,11 +114,11 @@ maxWords(n: number): Action<string | Nodes>
 pattern(regex: RegExp, fix: string): Action<string> // `fix` ends the message
 url(): Action<string> // http, https, mailto, or a path; never `javascript:`
 custom<I>(check: (value: I) => boolean, fix: string): Action<I>
-variant<K extends string>(key: K, shapes: readonly Shape[]): Variant // each shape's props[key] is a picklist
+variant<K extends string>(key: K, shapes: readonly Shape[]): Variant // each shape's props[key] is a picklist, else a `TypeError`; a shape carries its own description and example
 
 interface Shape { description?: string, props?: Record<string, Scalar<unknown> | StandardSchemaV1>, fragments?: Record<string, Fragment<unknown>>, example?: unknown }
 block<const N extends string, S extends Shape | Variant>(name: N, shape: S): BlockSchema<N, /* props and fragments, flat */>
-interface BlockSchema<N, O> extends Schema<"block", O> { name: N, description?: string, props, fragments, example?: O, "~standard": StandardSchemaV1.Props<Block, O> } // vendor "markshape"
+interface BlockSchema<N, O> extends Schema<"block", O> { type: "block" | "frontmatter", name: N, description?: string, props, fragments, example?: O, variant?: Variant, "~standard": StandardSchemaV1.Props<Block, O> } // vendor "markshape"; with `variant`, props and fragments are empty and the shapes hold them
 frontmatter<P>(props: P): BlockSchema<"frontmatter", /* props */>
 type InferOutput<S> // of any schema above, or of a Standard Schema
 
@@ -127,9 +128,9 @@ interface Issue { code: IssueCode, message: string, path: (string | number)[], b
 type IssueCode = "prop-missing" | "prop-invalid" | "prop-unknown" | "fragment-missing" | "fragment-invalid" | "content-unexpected"
   | "entry-separator" | "too-short" | "too-long" | "too-many-words" | "pattern" | "url" | "custom" | "variant-unknown"
 
-write<S>(schema: S, data: InferOutput<S>, options?: { adapter?: Adapter }): string // a Comark fence without an adapter
-stringify(nodes: Nodes): string // Markdown; adapters use it in `write`
-toJsonSchema(schema: BlockSchema): JsonSchema // props only
+write<S>(schema: S, data: InferOutput<S>, options?: { adapter?: Adapter }): string // a Comark fence without an adapter; props and fragments in schema order, a prop at its default left out
+stringify(nodes: Nodes): string // Markdown that reads back as the same nodes in both adapters; they use it in `write`
+toJsonSchema(schema: BlockSchema): JsonSchema // props only; `oneOf` with one schema per shape for a variant
 library(blocks: readonly BlockSchema[]): Library
 interface Library { blocks: readonly BlockSchema[], get(name: string): BlockSchema | undefined, prompt(options?: { only?: readonly string[], adapter?: Adapter }): string }
 defineConfig(config: Config): Config // markshape.config.ts, default export
@@ -140,17 +141,20 @@ interface Node { type: NodeType, value?: string, children?: Node[], attrs?: Reco
 type NodeType = "heading" | "paragraph" | "list" | "item" | "table" | "row" | "cell" | "code" | "quote" | "rule" | "html" | "block"
   | "text" | "strong" | "emphasis" | "delete" | "inlineCode" | "link" | "image" | "break"
 // value: text, inlineCode, code, html. attrs: heading { depth }, list { ordered }, item { checked }, code { lang, meta },
-// link { href, title }, image { src, alt, title }, cell { align }, block { name, props }
+// link { href, title }, image { src, alt, title }, cell { align }, block { name, props }. An attr with no value is left out.
+// children: an item, a quote and a block hold block nodes, so an item's text is a paragraph; a heading, a paragraph and
+// a cell hold inline nodes. `html` is a block or sits in a sentence, and a `block` in a sentence is an inline component.
+// The core also reads an item that holds inline nodes directly, which is what a hand-built block often has.
 // table: its children are rows and the first row is the header
 type Nodes = readonly Node[]
 interface Rest extends ReadonlyArray<Node> { readonly "~rest": true } // branded, so Props<T> finds the slot
 interface Block { name: string, props: Record<string, unknown>, children: Node[], file?: string, line?: number, open?: boolean }
-interface Adapter { name: string, read(source: string, options?: { file?: string, partial?: boolean }): Block[], write(block: Block): string }
+interface Adapter { name: string, read(source: string, options?: { file?: string, partial?: boolean }): Block[] | Promise<Block[]>, write(block: Block): string }
 
 // markshape/comark — peer: comark
-comark(): Adapter & { from(node: ComarkNode): Block } // `from` takes a node a renderer already holds
+comark(): ComarkAdapter // Adapter & { read(…): Promise<Block[]>, from(node: ComarkNode): Block }; Comark parses asynchronously, and `from` takes a node a renderer already holds
 // markshape/markdown
-markdown(options: { name: string, split?: "h2" }): Adapter
+markdown(options: { name: string, split?: "h2" }): MarkdownAdapter // Adapter & { read(…): Block[] }
 
 // markshape/vue, markshape/react, markshape/svelte — peers: vue, react, svelte
 Nodes // component; props: { of: Nodes, components?: Record<string, Component> } for nested blocks, by name
@@ -167,9 +171,10 @@ interface Report { schema: typeof REPORT_SCHEMA, files: number, blocks: number, 
 ```
 
 - **The core** (`src/index.ts` and what it imports) depends on no parser and no framework. Adapters turn source into `Block`s; only they import `comark`, an mdast parser or `yaml`.
+- **The Comark adapter** reads a finished file as written and runs Comark's auto-close only with `partial`. A fence named like an HTML tag (`::a`, `::code`) reads as that tag, because Comark's tree does not tell them apart.
 - **Messages** are built by the core: block name, its label (the first heading, else a `title` prop), the path in words, what is wrong, the fix. `pattern` and `custom` supply their own fix.
 - **The renderers** share `src/draw.ts`, which turns nodes into tags as plain data, so each binding only creates elements. A block with no entry in `components` renders its content. `markshape/svelte` ships `Nodes.svelte` as source, which the app compiles with its own Svelte.
-- **`partial`** holds back `fragment-missing` and `prop-missing` into `pending`, and every issue on the block's last node. `success` is `false` while anything is pending.
+- **`partial`** holds back `fragment-missing` and `prop-missing` into `pending`, and every issue on the block's last node. `success` is `false` while anything is pending. The option alone decides, whatever `open` says: pass `{ partial: block.open }` to hold back only the block still being written.
 - **The CLI** loads `markshape.config.ts` from the current folder with Node's own type stripping, checks fences with `blocks` and whole files with `files`, and ignores fences whose name no schema has. Output goes through readerly.
 
 ## Out of scope

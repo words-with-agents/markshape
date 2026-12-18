@@ -1,6 +1,6 @@
 # markshape
 
-markshape lets the author of a Markdown component describe it once: one schema checks the Markdown (Comark fences, plain Markdown files, front matter), types the Vue, React or Svelte props, writes the agent instructions and writes Markdown back from data. `SPEC.md` is the contract: the signatures, the neutral node model and the numbered scenarios with the test file that proves each. The repository is a scaffold today: the entries below export types only, and the bin answers `--version` and nothing else.
+markshape lets the author of a Markdown component describe it once: one schema checks the Markdown (Comark fences, plain Markdown files, front matter), types the Vue, React or Svelte props, writes the agent instructions and writes Markdown back from data. `SPEC.md` is the contract: the signatures, the neutral node model and the numbered scenarios with the test file that proves each. The core is built. The adapter and renderer entries still export types only, and the bin answers `--version` and nothing else.
 
 ## Entries
 
