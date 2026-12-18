@@ -102,6 +102,11 @@ $ npx markshape --json
         1
       ],
       "block": "trail-card",
+      "label": "Marmot Ridge",
+      "where": "stats item 2",
+      "problem": "\"Climb 320 m\" has no colon.",
+      "fix": "Write it as \"Climb: 320 m\".",
+      "received": "Climb 320 m",
       "file": "docs/trails.md",
       "line": 5
     }

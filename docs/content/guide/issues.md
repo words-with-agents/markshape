@@ -65,7 +65,7 @@ Each sentence below is the output of a real run.
 | `prop-missing` | a required prop is not there | `hut "Marmot hut", beds: the prop is missing. Add it to the block.` |
 | `prop-invalid` | a prop has the wrong kind of value | `hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.` |
 | `prop-unknown` | the schema has no such prop | `hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.` |
-| `fragment-missing` | a required fragment is not there | `trail-card, title: the heading is missing. Add one.` |
+| `fragment-missing` | a required fragment is not there | `trail-card, title: the heading is missing. Add a heading.` |
 | `fragment-invalid` | a node is there and its options or content do not fit | `hut "Marmot hut", title: the heading is level 1. Write it with ##.` |
 | `content-unexpected` | a node fits no fragment and the schema has no `m.rest()` | `hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.` |
 | `entry-separator` | an `m.entry` item has no separator | `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` |

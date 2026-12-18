@@ -28,6 +28,11 @@ test("keeps what is valid and names the fix when a stat has no colon", () => {
         'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".',
       path: ["stats", 1],
       block: "trail-card",
+      label: "Marmot Ridge",
+      where: "stats item 2",
+      problem: '"Climb 320 m" has no colon.',
+      fix: 'Write it as "Climb: 320 m".',
+      received: "Climb 320 m",
     },
   ]);
   expect(result.output).toEqual({
@@ -62,8 +67,8 @@ test("reports each kind of problem with one sentence", () => {
     'trail-card, href: "javascript:alert(1)" is not a link a page can use. Write an http, https or mailto URL, or a path.',
     'trail-card, variant: "dotted" is not an option. Write "plain" or "outline".',
     "trail-card, colour: the block has no such prop. Remove it, or use one of href, variant.",
-    "trail-card, title: the heading is missing. Add one.",
-    "trail-card, stats: the list is missing. Add one.",
+    "trail-card, title: the heading is missing. Add a heading.",
+    "trail-card, stats: the list is missing. Add a list.",
   ]);
   expect(issues.map((issue) => issue.code)).toEqual([
     "url",
@@ -102,6 +107,10 @@ test("reports content that no fragment takes", () => {
       message: 'title "Marmot Ridge": the paragraph "Bring water." fits no fragment. Remove it.',
       path: [],
       block: "title",
+      label: "Marmot Ridge",
+      where: "",
+      problem: 'the paragraph "Bring water." fits no fragment.',
+      fix: "Remove it.",
     },
   ]);
 });

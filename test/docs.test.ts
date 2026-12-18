@@ -76,6 +76,13 @@ Download [the map](/maps/marmot.pdf) before you lose signal.
 ::`;
 const noColon =
   'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".';
+const noColonParts = {
+  label: "Marmot Ridge",
+  where: "stats item 2",
+  problem: '"Climb 320 m" has no colon.',
+  fix: 'Write it as "Climb: 320 m".',
+  received: "Climb 320 m",
+};
 
 async function one(source: string, options?: { partial?: boolean }): Promise<m.Block> {
   const [block] = await comark().read(source, options);
@@ -116,7 +123,13 @@ test("keeps what is valid and names the fix", async () => {
 
   expect(result.success).toBe(false);
   expect(result.issues).toEqual([
-    { code: "entry-separator", message: noColon, path: ["stats", 1], block: "trail-card" },
+    {
+      code: "entry-separator",
+      message: noColon,
+      path: ["stats", 1],
+      block: "trail-card",
+      ...noColonParts,
+    },
   ]);
   expect(result.output.title).toBe("Marmot Ridge");
   expect(result.output.stats).toHaveLength(1);
@@ -151,6 +164,7 @@ Download [the map](/maps/marmot.pdf) before you lose signal.
       message: noColon,
       path: ["stats", 1],
       block: "trail-card",
+      ...noColonParts,
       file: "trails/marmot-ridge.md",
       line: 10,
     },
@@ -223,8 +237,8 @@ test("every issue code has one sentence", async () => {
   });
 
   expect(await issuesOf(TrailCard, "::trail-card\nJust a paragraph.\n::")).toEqual([
-    'fragment-missing ["title"] trail-card, title: the heading is missing. Add one.',
-    'fragment-missing ["stats"] trail-card, stats: the list is missing. Add one.',
+    'fragment-missing ["title"] trail-card, title: the heading is missing. Add a heading.',
+    'fragment-missing ["stats"] trail-card, stats: the list is missing. Add a list.',
   ]);
   expect(
     await issuesOf(TrailCard, "::trail-card\n## T\n- A: 1\n- B: 2\n- C: 3\n- D: 4\n- E: 5\n::"),
@@ -613,6 +627,10 @@ Longer in fog.
         'question "How long is the ridge?": the paragraph "Longer in fog." fits no fragment. Remove it.',
       path: [],
       block: "question",
+      label: "How long is the ridge?",
+      where: "",
+      problem: 'the paragraph "Longer in fog." fits no fragment.',
+      fix: "Remove it.",
       file: "faq.md",
       line: 13,
     },

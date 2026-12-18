@@ -33,6 +33,13 @@ const trail = {
 };
 const noColon =
   'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".';
+const noColonParts = {
+  label: "Marmot Ridge",
+  where: "stats item 2",
+  problem: '"Climb 320 m" has no colon.',
+  fix: 'Write it as "Climb: 320 m".',
+  received: "Climb 320 m",
+};
 
 function fixture(name: string): string {
   return readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8");
@@ -70,7 +77,13 @@ test("names the stat without a colon in a Comark fence, and keeps the rest", asy
   const result = m.safeParse(TrailCard, first(blocks));
 
   expect(result.issues).toEqual([
-    { code: "entry-separator", message: noColon, path: ["stats", 1], block: "trail-card" },
+    {
+      code: "entry-separator",
+      message: noColon,
+      path: ["stats", 1],
+      block: "trail-card",
+      ...noColonParts,
+    },
   ]);
   expect(result.output).toEqual({ ...trail, stats: [trail.stats[0]] });
 });
@@ -97,6 +110,7 @@ test("an issue in a plain Markdown file carries the file and the line", () => {
       message: noColon,
       path: ["stats", 1],
       block: "trail-card",
+      ...noColonParts,
       file: "trails/marmot-ridge.md",
       line: 10,
     },
