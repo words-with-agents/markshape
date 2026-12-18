@@ -49,7 +49,7 @@ Download [the map](/maps/marmot.pdf) before you lose signal.
 Props and fragments are written in schema order, so the body now comes after the list. `variant` is left out because `"plain"` is its fallback. Reading the output with `comark().read` and `safeParse` gives the same data again.
 
 ::note
-The type of an `m.rest()` key is branded, so that a renderer's `Props` can find it. A body from a parsed block has the brand. An array you build by hand, such as `body: []`, does not, and TypeScript rejects it until you cast it to `m.Rest`.
+`write` takes the type `m.InferInput<typeof TrailCard>`: the output, with a plain list of nodes for the `m.rest()` key. A body from a parsed block fits, and so does one you build by hand, such as `body: []`.
 ::
 
 ## Props that are not strings

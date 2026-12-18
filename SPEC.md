@@ -122,6 +122,7 @@ block<const N extends string, S extends Shape | Variant>(name: N, shape: S): Blo
 interface BlockSchema<N, O> extends Schema<"block", O> { type: "block" | "frontmatter", name: N, description?: string, props, fragments, example?: O, variant?: Variant, "~standard": StandardSchemaV1.Props<Block, O> } // vendor "markshape"; with `variant`, props and fragments are empty and the shapes hold them
 frontmatter<P>(props: P): BlockSchema<"frontmatter", /* props */>
 type InferOutput<S> // of any schema above, or of a Standard Schema
+type InferInput<S> // what `write` takes: InferOutput<S>, with `Nodes` where it has `Rest`, so `body: []` built by hand fits
 
 safeParse<S>(schema: S, block: Block, options?: { partial?: boolean }): Result<InferOutput<S>>
 type Result<O> = { success: true, output: O, issues: [], pending: [] } | { success: false, output: Partial<O>, issues: Issue[], pending: string[] }
@@ -129,7 +130,7 @@ interface Issue { code: IssueCode, message: string, path: (string | number)[], b
 type IssueCode = "prop-missing" | "prop-invalid" | "prop-unknown" | "fragment-missing" | "fragment-invalid" | "content-unexpected"
   | "entry-separator" | "too-short" | "too-long" | "too-many-words" | "pattern" | "url" | "custom" | "variant-unknown"
 
-write<S>(schema: S, data: InferOutput<S>, options?: { adapter?: Adapter }): string // a Comark fence without an adapter; props and fragments in schema order, a prop at its default left out
+write<S>(schema: S, data: InferInput<S>, options?: { adapter?: Adapter }): string // a Comark fence without an adapter; props and fragments in schema order, a prop at its default left out
 stringify(nodes: Nodes): string // Markdown that reads back as the same nodes in both adapters; they use it in `write`
 toJsonSchema(schema: BlockSchema): JsonSchema // props only; `oneOf` with one schema per shape for a variant
 library(blocks: readonly BlockSchema[]): Library

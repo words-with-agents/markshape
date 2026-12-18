@@ -5,7 +5,7 @@ import {
   view,
   type AtomView,
   type BlockSchema,
-  type InferOutput,
+  type InferInput,
 } from "./model.ts";
 import { isRecord } from "./attrs.ts";
 import { soundNodes, tidyInline } from "./nodes.ts";
@@ -16,7 +16,7 @@ import type { Adapter, Block, Node } from "./types.ts";
 /** Without an adapter it writes a Comark fence. */
 export function write<S extends BlockSchema>(
   schema: S,
-  data: InferOutput<S>,
+  data: InferInput<S>,
   options?: { adapter?: Adapter },
 ): string {
   return printBlock(toBlock(schema, data), options?.adapter);

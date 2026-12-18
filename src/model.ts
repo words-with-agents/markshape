@@ -1,7 +1,7 @@
 // The types of a schema. A schema is a frozen plain object, so everything `safeParse`, `write`,
 // `prompt` and `toJsonSchema` need is a readable field of it.
 import { isStandardSchema, type StandardProps, type StandardSchemaV1 } from "./standard.ts";
-import type { Block } from "./types.ts";
+import type { Block, Nodes, Rest } from "./types.ts";
 
 export type Kind = "scalar" | "part" | "fragment" | "block";
 
@@ -74,6 +74,24 @@ export type InferOutput<S> =
     : S extends StandardSchemaV1<unknown, infer Output>
       ? Output
       : never;
+
+/** A plain node list where `rest()` gives a branded one. `any`, from a loosely typed validator, stays as it is. */
+type Unbranded<V> = 0 extends 1 & V
+  ? V
+  : [NonNullable<V>] extends [Rest]
+    ? Exclude<V, Rest> | Nodes
+    : V;
+
+/**
+ * What `write` takes: the output, with a plain node list where `rest()` gives a branded one. The
+ * brand is how a renderer finds the slot, and data built by hand has no use for it.
+ */
+export type InferInput<S> =
+  InferOutput<S> extends infer Output
+    ? Output extends unknown
+      ? { [K in keyof Output]: Unbranded<Output[K]> }
+      : never
+    : never;
 
 type Outputs<T> = { [K in keyof T]: InferOutput<T[K]> };
 type OptionalKeys<T> = { [K in keyof T]: undefined extends T[K] ? K : never }[keyof T];

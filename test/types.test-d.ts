@@ -15,6 +15,26 @@ test("InferOutput gives the flat object of the spec", () => {
   }>();
 });
 
+test("InferInput takes a plain node list where the output has Rest", () => {
+  expectTypeOf<m.InferInput<typeof TrailCard>>().toEqualTypeOf<{
+    href?: string;
+    variant: "plain" | "outline";
+    title: string;
+    stats: { label: string; value: m.Nodes }[];
+    body: m.Nodes;
+  }>();
+  expectTypeOf<m.InferOutput<typeof TrailCard>>().toExtend<m.InferInput<typeof TrailCard>>();
+  expectTypeOf(m.write<typeof TrailCard>)
+    .parameter(1)
+    .toEqualTypeOf<m.InferInput<typeof TrailCard>>();
+
+  const Page = m.block("page", {
+    props: { tags: v.array(v.string()) },
+    fragments: { notes: m.optional(m.rest()) },
+  });
+  expectTypeOf<m.InferInput<typeof Page>>().toEqualTypeOf<{ tags: string[]; notes?: m.Nodes }>();
+});
+
 test("each atom infers its output", () => {
   expectTypeOf<m.InferOutput<ReturnType<typeof m.number>>>().toEqualTypeOf<number>();
   expectTypeOf(m.heading(m.inline())).toEqualTypeOf<m.Fragment<m.Nodes>>();
@@ -99,7 +119,4 @@ test("safeParse narrows on success, and a block is a Standard Schema of its outp
   expectTypeOf<NonNullable<(typeof TrailCard)["~standard"]["types"]>["output"]>().toEqualTypeOf<
     m.InferOutput<typeof TrailCard>
   >();
-  expectTypeOf(m.write<typeof TrailCard>)
-    .parameter(1)
-    .toEqualTypeOf<m.InferOutput<typeof TrailCard>>();
 });

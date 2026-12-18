@@ -879,6 +879,14 @@ test("a card that was read takes a change and is written back", async () => {
   ).toBe(
     `---\nhref: /routes/marmot-ridge\nvariant: outline\n---\n\n## Marmot Ridge\n\n${list}\n\n${body}\n`,
   );
-  // @ts-expect-error A body built by hand has no `Rest` brand, so `write` takes it only with a cast.
+  // A body built by hand is a plain list of nodes, which `write` takes where the output has `Rest`.
   expect(m.write(TrailCard, { ...output, body: [] })).not.toContain(body);
+  expect(
+    m.write(TrailCard, {
+      title: "Heron Lake",
+      variant: "plain",
+      stats: [{ label: "Distance", value: [{ type: "text", value: "3 km" }] }],
+      body: [{ type: "paragraph", children: [{ type: "text", value: "Flat and shaded." }] }],
+    }),
+  ).toBe("::trail-card\n## Heron Lake\n\n- Distance: 3 km\n\nFlat and shaded.\n::");
 });
