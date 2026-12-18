@@ -415,13 +415,13 @@ test("a flag is bare or a value of its schema", () => {
     m.safeParse(Chart, { name: "chart", props, children: [] });
   const typed: { log?: boolean | "x" | "y" | "both"; tag?: string | boolean } = read({}).output;
 
-  expect(typed).toEqual({});
-  expect(read({ log: true, tag: true }).output).toEqual({ log: true, tag: true });
-  expect(read({ log: "both", tag: "a" }).output).toEqual({ log: "both", tag: "a" });
+  expect(typed).toEqual({ body: [] });
+  expect(read({ log: true, tag: true }).output).toMatchObject({ log: true, tag: true });
+  expect(read({ log: "both", tag: "a" }).output).toMatchObject({ log: "both", tag: "a" });
   expect(read({ log: "z" }).issues.map((issue) => issue.message)).toEqual([
     'chart, log: "z" is not an option. Write "x", "y" or "both".',
   ]);
-  expect(m.write(Chart, { log: true, tag: "a" })).toBe('::chart{log tag="a"}\n::');
+  expect(m.write(Chart, { log: true, tag: "a", body: [] })).toBe('::chart{log tag="a"}\n::');
   expect(m.prompt([Chart])).toContain('`log` (optional bare, or `"x"` | `"y"` | `"both"`)');
   expect(m.toJsonSchema(Chart).properties?.log).toEqual({
     anyOf: [{ type: "boolean" }, { type: "string", enum: ["x", "y", "both"] }],
@@ -478,7 +478,7 @@ test("a bound prop must be written as a binding", () => {
   const parse = (block: Partial<m.Block>): m.Result<m.InferOutput<typeof Byline>> =>
     m.safeParse(Byline, { name: "byline", props: {}, children: [], ...block });
   const typed: { author?: string; meta?: unknown } = parse({}).output;
-  expect(typed).toEqual({});
+  expect(typed).toEqual({ body: [] });
 
   const meta = { tags: ["a"] };
   expect(
@@ -489,7 +489,7 @@ test("a bound prop must be written as a binding", () => {
   ).toMatchObject({ success: true, output: { author: "Ada", meta } });
 
   const literal = parse({ props: { author: "Ada" } });
-  expect(literal.output).toEqual({});
+  expect(literal.output).toEqual({ body: [] });
   expect(literal.issues).toEqual([
     {
       code: "prop-literal",
@@ -521,7 +521,7 @@ test("a bound prop must be written as a binding", () => {
   });
   expect(m.toJsonSchema(Byline).required).toEqual(["author"]);
   // `write` has the value and no path, so it binds the prop to its own name in the reader's data.
-  expect(m.write(Byline, { author: "Ada" })).toBe('::byline{:author="author"}\n::');
+  expect(m.write(Byline, { author: "Ada", body: [] })).toBe('::byline{:author="author"}\n::');
 });
 
 test("a fragment or a prop says its own sentence when it is missing", () => {

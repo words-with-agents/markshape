@@ -96,11 +96,13 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
   const shapes = shapesOf(schema);
   const options: Record<string, object> = {};
   for (const shape of shapes) {
-    for (const [name, prop] of Object.entries({ ...shape.props, ...shape.fragments })) {
+    const fragments = shape.fragments ?? {};
+    for (const [name, prop] of Object.entries({ ...shape.props, ...fragments })) {
       // A validator from another library says what Vue can check only through its JSON Schema.
       if (isStandardSchema(prop))
         options[name] = { type: describedType(jsonSchemaOf(prop, "output")) };
-      else if (prop.type !== "richText") {
+      // Rich text is the slot as a fragment, and a list of nodes as a prop.
+      else if (prop.type !== "richText" || !Object.hasOwn(fragments, name)) {
         const { fallback, optional } = view(prop);
         options[name] = {
           type: runtimeType(view(prop)),

@@ -1,5 +1,6 @@
 // The neutral node model of SPEC.md: what adapters produce and the core reads. Types only, so the
 // core depends on no Markdown parser and no framework.
+import type { BlockSchema } from "./model.ts";
 
 export type NodeType =
   | "heading"
@@ -72,7 +73,13 @@ export interface Adapter {
   /** A promise when the parser behind the adapter is asynchronous, as Comark's is. */
   read(
     source: string,
-    options?: { file?: string; partial?: boolean; data?: Record<string, unknown> },
+    options?: {
+      file?: string;
+      partial?: boolean;
+      data?: Record<string, unknown>;
+      /** The schemas of the blocks in the source: the adapter parses the Markdown of their `richText()` props. */
+      blocks?: readonly BlockSchema[];
+    },
   ): Block[] | Promise<Block[]>;
   write(block: Block): string;
 }

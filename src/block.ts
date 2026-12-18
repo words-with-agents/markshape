@@ -6,9 +6,11 @@ import {
   type BlockOutput,
   type BlockSchema,
   type Prop,
+  type RecordOutput,
   type Shape,
   type Variant,
 } from "./model.ts";
+import { richText } from "./atoms.ts";
 import { readBlock } from "./parse.ts";
 import type { Action } from "./model.ts";
 import type { StandardResult } from "./standard.ts";
@@ -40,15 +42,20 @@ export function block<const N extends string, S extends Shape | Variant>(
   return define(name, "block", shape) as BlockSchema<N, BlockOutput<S>, BlockFailed<S>>;
 }
 
-/** For a file where only the front matter matters: it checks the props and ignores the Markdown. */
+/**
+ * For a file where only the front matter matters: it checks the props and ignores the Markdown.
+ * With `loose`, a key the props do not name raises no issue.
+ */
 export function frontmatter<P extends Record<string, Prop>>(
   props: P,
-): BlockSchema<"frontmatter", BlockOutput<{ props: P }>> {
-  // SAFETY: `readBlock` builds the output from these props, and `BlockOutput` is the type of that.
-  return define("frontmatter", "frontmatter", { props }) as BlockSchema<
-    "frontmatter",
-    BlockOutput<{ props: P }>
-  >;
+  options?: { loose?: true },
+): BlockSchema<"frontmatter", RecordOutput<P>> {
+  // SAFETY: `readBlock` builds the output from these props, and `RecordOutput` is the type of that.
+  return define("frontmatter", "frontmatter", {
+    props,
+    fragments: {},
+    loose: options?.loose,
+  }) as BlockSchema<"frontmatter", RecordOutput<P>>;
 }
 
 function define<N extends string>(
@@ -59,9 +66,15 @@ function define<N extends string>(
   const variants = isVariant(shape) ? shape : undefined;
   const plain: Shape = isVariant(shape) ? {} : shape;
   for (const one of variants ? variants.shapes : [plain]) {
+    const props = Object.keys(one.props ?? {});
+    if (one.fragments === undefined && props.includes("body")) {
+      throw new TypeError(
+        `${name} has a prop named "body", which is where the content of a block with no fragments goes. Rename the prop, or write fragments: {} for a block that takes no content.`,
+      );
+    }
     // The output is one flat object, so a name on both sides would hide one of the two values.
     const fragments = one.fragments ?? {};
-    const clash = Object.keys(one.props ?? {}).find((key) => Object.hasOwn(fragments, key));
+    const clash = props.find((key) => Object.hasOwn(fragments, key));
     if (clash !== undefined) {
       throw new TypeError(
         `${name} uses "${clash}" for a prop and a fragment. Rename one: both land in the same object.`,
@@ -75,10 +88,20 @@ function define<N extends string>(
     name,
     ...(plain.description === undefined ? {} : { description: plain.description }),
     props: Object.freeze({ ...plain.props }),
-    fragments: Object.freeze({ ...plain.fragments }),
+    fragments: Object.freeze({ ...(variants ? {} : withBody(plain).fragments) }),
     ...(plain.example === undefined ? {} : { example: plain.example }),
-    ...(variants ? { variant: variants } : {}),
+    ...(plain.loose === true ? { loose: true as const } : {}),
+    ...(variants
+      ? { variant: Object.freeze({ ...variants, shapes: variants.shapes.map(withBody) }) }
+      : {}),
   });
+}
+
+/** A shape that names no fragments takes any Markdown, as `body`. `fragments: {}` takes none. */
+function withBody(shape: Shape): Shape {
+  return shape.fragments === undefined
+    ? Object.freeze({ ...shape, fragments: Object.freeze({ body: richText() }) })
+    : shape;
 }
 
 /** The same block with these checks on its whole output. `pipe` calls it. */

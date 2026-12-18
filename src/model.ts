@@ -38,14 +38,20 @@ export interface Action<Input> {
   readonly "~input"?: ((value: Input) => void) | undefined;
 }
 
-export type Prop = Scalar<unknown> | StandardSchemaV1;
+/** `richText()` as a prop is one line of Markdown, read as `Nodes`. */
+export type Prop = Scalar<unknown> | Atom<"richText", unknown> | StandardSchemaV1;
 
 export interface Shape {
   readonly description?: string;
   readonly props?: Readonly<Record<string, Prop>>;
-  /** A block schema is a fragment: one nested block of its name, read by that schema. */
+  /**
+   * A block schema is a fragment: one nested block of its name, read by that schema. Without this
+   * key the block takes any Markdown, as `body: richText()`; `{}` takes no content.
+   */
   readonly fragments?: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
   readonly example?: unknown;
+  /** A prop the shape does not name is left out of the output, with no `prop-unknown` issue. */
+  readonly loose?: true;
   /** Checks on the output of this shape of a variant, set by `pipe`. */
   readonly pipe?: readonly Action<never>[];
 }
@@ -71,6 +77,8 @@ export interface BlockSchema<
   readonly props: Readonly<Record<string, Prop>>;
   readonly fragments: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
   readonly example?: unknown;
+  /** Set when a prop the schema does not name raises no issue. With `variant`, each shape says so. */
+  readonly loose?: true;
   /** Set when the shape depends on a prop. `props` and `fragments` are then empty. */
   readonly variant?: Variant;
   /** Checks on the whole output, set by `pipe`. One is left out when it reads a key that has an issue. */
@@ -135,11 +143,17 @@ type Optionalize<T> = Flat<
 >;
 /** The output of a record of parts or props: one key each, optional when its atom is. */
 export type RecordOutput<S> = Optionalize<Outputs<S>>;
-type Field<S, K extends "props" | "fragments"> = S extends { readonly [P in K]: infer T }
-  ? K extends "fragments"
-    ? { [F in keyof T]: Claimed<T[F], InferOutput<T[F]>> }
-    : Outputs<T>
-  : unknown;
+/** The fragments of a shape. One that has no `fragments` key takes any Markdown, as `body`. */
+type FragmentsOf<S> = S extends { readonly fragments: infer T }
+  ? T
+  : "fragments" extends keyof S
+    ? unknown
+    : { readonly body: Atom<"richText", Nodes> };
+type Field<S, K extends "props" | "fragments"> = K extends "fragments"
+  ? { [F in keyof FragmentsOf<S>]: Claimed<FragmentsOf<S>[F], InferOutput<FragmentsOf<S>[F]>> }
+  : S extends { readonly [P in K]: infer T }
+    ? Outputs<T>
+    : unknown;
 
 /** The output of a shape: props and fragments in one object, optional ones as optional keys. */
 export type ShapeOutput<S> = S extends Shape
@@ -149,9 +163,9 @@ export type ShapeOutput<S> = S extends Shape
 export type BlockOutput<S> =
   S extends Variant<string, infer Shapes> ? ShapeOutput<Shapes[number]> : ShapeOutput<S>;
 
-type KeptFragments<S> = S extends { readonly fragments: infer T }
-  ? { [K in keyof T]: Claimed<T[K], Kept<T[K]>> }
-  : unknown;
+type KeptFragments<S> = {
+  [K in keyof FragmentsOf<S>]: Claimed<FragmentsOf<S>[K], Kept<FragmentsOf<S>[K]>>;
+};
 type ShapeFailed<S> = S extends Shape
   ? Partial<Optionalize<Field<S, "props"> & KeptFragments<S>>>
   : never;
@@ -215,6 +229,18 @@ export function view(schema: Atom<Kind, unknown> | BlockSchema): AtomView {
 /** The shapes a block can take: one, or one per variant. */
 export function shapesOf(schema: BlockSchema): readonly Shape[] {
   return schema.variant ? schema.variant.shapes : [schema];
+}
+
+/**
+ * The props of the block called `name` that are `richText()`, for an adapter that was given the
+ * schemas: it parses the Markdown of each, which the core has no parser for.
+ */
+export function richProps(blocks: readonly BlockSchema[] | undefined, name: string): string[] {
+  return (blocks ?? [])
+    .filter((schema) => schema.name === name)
+    .flatMap(shapesOf)
+    .flatMap((shape) => Object.entries(shape.props ?? {}))
+    .flatMap(([key, prop]) => (!isStandardSchema(prop) && prop.type === "richText" ? [key] : []));
 }
 
 /** Whether a variant switches on a fragment being there, and not on a prop. */

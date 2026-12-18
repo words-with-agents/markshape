@@ -76,6 +76,10 @@ test("a single-file component takes its props from the schema with propsOf", () 
 });
 
 test("propsOf declares every prop and fragment but the rich text", () => {
+  // Rich text is the slot as a fragment, and a list of nodes as a prop.
+  expect(
+    propsOf(m.block("card", { props: { title: m.richText(), note: m.optional(m.richText()) } })),
+  ).toEqual({ title: { type: Array, required: true }, note: { type: Array, required: false } });
   expect(propsOf(TrailCardSchema)).toEqual({
     href: { type: String, required: false },
     variant: { type: String, required: false, default: "plain" },

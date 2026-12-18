@@ -56,7 +56,39 @@ Short intro.
 }
 ```
 
-A prop that is not optional and is not there is a `prop-missing` issue. A prop the schema does not name is `prop-unknown`. `id`, `class`, `style` and every `data-*` and `aria-*` attribute are always allowed, so `::hut{#marmot .wide data-test="hut" aria-label="Hut"}` raises nothing for them. A prop also takes any [Standard Schema](/guide/standard-schema), such as a Valibot or Zod schema.
+A prop that is not optional and is not there is a `prop-missing` issue. A prop the schema does not name is `prop-unknown`, unless the shape says `loose: true`: the prop is then left out of the output and raises nothing. `id`, `class`, `style` and every `data-*` and `aria-*` attribute are always allowed, so `::hut{#marmot .wide data-test="hut" aria-label="Hut"}` raises nothing for them. A prop also takes any [Standard Schema](/guide/standard-schema), such as a Valibot or Zod schema.
+
+### Markdown in a prop
+
+`m.richText()` as a prop is one line of Markdown, such as a title with a word in bold. The output is nodes, like any rich text.
+
+```ts [banner.ts]
+export const Banner = m.block("banner", { props: { title: m.richText() }, fragments: {} });
+```
+
+```md
+::banner{title="Open **all** winter"}
+::
+```
+
+Pass the schemas to the adapter and it parses the line. `m.write` prints the nodes back as the same attribute.
+
+```ts
+const [block] = await comark().read(source, { blocks: [Banner] });
+m.safeParse(Banner, block).output;
+```
+
+```txt [Output]
+{
+  title: [
+    { type: 'text', value: 'Open ' },
+    { type: 'strong', children: [ { type: 'text', value: 'all' } ] },
+    { type: 'text', value: ' winter' }
+  ]
+}
+```
+
+Without `blocks` the adapter leaves the string as it is, and the output is one text node that holds it. [`markdown()`](/integrations/markdown) takes the same option for a key of the front matter.
 
 ## Fragments
 
@@ -66,6 +98,33 @@ A prop and a fragment cannot share a name, because both land in the same object.
 
 ```txt
 card uses "title" for a prop and a fragment. Rename one: both land in the same object.
+```
+
+### The default body
+
+A shape with no `fragments` key takes any Markdown and gives it as `body`, as if it said `fragments: { body: m.richText() }`. A shape that names a fragment gets only the ones it names.
+
+```ts [note.ts]
+export const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
+```
+
+```md
+::note{tone="warn"}
+Bring **two** litres.
+::
+```
+
+```txt [Output]
+{
+  tone: 'warn',
+  body: [ { type: 'paragraph', children: [ /* text, strong, text */ ] } ]
+}
+```
+
+Write `fragments: {}` for a block that takes no content. Anything inside it is then an issue:
+
+```txt
+divider: the paragraph "Bring water." fits no fragment. Remove it.
 ```
 
 ## The claiming rule
@@ -237,7 +296,7 @@ Every check runs, so a check that depends on an earlier one must test for it its
 
 ## Front matter alone
 
-`m.frontmatter(props)` is a block with props and no fragments, for a file whose YAML has rules and whose body is free. See [Front matter](/integrations/frontmatter).
+`m.frontmatter(props)` is a schema that reads the props and never the Markdown, so it has no `body`. It is for a file whose YAML has rules and whose body is free. See [Front matter](/integrations/frontmatter).
 
 ## Next
 

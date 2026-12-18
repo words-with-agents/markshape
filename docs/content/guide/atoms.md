@@ -28,7 +28,7 @@ A part reads the inline content of a heading, a paragraph, a list item or a tabl
 | Atom | Returns | Example |
 | --- | --- | --- |
 | `m.text()` | `string`, marks and HTML tags dropped | `m.heading(m.text())` |
-| `m.richText()` | nodes, so bold and links reach the component. It is a [fragment](#fragments) too | `m.paragraph(m.richText())` |
+| `m.richText()` | nodes, so bold and links reach the component. It is a [fragment](#fragments) too, and a [prop](/guide/schemas#markdown-in-a-prop) | `m.paragraph(m.richText())` |
 | `m.entry(parts, options?)` | an object with one key per part | `m.entry({ label: m.text(), value: m.richText() })` |
 
 `m.entry` splits the content at a separator, `":"` by default. With n keys it splits at the first n-1 separators, so a value can hold a colon. `{ separator: ";" }` changes it. An optional part may be left off the end:

@@ -9,6 +9,7 @@ import {
 import type { ComarkParseFn, ElementNode, Node as ComarkChild } from "comark";
 import { escapeHtml, get, isHtmlVoidElement, resolveAttributes } from "comark/utils";
 import { defined, entriesOf } from "./attrs.ts";
+import { richProps, type BlockSchema } from "./model.ts";
 import { tagNode } from "./nodes.ts";
 import { stringify } from "./stringify.ts";
 import type { Adapter, Block, Node } from "./types.ts";
@@ -26,7 +27,7 @@ export interface ComarkAdapter extends Adapter {
   /** Bound props read from the file's own `frontmatter` and `meta`, and from `data` when given. */
   read(
     source: string,
-    options?: { file?: string; partial?: boolean; data?: Data },
+    options?: { file?: string; partial?: boolean; data?: Data; blocks?: readonly BlockSchema[] },
   ): Promise<Block[]>;
   /**
    * The block of a component node a renderer already holds, without parsing again. `data` is what
@@ -74,7 +75,7 @@ export function comark(): ComarkAdapter {
   return {
     name: "comark",
     async read(source, options) {
-      const { file, partial, data } = options ?? {};
+      const { file, partial, data, blocks: schemas } = options ?? {};
       // A finished file is read as written. Only a block a model is still writing gets Comark's
       // auto-close, which also ends the half-typed bold or link at its tail.
       whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
@@ -87,6 +88,16 @@ export function comark(): ComarkAdapter {
       });
       const blocks: Block[] = [];
       collect(nodes, file, blocks);
+      for (const block of blocks) {
+        for (const key of richProps(schemas, block.name)) {
+          const value = block.props[key];
+          if (typeof value !== "string") continue;
+          // One line of Markdown is one paragraph. Anything else stays the text it was written as.
+          const [line, ...rest] = flow((await whole(value)).nodes, {});
+          if (line?.type === "paragraph" && rest.length === 0)
+            block.props[key] = line.children ?? [];
+        }
+      }
       if (partial) {
         // Auto-close appends one closer per open fence, and the open fences are the outermost
         // blocks on the way down to the last node.

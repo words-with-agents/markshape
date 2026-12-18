@@ -239,7 +239,7 @@ test("a check that throws is an issue that names the check, and the other checks
     ],
     ["check", undefined, [], "broken: Write less."],
   ]);
-  expect(output).toEqual({});
+  expect(output).toEqual({ body: [] });
 });
 
 test("gives the nodes each fragment of an output claimed", () => {
@@ -458,4 +458,166 @@ test("prop issues come in the order the props are written, then the missing ones
     "prop-unsafe href",
     "prop-invalid width",
   ]);
+});
+
+test("a block with no fragments takes any Markdown as its body", () => {
+  const Note = m.block("note", {
+    props: { tone: m.optional(m.picklist(["info", "warn"]), "info") },
+  });
+  const content = [heading("Water"), paragraph("Bring ", strong("two"), " litres."), list("One")];
+
+  expect(Note.fragments).toEqual({ body: m.richText() });
+  const read = m.safeParse(Note, { name: "note", props: { tone: "warn" }, children: content });
+  expect(read).toEqual({
+    success: true,
+    output: { tone: "warn", body: content },
+    issues: [],
+    pending: [],
+  });
+  expect(m.nodesOf(read.output, "body")).toEqual(content);
+  expect(m.safeParse(Note, { name: "note", props: {}, children: [] }).output).toEqual({
+    tone: "info",
+    body: [],
+  });
+  expect(m.write(Note, { tone: "warn", body: [paragraph("Bring water.")] })).toBe(
+    '::note{tone="warn"}\nBring water.\n::',
+  );
+  expect(m.prompt([Note])).toContain("Fragments: optional body (`body`).");
+  expect(m.toJsonSchema(Note).properties).toEqual({
+    tone: { type: "string", enum: ["info", "warn"], default: "info" },
+  });
+
+  // An empty record is a block that takes no content, and a declared fragment gets no default.
+  const Divider = m.block("divider", { props: { label: m.string() }, fragments: {} });
+  const Titled = m.block("titled", { fragments: { title: m.heading() } });
+  const extra = [heading("Water"), paragraph("Bring water.")];
+  expect(Divider.fragments).toEqual({});
+  expect(m.safeParse(Divider, { name: "divider", props: { label: "A" }, children: extra })).toEqual(
+    expect.objectContaining({
+      output: { label: "A" },
+      issues: [
+        expect.objectContaining({ code: "content-unexpected", node: { type: "heading" } }),
+        expect.objectContaining({
+          code: "content-unexpected",
+          message: 'divider "Water": the paragraph "Bring water." fits no fragment. Remove it.',
+        }),
+      ],
+    }),
+  );
+  expect(
+    m
+      .safeParse(Titled, { name: "titled", props: {}, children: extra })
+      .issues.map((one) => one.code),
+  ).toEqual(["content-unexpected"]);
+
+  // Each shape of a variant follows the same rule.
+  const Notice = m.block(
+    "notice",
+    m.variant("type", [
+      { props: { type: m.picklist(["tip"]) } },
+      { props: { type: m.picklist(["closed"]) }, fragments: {} },
+    ]),
+  );
+  const notice = (type: string): m.Block => ({ name: "notice", props: { type }, children: extra });
+  expect(m.safeParse(Notice, notice("tip"))).toMatchObject({
+    success: true,
+    output: { type: "tip", body: extra },
+  });
+  expect(m.safeParse(Notice, notice("closed")).issues.map((one) => one.code)).toEqual([
+    "content-unexpected",
+    "content-unexpected",
+  ]);
+  expect(m.write(Notice, { type: "tip", body: [paragraph("Bring water.")] })).toBe(
+    '::notice{type="tip"}\nBring water.\n::',
+  );
+
+  // The body is a key of the flat output, so a prop cannot have its name.
+  expect(() => m.block("card", { props: { body: m.string() } })).toThrow(
+    'card has a prop named "body", which is where the content of a block with no fragments goes. Rename the prop, or write fragments: {} for a block that takes no content.',
+  );
+  expect(m.block("card", { props: { body: m.string() }, fragments: {} }).fragments).toEqual({});
+});
+
+test("a loose shape leaves out the props it does not name, and raises no issue", () => {
+  const shape = { props: { tone: m.picklist(["info", "warn"]) }, fragments: {} };
+  const Strict = m.block("note", shape);
+  const Loose = m.block("note", { ...shape, loose: true });
+  const note: m.Block = {
+    name: "note",
+    props: { tone: "warn", colour: "red", tags: ["a"] },
+    children: [],
+  };
+
+  expect(m.safeParse(Strict, note).issues.map(({ code, path }) => [code, path])).toEqual([
+    ["prop-unknown", ["colour"]],
+    ["prop-unknown", ["tags"]],
+  ]);
+  expect(Loose.loose).toBe(true);
+  expect(Strict).not.toHaveProperty("loose");
+  expect(m.safeParse(Loose, note)).toEqual({
+    success: true,
+    output: { tone: "warn" },
+    issues: [],
+    pending: [],
+  });
+  // The props it names are still checked.
+  expect(
+    m
+      .safeParse(Loose, { ...note, props: { tone: "loud", colour: "red" } })
+      .issues.map(({ code, path }) => [code, path]),
+  ).toEqual([["prop-invalid", ["tone"]]]);
+
+  // Each shape of a variant says so for itself.
+  const Notice = m.block(
+    "notice",
+    m.variant("type", [
+      { props: { type: m.picklist(["tip"]) }, loose: true },
+      { props: { type: m.picklist(["closed"]) } },
+    ]),
+  );
+  const codes = (type: string): string[] =>
+    m
+      .safeParse(Notice, { name: "notice", props: { type, colour: "red" }, children: [] })
+      .issues.map((one) => one.code);
+  expect(codes("tip")).toEqual([]);
+  expect(codes("closed")).toEqual(["prop-unknown"]);
+});
+
+test("a rich text prop is one line of Markdown, read as nodes", () => {
+  const Card = m.block("card", {
+    props: { title: m.richText(), note: m.optional(m.richText()) },
+    fragments: {},
+  });
+  const read = (props: Record<string, unknown>): m.Result<unknown> =>
+    m.safeParse(Card, { name: "card", props, children: [] });
+  const title = [text("Marmot "), strong("Ridge")];
+
+  // A plain string is one text node: the core has no parser to read its Markdown with.
+  expect(read({ title: "Marmot **Ridge**" })).toEqual({
+    success: true,
+    output: { title: [text("Marmot **Ridge**")] },
+    issues: [],
+    pending: [],
+  });
+  // An adapter that was given the schemas hands over the nodes.
+  expect(read({ title, note: "" }).output).toEqual({ title, note: [] });
+  expect(
+    [{}, { title: 8 }, { title: ["Marmot", "Ridge"] }, { title: true }].map((props) =>
+      read(props).issues.map((issue) => issue.message),
+    ),
+  ).toEqual([
+    ["card, title: the prop is missing. Add it to the block."],
+    ["card, title: 8 is not text. Put it in quotes."],
+    ["card, title: it is a list, not text. Write one line of text."],
+    ["card, title: it has no value. Write one after it."],
+  ]);
+
+  expect(m.write(Card, { title })).toBe('::card{title="Marmot **Ridge**"}\n::');
+  expect(m.toJsonSchema(Card).properties).toEqual({
+    title: { type: "string", contentMediaType: "text/markdown" },
+    note: { type: "string", contentMediaType: "text/markdown" },
+  });
+  expect(m.prompt([Card])).toContain(
+    "Props: `title` (one line of Markdown), `note` (optional one line of Markdown).",
+  );
 });

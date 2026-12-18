@@ -48,7 +48,7 @@ export const Stage = m.block("stage", {
 });
 ```
 
-`::stage{day="3"}` reads as `{ day: 3, huts: 1 }`. The output type comes from the Valibot schema. When it fails, markshape puts its message inside one `prop-invalid` sentence:
+`::stage{day="3"}` reads as `{ day: 3, huts: 1, body: [] }`: the two props, and the [default body](/guide/schemas#the-default-body) of a block with no fragments. The output type comes from the Valibot schema. When it fails, markshape puts its message inside one `prop-invalid` sentence:
 
 ```txt
 stage, day: "3.5" is not valid: Write the day as a whole number.

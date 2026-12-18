@@ -287,7 +287,7 @@ function readProps(
   }
 
   const names = Object.keys(known);
-  for (const key of props.keys()) {
+  for (const key of shape.loose === true ? [] : props.keys()) {
     current = key;
     if (Object.hasOwn(known, key) || PASS_THROUGH.test(key)) continue;
     const near = nearest(key, names);
@@ -367,7 +367,12 @@ function readScalar(
   emit: Emit,
   code: "prop-invalid" | "fragment-invalid",
 ): unknown {
-  if (atom.type === "string") {
+  // A rich text prop: the nodes an adapter parsed, or the string as one text node.
+  if (atom.type === "richText" && typeof raw === "string")
+    return raw === "" ? [] : [{ type: "text", value: raw }];
+  if (atom.type === "richText" && Array.isArray(raw) && soundNodes(raw).length === raw.length)
+    return soundNodes(raw);
+  if (atom.type === "string" || atom.type === "richText") {
     if (typeof raw === "string") return raw;
     if (raw === true) emit(code, place, "it has no value.", "Write one after it.");
     else if (kindOf(raw))

@@ -481,3 +481,99 @@ test("an issue inside a validator's prop is placed under the prop, in both adapt
   expect(absent.issues).toMatchObject([{ path: ["links", 0, "to"], where: "links item 1, to" }]);
   expect(absent.issues[0]?.problem).not.toContain("[object Object]");
 });
+
+test("a block with no fragments gives its Markdown as the body, in both adapters", async () => {
+  const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
+  const Divider = m.block("divider", { fragments: {} });
+  const content = ["Bring **two** litres.", "", "- One", "- Two"];
+  const expected: m.InferInput<typeof Note> = {
+    tone: "warn",
+    body: [
+      paragraph("Bring ", strong("two"), " litres."),
+      {
+        type: "list",
+        attrs: { ordered: false },
+        children: ["One", "Two"].map((item): m.Node => ({
+          type: "item",
+          children: [paragraph(item)],
+        })),
+      },
+    ],
+  };
+
+  const plain = markdown({ name: "note" });
+  const fenced = m.safeParse(
+    Note,
+    first(await comark().read(['::note{tone="warn"}', ...content, "::"].join("\n"))),
+  );
+  const filed = m.safeParse(
+    Note,
+    first(plain.read(["---", "tone: warn", "---", "", ...content, ""].join("\n"))),
+  );
+  expect(fenced).toEqual({ success: true, output: expected, issues: [], pending: [] });
+  expect(unlined(filed)).toEqual({ success: true, output: expected, issues: [], pending: [] });
+
+  // Written from the output, it reads back as the same data.
+  const fence = m.write(Note, expected);
+  expect(fence).toBe(['::note{tone="warn"}', ...content, "::"].join("\n"));
+  expect(m.safeParse(Note, first(await comark().read(fence))).output).toEqual(expected);
+  const written = m.write(Note, expected, { adapter: plain });
+  expect(unlined(m.safeParse(Note, first(plain.read(written))).output)).toEqual(expected);
+
+  const closed = m.safeParse(Divider, first(await comark().read("::divider\nBring water.\n::")));
+  expect(closed.issues.map(({ code, message }) => [code, message])).toEqual([
+    ["content-unexpected", 'divider: the paragraph "Bring water." fits no fragment. Remove it.'],
+  ]);
+});
+
+test("a loose block reads the props it names and leaves the others, in both adapters", async () => {
+  const Post = m.block("post", { loose: true, props: { title: m.string() } });
+  const Strict = m.block("post", { props: { title: m.string() } });
+  const fence = '::post{title="Marmot Ridge" layout="wide" :order="3"}\nBring water.\n::';
+  const file = "---\ntitle: Marmot Ridge\nlayout: wide\norder: 3\n---\n\nBring water.\n";
+  const expected = { title: "Marmot Ridge", body: [paragraph("Bring water.")] };
+
+  for (const block of [
+    first(await comark().read(fence)),
+    first(markdown({ name: "post" }).read(file)),
+  ]) {
+    expect(unlined(m.safeParse(Post, block))).toEqual({
+      success: true,
+      output: expected,
+      issues: [],
+      pending: [],
+    });
+    expect(m.safeParse(Strict, block).issues.map(({ code, path }) => [code, path])).toEqual([
+      ["prop-unknown", ["layout"]],
+      ["prop-unknown", ["order"]],
+    ]);
+  }
+});
+
+test("a rich text prop is parsed by an adapter that has the schema, and written back, in both adapters", async () => {
+  const Card = m.block("card", { props: { title: m.richText() }, fragments: {} });
+  const fence = '::card{title="Marmot **Ridge** at [dawn](/dawn)"}\n::';
+  const file = "---\ntitle: Marmot **Ridge** at [dawn](/dawn)\n---\n";
+  const title = [text("Marmot "), strong("Ridge"), text(" at "), link("dawn", "/dawn")];
+  const plain = markdown({ name: "card" });
+
+  for (const [read, source, adapter] of [
+    [
+      (source: string, blocks?: m.BlockSchema[]) => comark().read(source, { blocks }),
+      fence,
+      comark(),
+    ],
+    [(source: string, blocks?: m.BlockSchema[]) => plain.read(source, { blocks }), file, plain],
+  ] as const) {
+    // The core has no parser: the string an adapter leaves is one text node.
+    expect(m.safeParse(Card, first(await read(source))).output).toEqual({
+      title: [text("Marmot **Ridge** at [dawn](/dawn)")],
+    });
+    const result = m.safeParse(Card, first(await read(source, [Card])));
+    expect(result).toEqual({ success: true, output: { title }, issues: [], pending: [] });
+
+    const written = m.write(Card, { title }, { adapter });
+    expect(written.trim()).toBe(source.trim());
+    expect(m.safeParse(Card, first(await read(written, [Card]))).output).toEqual({ title });
+  }
+});

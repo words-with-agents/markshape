@@ -6,6 +6,8 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parse, stringify as stringifyYaml } from "yaml";
 import { defined, isRecord } from "./attrs.ts";
+import { richProps, type BlockSchema } from "./model.ts";
+import { withoutLines } from "./nodes.ts";
 import { stringifyPlain } from "./stringify.ts";
 import type { Adapter, Block, Node } from "./types.ts";
 
@@ -20,7 +22,10 @@ export interface MarkdownOptions {
 
 /** What `markdown()` returns: an `Adapter` whose `read` answers at once. */
 export interface MarkdownAdapter extends Adapter {
-  read(source: string, options?: { file?: string; partial?: boolean }): Block[];
+  read(
+    source: string,
+    options?: { file?: string; partial?: boolean; blocks?: readonly BlockSchema[] },
+  ): Block[];
 }
 
 const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
@@ -57,7 +62,17 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
       }
       const yaml: unknown = frontMatter?.[1] ? parse(frontMatter[1]) : undefined;
       // Front matter that is a list or one value names no prop.
-      return [{ name, props: isRecord(yaml) ? yaml : {}, children, ...origin, line: 1 }];
+      const props = isRecord(yaml) ? yaml : {};
+      for (const key of richProps(options?.blocks, name)) {
+        const value = props[key];
+        if (typeof value !== "string") continue;
+        const line = fromMarkdown(value, { extensions: [gfm()], mdastExtensions });
+        const [first, ...rest] = convert(line, definitions(line), 0);
+        // One line of Markdown is one paragraph. Anything else stays the text it was written as.
+        if (first?.type === "paragraph" && rest.length === 0)
+          props[key] = withoutLines(first.children ?? []);
+      }
+      return [{ name, props, children, ...origin, line: 1 }];
     },
     write(block) {
       const body = `${stringifyPlain(block.children)}\n`;

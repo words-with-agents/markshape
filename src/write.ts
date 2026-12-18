@@ -60,7 +60,9 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
     const value = values.get(name);
     // A value equal to the default is left out, so the Markdown says only what the writer chose.
     if (value === undefined || (!isStandardSchema(prop) && value === prop.fallback)) continue;
-    props[name] = value;
+    // A rich text prop is written as its line of Markdown.
+    const rich = !isStandardSchema(prop) && prop.type === "richText" && Array.isArray(value);
+    props[name] = rich ? stringify(tidyInline(soundNodes(value))) : value;
     // The data holds the value and no path, so the prop is bound to its own name in the reader's data.
     if (!isStandardSchema(prop) && prop.type === "bound") bound[name] = name;
   }

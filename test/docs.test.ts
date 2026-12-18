@@ -499,6 +499,7 @@ test("write gives Markdown that reads back as the same data", async () => {
     featured: true,
     tags: ["hut", "pass"],
     title: "Marmot Ridge",
+    body: [],
   });
   expect(rated).toBe(
     '::rated{:stars="4" featured title="Marmot Ridge"}\n---\ntags:\n  - hut\n  - pass\n---\n::',
@@ -508,6 +509,7 @@ test("write gives Markdown that reads back as the same data", async () => {
     featured: true,
     tags: ["hut", "pass"],
     title: "Marmot Ridge",
+    body: [],
   });
 
   expect(
@@ -565,7 +567,11 @@ test("a block is a Standard Schema, a prop takes one, and the props have a JSON 
       huts: v.optional(v.number(), 1),
     },
   });
-  expect(m.safeParse(Stage, await one('::stage{day="3"}\n::')).output).toEqual({ day: 3, huts: 1 });
+  expect(m.safeParse(Stage, await one('::stage{day="3"}\n::')).output).toEqual({
+    day: 3,
+    huts: 1,
+    body: [],
+  });
   expect(await issuesOf(Stage, '::stage{day="3.5"}\n::')).toEqual([
     'prop-invalid ["day"] stage, day: "3.5" is not valid: Write the day as a whole number.',
   ]);
@@ -665,6 +671,15 @@ The body can say anything.
     'skills/trail-notes/SKILL.md:1 frontmatter "Trail notes", name: "Trail Notes" does not match. Use lowercase letters, digits and dashes.',
     'skills/trail-notes/SKILL.md:1 frontmatter "Trail notes", tags: the block has no such prop. Remove it, or use one of name, description, license.',
   ]);
+
+  const Loose = m.frontmatter(Skill.props, { loose: true });
+  expect(m.safeParse(Loose, block!).issues.map((issue) => issue.message)).toEqual([
+    'frontmatter "Trail notes", name: "Trail Notes" does not match. Use lowercase letters, digits and dashes.',
+  ]);
+  const Post = m.block("post", { loose: true, props: { title: m.string() } });
+  expect(
+    m.safeParse(Post, { name: "post", props: { title: "A", layout: "wide" }, children: [] }),
+  ).toMatchObject({ success: true, output: { title: "A" } });
 });
 
 test("the Comark adapter reads nested fences and a node a renderer holds", async () => {
@@ -1183,6 +1198,51 @@ test("schemas: a variant on a fragment, with a check on one shape", async () => 
   ).toEqual([]);
 });
 
+test("schemas: a shape with no fragments takes any Markdown as its body", async () => {
+  const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
+  const Divider = m.block("divider", { fragments: {} });
+
+  expect(
+    m.safeParse(Note, await one('::note{tone="warn"}\nBring **two** litres.\n::')).output,
+  ).toEqual({
+    tone: "warn",
+    body: [
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", value: "Bring " },
+          { type: "strong", children: [{ type: "text", value: "two" }] },
+          { type: "text", value: " litres." },
+        ],
+      },
+    ],
+  });
+  expect(await issuesOf(Divider, "::divider\nBring water.\n::")).toEqual([
+    'content-unexpected [] divider: the paragraph "Bring water." fits no fragment. Remove it.',
+  ]);
+});
+
+test("schemas: a rich text prop is one line of Markdown, parsed by an adapter that has the schema", async () => {
+  const Banner = m.block("banner", { props: { title: m.richText() }, fragments: {} });
+  const source = '::banner{title="Open **all** winter"}\n::';
+  const title = [
+    { type: "text", value: "Open " },
+    { type: "strong", children: [{ type: "text", value: "all" }] },
+    { type: "text", value: " winter" },
+  ];
+
+  const [block] = await comark().read(source, { blocks: [Banner] });
+  expect(m.safeParse(Banner, block!).output).toEqual({ title });
+  expect(m.write(Banner, { title } as m.InferInput<typeof Banner>)).toBe(source);
+  expect(m.safeParse(Banner, await one(source)).output).toEqual({
+    title: [{ type: "text", value: "Open **all** winter" }],
+  });
+  const [file] = markdown({ name: "banner" }).read("---\ntitle: Open **all** winter\n---\n", {
+    blocks: [Banner],
+  });
+  expect(m.safeParse(Banner, file!).output).toEqual({ title });
+});
+
 test("schemas: a check that throws is an issue that names it", () => {
   const Stage = m.pipe(
     m.block("stage", { fragments: { title: m.heading() } }),
@@ -1308,10 +1368,10 @@ test("a leg takes a binding, a flag that is off, one kind of nested block and it
   });
 
   const Signed = m.block("signed", { props: { guide: m.bound(m.string()) } });
-  const fence = m.write(Signed, { guide: "Ada" });
+  const fence = m.write(Signed, { guide: "Ada", body: [] });
   expect(fence).toBe('::signed{:guide="guide"}\n::');
   const [back] = await comark().read(fence, { data: { guide: "Ada" } });
-  expect(m.safeParse(Signed, back!).output).toEqual({ guide: "Ada" });
+  expect(m.safeParse(Signed, back!).output).toEqual({ guide: "Ada", body: [] });
 
   const Pair = m.block("pair", {
     fragments: { intro: m.paragraph(), lead: m.paragraph(m.text()) },

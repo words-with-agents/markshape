@@ -5,7 +5,7 @@ navigation.order: 3
 icon: i-lucide-file-cog
 ---
 
-Some files have rules for their front matter and none for their body: a skill file, a blog post, a docs page. `m.frontmatter(props)` is a schema with props and no fragments. It checks the YAML and ignores what comes after it.
+Some files have rules for their front matter and none for their body: a skill file, a blog post, a docs page. `m.frontmatter(props)` is a schema with props alone. It checks the YAML and ignores what comes after it, so its output has no `body`.
 
 ## A skill file
 
@@ -67,6 +67,23 @@ The valid key is in the output. The heading and the paragraph of the body raise 
 YAML has its own types, so a prop arrives as a string, a number, a boolean, a list or an object. `m.number()` reads `days: 2` and `m.boolean()` reads `draft: true`. For a list or an object, use a [Standard Schema](/guide/standard-schema#a-prop-takes-a-standard-schema) as the prop.
 
 A key the schema does not name is a `prop-unknown` issue, which catches a misspelled key such as `desciption`. Add the key as `m.optional(...)` when files may carry it.
+
+## Keys the schema does not name
+
+Some files carry keys that belong to another tool, such as a site's `layout`. Pass `{ loose: true }` and a key the schema does not name raises nothing and stays out of the output. The keys it names are checked as before.
+
+```ts [skill.ts]
+export const Skill = m.frontmatter(
+  {
+    name: m.pipe(m.string(), m.regex(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes.")),
+    description: m.pipe(m.string(), m.maxLength(1024)),
+    license: m.optional(m.string()),
+  },
+  { loose: true },
+);
+```
+
+The file above then gives one issue, for `name`. A block takes the same option in its shape: `m.block("post", { loose: true, props })`.
 
 ## Front matter and a body
 

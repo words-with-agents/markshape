@@ -68,7 +68,13 @@ const Rated = m.block("rated", {
   },
 });
 
-m.write(Rated, { stars: 4, featured: true, tags: ["hut", "pass"], title: "Marmot Ridge" });
+m.write(Rated, {
+  stars: 4,
+  featured: true,
+  tags: ["hut", "pass"],
+  title: "Marmot Ridge",
+  body: [],
+});
 ```
 
 ```md [Output]
@@ -81,7 +87,7 @@ tags:
 ::
 ```
 
-A prop declared with `m.bound` is written as a binding to its own name. `m.write(Signed, { guide: "Ada" })` gives `::signed{:guide="guide"}`, which reads back when the same object is passed as `data`.
+A prop declared with `m.bound` is written as a binding to its own name. `m.write(Signed, { guide: "Ada", body: [] })` gives `::signed{:guide="guide"}`, which reads back when the same object is passed as `data`.
 
 ## Write a file
 

@@ -126,7 +126,7 @@ m.write(TrailCard, data, { adapter: markdown({ name: "trail-card" }) });
 | `name` | `string`, required | the name of every block the adapter returns |
 | `split` | `"h2"`, optional | one block per `##` section, not one per file |
 
-`read(source, options?)` takes `file`, the path that goes on each issue.
+`read(source, options?)` takes `file`, the path that goes on each issue, and `blocks`, the schemas whose [`m.richText()` props](/guide/schemas#markdown-in-a-prop) it parses as Markdown.
 
 ## Next
 

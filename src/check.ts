@@ -205,7 +205,7 @@ export async function check(
     const source = read(join(cwd, file));
     const pairs: [BlockSchema, Block][] = [];
     if (fences) {
-      const blocks = await fences.read(source, { file });
+      const blocks = await fences.read(source, { file, blocks: config.blocks });
       addLines(blocks, source);
       for (const block of blocks) {
         const schema = byName.get(block.name);
@@ -215,7 +215,8 @@ export async function check(
     for (const { glob, schema, split } of config.files) {
       if (!matchesGlob(file, glob)) continue;
       const adapter = markdown({ name: schema.name, ...(split && { split }) });
-      for (const block of adapter.read(source, { file })) pairs.push([schema, block]);
+      for (const block of adapter.read(source, { file, blocks: [schema] }))
+        pairs.push([schema, block]);
     }
     report.blocks += pairs.length;
     const issues = pairs.flatMap(([schema, block]) => safeParse(schema, block).issues);
