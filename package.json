@@ -24,7 +24,8 @@
     "markshape": "./dist/cli.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills"
   ],
   "type": "module",
   "sideEffects": false,
@@ -82,6 +83,7 @@
     "mdast-util-from-markdown": "catalog:",
     "mdast-util-gfm": "catalog:",
     "micromark-extension-gfm": "catalog:",
+    "readerly": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {

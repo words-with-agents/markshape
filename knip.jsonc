@@ -15,6 +15,8 @@
         "src/schema.ts!",
         "test/**/*.test.ts",
         "test/**/*.test-d.ts",
+        // The bin loads it from the folder `test/cli.test.ts` runs it in.
+        "test/fixtures/markshape.config.ts",
       ],
       "project": ["src/**/*.{ts,svelte}!", "test/**/*.{ts,svelte}"],
     },
@@ -25,6 +27,10 @@
       "entry": ["app/components/content/*.vue", "parser.ts", "server/databases/*.ts"],
       // Icon packs are used by `i-<pack>-<name>` strings in the config, content and parser.
       "ignoreDependencies": ["@iconify-json/simple-icons", "@iconify-json/vscode-icons"],
+    },
+    // The project `test/example.test.ts` runs the built bin in.
+    "examples/basic": {
+      "entry": ["markshape.config.ts"],
     },
   },
 }

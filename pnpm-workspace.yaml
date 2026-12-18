@@ -1,6 +1,7 @@
 packages:
   - .
   - docs
+  - examples/*
 
 catalogMode: prefer
 
@@ -19,6 +20,7 @@ catalog:
   publint: ^0.3.25
   react: ^19.3.1
   react-dom: ^19.3.1
+  readerly: ^0.2.1
   svelte: ^5.61.1
   tsrs: 0.20.1-ts7.1.0-beta
   typescript: ^7.0.2
