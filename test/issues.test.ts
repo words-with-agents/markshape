@@ -241,6 +241,7 @@ test("builds the fix from the value that failed", () => {
       where: "owner",
       problem: "",
       fix: 'Write "@maxi".',
+      received: "maxi",
     },
   ]);
 });

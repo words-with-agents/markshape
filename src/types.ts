@@ -55,6 +55,8 @@ export interface Block {
   open?: boolean;
   /** Bound props that resolved to nothing: the prop's name and the path its `:name="…"` gave. */
   unbound?: Record<string, string>;
+  /** Bound props the adapter left out as unsafe where they land: the prop's name and the value refused. */
+  unsafe?: Record<string, unknown>;
 }
 
 /** Says where a block sits in a file. */
@@ -73,6 +75,7 @@ export type IssueCode =
   | "prop-invalid"
   | "prop-unknown"
   | "prop-unbound"
+  | "prop-unsafe"
   | "fragment-missing"
   | "fragment-invalid"
   | "content-unexpected"
@@ -115,6 +118,7 @@ export interface Issue {
   line?: number;
 }
 
-export type Result<Output> =
+/** `Failed` is what a read with issues holds: any key may be absent, in a nested block too. */
+export type Result<Output, Failed = unknown extends Output ? unknown : Partial<Output>> =
   | { success: true; output: Output; issues: []; pending: [] }
-  | { success: false; output: Partial<Output>; issues: Issue[]; pending: string[] };
+  | { success: false; output: Failed; issues: Issue[]; pending: string[] };

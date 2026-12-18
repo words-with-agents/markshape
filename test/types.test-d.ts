@@ -120,3 +120,59 @@ test("safeParse narrows on success, and a block is a Standard Schema of its outp
     m.InferOutput<typeof TrailCard>
   >();
 });
+
+test("a failed read types a nested block as it is kept: any key may be absent", () => {
+  const Mark = m.block("annotation", {
+    props: { x: m.number(), color: m.optional(m.string()) },
+    fragments: { note: m.rest() },
+  });
+  const Shot = m.block("screenshot", {
+    props: { src: m.string() },
+    fragments: {
+      annotations: m.pipe(m.children(Mark), m.minLength(1)),
+      lead: m.optional(m.child(Mark)),
+      stats: m.list(m.entry({ label: m.text(), value: m.number() })),
+      code: m.code(),
+    },
+  });
+  type Kept = { x?: number; color?: string; note?: m.Rest };
+  const result = m.safeParse(Shot, { name: "screenshot", props: {}, children: [] });
+
+  if (result.success) {
+    expectTypeOf(result.output).toEqualTypeOf<m.InferOutput<typeof Shot>>();
+    expectTypeOf(result.output.annotations[0]!.x).toEqualTypeOf<number>();
+    expectTypeOf(result.output.lead).toEqualTypeOf<
+      { x: number; color?: string; note: m.Rest } | undefined
+    >();
+  } else {
+    expectTypeOf(result.output).toEqualTypeOf<m.InferFailed<typeof Shot>>();
+    expectTypeOf(result.output.annotations).toEqualTypeOf<Kept[] | undefined>();
+    expectTypeOf(result.output.annotations![0]!.x).toEqualTypeOf<number | undefined>();
+    expectTypeOf(result.output.lead).toEqualTypeOf<Kept | undefined>();
+    // What is not a nested block is whole when it is there: an item with an issue is dropped.
+    expectTypeOf(result.output.stats).toEqualTypeOf<
+      { label: string; value: number }[] | undefined
+    >();
+    expectTypeOf(result.output.code!.value).toEqualTypeOf<string>();
+  }
+
+  // A schema without a nested block fails as before, and one typed by hand does too.
+  expectTypeOf<m.InferFailed<typeof TrailCard>>().toEqualTypeOf<
+    Partial<m.InferOutput<typeof TrailCard>>
+  >();
+  expectTypeOf<m.Result<{ a: string }>>().toEqualTypeOf<
+    | { success: true; output: { a: string }; issues: []; pending: [] }
+    | { success: false; output: { a?: string }; issues: m.Issue[]; pending: string[] }
+  >();
+
+  const Notice = m.block(
+    "notice",
+    m.variant("type", [
+      { props: { type: m.picklist(["closed"]) }, fragments: { mark: m.child(Mark) } },
+      { props: { type: m.picklist(["tip"]) }, fragments: { title: m.heading() } },
+    ]),
+  );
+  expectTypeOf<m.InferFailed<typeof Notice>>().toEqualTypeOf<
+    { type?: "closed"; mark?: Kept } | { type?: "tip"; title?: string }
+  >();
+});

@@ -11,7 +11,7 @@ icon: i-lucide-circle-alert
 ```ts
 const result = m.safeParse(TrailCard, block);
 // { success: true, output, issues: [], pending: [] }
-// { success: false, output: Partial<Trail>, issues: Issue[], pending: string[] }
+// { success: false, output: m.InferFailed<typeof TrailCard>, issues: Issue[], pending: string[] }
 ```
 
 `pending` is used only when [streaming](/guide/streaming).
@@ -46,8 +46,8 @@ This is the issue for `- Climb 320 m` in a Markdown file, with every field:
 | `where` | the place in the author's words, empty for the block itself |
 | `problem` | what is wrong, as one sentence |
 | `fix` | what to write, when markshape knows |
-| `received` | the text that was read, when there was one |
-| `rule` | the `id` given to the `m.pattern` or `m.custom` that raised it |
+| `received` | the value that was refused, when there was one: the text that was read, or the value an `m.custom` on a prop was given |
+| `rule` | the `id` given to the `m.pattern` or `m.custom` that raised it, or the `id` of the entry its check returned |
 | `node` | on `content-unexpected`, the node that fits no fragment: its `type`, and its `tag` when the adapter has one, as in `{ type: "list", tag: "ul" }` from a Comark fence |
 | `file` | the file, when the adapter was given one |
 | `line` | the line in the file, when the adapter knows it. The Markdown adapter does and the Comark adapter does not |
@@ -66,7 +66,7 @@ Every message has the same form, written for a person or an agent who has only t
 
 One issue does not empty the output. In the block above, `result.output.title` is `"Marmot Ridge"` and `result.output.stats` has the first stat. Only the item with the problem is left out. A page can render the valid part and show the sentence beside it.
 
-`output` is typed as `Partial` when `success` is `false`, so check `success` before you rely on a key.
+`output` is typed as `m.InferFailed<typeof TrailCard>` when `success` is `false`: every key is optional, so check `success` before you rely on one. A nested block with an issue is kept with the keys that are valid, so its keys are optional too. A list item or a table row is whole when it is there.
 
 ## Codes
 
@@ -77,6 +77,7 @@ Each sentence below is the output of a real run.
 | `prop-missing` | a required prop is not there | `hut "Marmot hut", beds: the prop is missing. Add it to the block.` |
 | `prop-invalid` | a prop has the wrong kind of value | `hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.` |
 | `prop-unbound` | a `:prop` points at a value the data does not have | ``card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.`` |
+| `prop-unsafe` | a `:prop` gives a value Comark leaves out as unsafe | ``screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out as unsafe. Bind an http or https URL, or a path.`` |
 | `prop-unknown` | the schema has no such prop | `hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.` |
 | `fragment-missing` | a required fragment is not there | `trail-card, title: the heading is missing. Add a heading.` |
 | `fragment-invalid` | a node is there and its options or content do not fit | `hut "Marmot hut", title: the heading is level 1. Write it with ##.` |

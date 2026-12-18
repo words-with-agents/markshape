@@ -22,6 +22,7 @@ import {
   type AtomView,
   type BlockSchema,
   type CheckIssue,
+  type InferFailed,
   type InferOutput,
   type Shape,
 } from "./model.ts";
@@ -52,14 +53,15 @@ export function safeParse<S extends BlockSchema>(
   schema: S,
   block: Block,
   options?: { partial?: boolean },
-): Result<InferOutput<S>> {
+): Result<InferOutput<S>, InferFailed<S>> {
   const { output, issues, pending } = readBlock(schema, block, options?.partial === true);
   if (issues.length === 0 && pending.length === 0) {
     // SAFETY: `output` holds one valid value per key of the schema, which is what `InferOutput` describes.
     return { success: true, output: output as InferOutput<S>, issues: [], pending: [] };
   }
-  // SAFETY: each key that is set holds a valid value of the schema, and `Partial` allows the rest to be absent.
-  return { success: false, output: output as Partial<InferOutput<S>>, issues, pending };
+  // SAFETY: each key that is set holds a valid value of the schema or a nested block kept the same
+  // way, and `InferFailed` allows the rest to be absent in both.
+  return { success: false, output: output as InferFailed<S>, issues, pending };
 }
 
 /** What `safeParse` finds, before it is typed. A block's own `~standard` reads any value with it. */
@@ -85,10 +87,11 @@ export function readBlock(
   const output: Record<string, unknown> = {};
   const emit: Emit = (...parts) => issues.push(issue(context, ...parts));
   const unbound = entriesOf(source.unbound);
+  const unsafe = entriesOf(source.unsafe);
 
   const shape = pickShape(schema, props, children, partial, pending, emit);
   if (shape) {
-    readProps(shape, props, unbound, output, partial, pending, emit);
+    readProps(shape, props, unbound, unsafe, output, partial, pending, emit);
     if (schema.type === "block") {
       readFragments(shape, children, output, partial, pending, context, issues);
     }
@@ -148,6 +151,7 @@ function readProps(
   shape: Shape,
   props: ReadonlyMap<string, unknown>,
   unbound: ReadonlyMap<string, unknown>,
+  unsafe: ReadonlyMap<string, unknown>,
   output: Record<string, unknown>,
   partial: boolean,
   pending: string[],
@@ -170,10 +174,23 @@ function readProps(
     );
   }
 
+  for (const [key, value] of unsafe) {
+    // The adapter left the value out, as a page would, so the prop reads what else was written.
+    emit(
+      "prop-unsafe",
+      { path: [key], words: key },
+      `\`:${key}\` gives ${quoted(value)}, which Comark leaves out as unsafe.`,
+      "Bind an http or https URL, or a path.",
+      value,
+    );
+  }
+
   for (const [key, prop] of Object.entries(known)) {
     const place: Place = { path: [key], words: key };
     const raw = props.get(key);
     if (unbound.has(key)) continue;
+    // Refused and written nowhere else: that issue says it, and the prop is not also missing.
+    if (unsafe.has(key) && raw === undefined) continue;
     if (raw === UNREADABLE) {
       emit("prop-invalid", place, "its value cannot be read.", "Write the value in the block.");
       continue;
@@ -403,11 +420,11 @@ function act(
     );
     return false;
   }
-  for (const [code, problem, fix, received, path] of problems) {
+  for (const [code, problem, fix, received, path, rule] of problems) {
     const where: Place = path
       ? { ...place, path: [...place.path, ...path], words: below(owner, place.words, path) }
       : place;
-    emit(code, where, problem, fix, received, { rule: action.id });
+    emit(code, where, problem, fix, received, { rule: rule ?? action.id });
   }
   return problems.length === 0;
 }
@@ -491,6 +508,7 @@ type Problem = [
   fix?: string,
   received?: unknown,
   path?: readonly (string | number)[],
+  rule?: string,
 ];
 
 function check(action: ActionView, value: unknown): Problem[] {
@@ -508,8 +526,11 @@ function check(action: ActionView, value: unknown): Problem[] {
     "custom",
     "",
     one.fix ?? fixOf(action, value),
-    one.received,
+    // What a check on a prop or on text was given is what was refused. A list or a whole output
+    // is no value anyone wrote, so its check names one itself.
+    one.received ?? (typeof value === "object" ? undefined : value),
     one.path ?? path,
+    one.id,
   ]);
 }
 

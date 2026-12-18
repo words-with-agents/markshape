@@ -2,6 +2,7 @@
 import {
   byFragment,
   variantOptions,
+  type BlockFailed,
   type BlockOutput,
   type BlockSchema,
   type Prop,
@@ -34,9 +35,9 @@ export function variant<const K extends string, const Shapes extends readonly Sh
 export function block<const N extends string, S extends Shape | Variant>(
   name: N,
   shape: S,
-): BlockSchema<N, BlockOutput<S>> {
+): BlockSchema<N, BlockOutput<S>, BlockFailed<S>> {
   // SAFETY: `readBlock` builds the output from this shape, and `BlockOutput<S>` is the type of that.
-  return define(name, "block", shape) as BlockSchema<N, BlockOutput<S>>;
+  return define(name, "block", shape) as BlockSchema<N, BlockOutput<S>, BlockFailed<S>>;
 }
 
 /** For a file where only the front matter matters: it checks the props and ignores the Markdown. */

@@ -5,15 +5,18 @@ import type { Block, Nodes, Rest } from "./types.ts";
 
 export type Kind = "scalar" | "part" | "fragment" | "block";
 
-export interface Schema<K extends Kind, Output> {
+export interface Schema<K extends Kind, Output, Failed = Output> {
   readonly kind: K;
   readonly type: string;
-  /** Never set. It carries the output type for `InferOutput`. */
-  readonly "~types"?: { readonly output: Output } | undefined;
+  /**
+   * Never set. It carries the output type for `InferOutput`, and for `InferFailed` what is kept of
+   * it beside an issue: the same value, except a nested block, which keeps the keys that are sound.
+   */
+  readonly "~types"?: { readonly output: Output; readonly failed: Failed } | undefined;
 }
 
 /** A schema made by an atom. `optional` and `pipe` return a copy with their field set. */
-export interface Atom<K extends Kind, Output> extends Schema<K, Output> {
+export interface Atom<K extends Kind, Output, Failed = Output> extends Schema<K, Output, Failed> {
   readonly optional?: true;
   readonly fallback?: unknown;
   readonly pipe?: readonly Action<never>[];
@@ -24,7 +27,7 @@ export type Scalar<Output> = Atom<"scalar", Output>;
 /** Reads the inline content of a fragment. */
 export type Part<Output> = Atom<"part" | "scalar", Output>;
 /** Claims top-level nodes. */
-export type Fragment<Output> = Atom<"fragment", Output>;
+export type Fragment<Output, Failed = Output> = Atom<"fragment", Output, Failed>;
 
 /** A pipe step. */
 export interface Action<Input> {
@@ -54,10 +57,11 @@ export interface Variant<
   readonly shapes: Shapes;
 }
 
-export interface BlockSchema<N extends string = string, Output = unknown> extends Schema<
-  "block",
-  Output
-> {
+export interface BlockSchema<
+  N extends string = string,
+  Output = unknown,
+  Failed = unknown extends Output ? unknown : Partial<Output>,
+> extends Schema<"block", Output, Failed> {
   /** `"frontmatter"` for a schema that reads the props and ignores the Markdown. */
   readonly type: "block" | "frontmatter";
   readonly name: N;
@@ -73,11 +77,21 @@ export interface BlockSchema<N extends string = string, Output = unknown> extend
 }
 
 export type InferOutput<S> =
-  S extends Schema<Kind, infer Output>
+  S extends Schema<Kind, infer Output, unknown>
     ? Output
     : S extends StandardSchemaV1<unknown, infer Output>
       ? Output
       : never;
+
+/**
+ * The output of `safeParse` when `success` is false: every key optional, and in a nested block
+ * too, which is kept with the keys that are sound. Anything else that is there is whole.
+ */
+export type InferFailed<S> =
+  S extends BlockSchema<string, unknown, infer Failed> ? Failed : Partial<InferOutput<S>>;
+
+/** What a fragment keeps beside an issue. Only `child` and `children` differ from their output. */
+type Kept<S> = S extends Schema<Kind, unknown, infer Failed> ? Failed : InferOutput<S>;
 
 /**
  * A plain node list where `rest()` gives a branded one, at any depth: a nested block has a rest of
@@ -128,6 +142,17 @@ export type ShapeOutput<S> = S extends Shape
 export type BlockOutput<S> =
   S extends Variant<string, infer Shapes> ? ShapeOutput<Shapes[number]> : ShapeOutput<S>;
 
+type KeptFragments<S> = S extends { readonly fragments: infer T }
+  ? { [K in keyof T]: Kept<T[K]> }
+  : unknown;
+type ShapeFailed<S> = S extends Shape
+  ? Partial<Optionalize<Field<S, "props"> & KeptFragments<S>>>
+  : never;
+
+/** What a block keeps beside an issue: `BlockOutput` with every key optional, nested blocks included. */
+export type BlockFailed<S> =
+  S extends Variant<string, infer Shapes> ? ShapeFailed<Shapes[number]> : ShapeFailed<S>;
+
 /** Every option an atom can carry, for the code that reads a schema of unknown type. */
 export interface AtomView extends Atom<Kind, unknown> {
   readonly options?: readonly string[];
@@ -146,11 +171,15 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly schema?: BlockSchema;
 }
 
-/** One problem a `custom` check found: where in the value, what to write, and the value refused. */
+/**
+ * One problem a `custom` check found: where in the value, what to write, the value refused, and
+ * the `rule` of its issue when it is not the check's `id`.
+ */
 export interface CheckIssue {
   readonly path?: readonly (string | number)[];
   readonly fix?: string;
   readonly received?: unknown;
+  readonly id?: string;
 }
 
 export interface ActionView extends Action<never> {

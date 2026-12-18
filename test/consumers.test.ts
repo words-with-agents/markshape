@@ -2,7 +2,8 @@
 // written by hand. Each schema here says what its reader checks, reads a fence from that package's
 // docs to the data the reader takes from it, and names two mistakes its authors make.
 import { expect, test } from "vite-plus/test";
-import { comark, sourceOf } from "../src/comark.ts";
+import { createMarkdownParser } from "comark";
+import { comark, sourceOf, sourcesOf, type ComarkNode } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import { paragraph, strong, text } from "./fixtures/trail-card.ts";
 
@@ -11,7 +12,7 @@ const adapter = comark();
 async function parse<S extends m.BlockSchema>(
   schema: S,
   ...lines: string[]
-): Promise<m.Result<m.InferOutput<S>>> {
+): Promise<m.Result<m.InferOutput<S>, m.InferFailed<S>>> {
   const [block] = await adapter.read(lines.join("\n"));
   return m.safeParse(schema, block ?? { name: schema.name, props: {}, children: [] });
 }
@@ -645,7 +646,7 @@ test("annotate: reads a compare, its two screenshots and the marks of each", asy
 });
 
 test("annotate: names a percent sign, a mistyped mark, a box off the image and a lone screenshot", async () => {
-  const wrong = (from: string, to: string): Promise<m.Result<m.InferOutput<typeof Compare>>> =>
+  const wrong = (from: string, to: string): ReturnType<typeof parse<typeof Compare>> =>
     parse(Compare, ...compare.map((line) => line.replace(from, to)));
 
   expect(messages(await wrong("x=4.5", 'x="4.5%"'))).toEqual([
@@ -684,23 +685,95 @@ test("annotate: names a percent sign, a mistyped mark, a box off the image and a
 });
 
 test("annotate: refuses a number that is not written as one, and keeps the rest of the mark", async () => {
-  const wrong = (from: string, to: string): Promise<m.Result<m.InferOutput<typeof Compare>>> =>
+  const wrong = (from: string, to: string): ReturnType<typeof parse<typeof Compare>> =>
     parse(Compare, ...compare.map((line) => line.replace(from, to)));
 
   expect(messages(await wrong("x=4.5", "x=1e2"))).toEqual([
     'compare, screenshot 1, annotation 1, x: "1e2" is not a number. Write a number such as 8.',
   ]);
-  expect(messages(await wrong("w=90.9", "w=0"))).toEqual([
+  const flat = await wrong("w=90.9", "w=0");
+  expect(messages(flat)).toEqual([
     "compare, screenshot 1, annotation 1, w: Write a width or a height above 0.",
   ]);
+  // The check returns only true or false, and the issue still says what it was given.
+  expect(flat.issues[0]?.received).toBe(0);
   const far = await wrong("x=4.5", "x=104.5");
   expect(messages(far)).toEqual([
     "compare, screenshot 1, annotation 1, x: 104.5 is above 100. Write 100 or less.",
   ]);
   // One read: the mark is still under its screenshot with every key that is sound, note included.
-  expect(far.output.shots?.[0]?.annotations[0]).toMatchObject({ y: 28.7, w: 90.9, color: "red" });
-  expect(far.output.shots?.[0]?.annotations[0]?.note).toHaveLength(1);
+  // The type says the same: the mark is kept without the `x` that was refused.
+  const [mark] = far.output.shots?.[0]?.annotations ?? [];
+  expect(mark).toMatchObject({ y: 28.7, w: 90.9, color: "red" });
+  expect(mark?.x).toBeUndefined();
+  expect(mark?.note).toHaveLength(1);
   expect(far.output.shots?.[0]?.annotations).toHaveLength(2);
+});
+
+// The reader of `::compare` told its two mistakes apart by rule, from one pass over the pair.
+const Pair = m.pipe(
+  m.block("compare", {
+    fragments: { shots: m.pipe(m.children(Screenshot), m.minLength(2), m.maxLength(2)) },
+  }),
+  m.custom(
+    ({ shots: [before, after] }) => [
+      ...(before?.viewport === after?.viewport
+        ? []
+        : [{ id: "compare-viewport-mismatch", path: ["shots", 1, "viewport"] }]),
+      ...(before?.src === after?.src ? [{ path: ["shots", 1, "src"] }] : []),
+    ],
+    "Capture the same screen twice, at one size.",
+    { id: "compare-same-image" },
+  ),
+);
+
+test("annotate: one check names a rule per mistake, in the order it found them", async () => {
+  const told = await parse(
+    Pair,
+    ...compare.map((line) =>
+      line
+        .replace('src="/after.png"', 'src="/before.png"')
+        .replace('one row" viewport="640x250"', 'one row" viewport="1280x500"'),
+    ),
+  );
+
+  expect(told.issues.map(({ rule, path }) => [rule, path])).toEqual([
+    ["compare-viewport-mismatch", ["shots", 1, "viewport"]],
+    ["compare-same-image", ["shots", 1, "src"]],
+  ]);
+});
+
+test("annotate: a note is the children Comark holds, and an unsafe bound link is an issue", async () => {
+  // A renderer holds the tree of Comark's own parser, where a lone line has no paragraph.
+  const [node] = (
+    await createMarkdownParser()(
+      [
+        '::screenshot{src="/after.png" alt="Filter toolbar on one row"}',
+        ':::annotation{x=82.5 y=33.1 w=10.9 h=16 mark="check"}',
+        "**Apply** lines up with the chips.",
+        ":::",
+        "::",
+      ].join("\n"),
+    )
+  ).nodes;
+  const read = m.safeParse(Screenshot, adapter.from(node as ComarkNode));
+  const [mark] = read.output.annotations ?? [];
+
+  expect(read.issues).toEqual([]);
+  expect(sourcesOf(mark?.note ?? [])).toEqual([
+    ["strong", {}, "Apply"],
+    " lines up with the chips.",
+  ]);
+
+  const linked = await parse(
+    Screenshot,
+    `::screenshot{src="/after.png" alt="A" href="https://safe.example" :href='"javascript:alert(1)"'}`,
+    "::",
+  );
+  expect(linked.output.href).toBe("https://safe.example");
+  expect(linked.issues.map(({ code, path, received }) => [code, path, received])).toEqual([
+    ["prop-unsafe", ["href"], "javascript:alert(1)"],
+  ]);
 });
 
 test("annotate: compares the pair beside an issue inside one of the two", async () => {

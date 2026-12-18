@@ -359,3 +359,71 @@ test("a flag is bare or a value of its schema", () => {
     anyOf: [{ const: true }, { type: "string", enum: ["x", "y", "both"] }],
   });
 });
+
+test("an entry of a check names its own rule, else the check's, in the order the check gave", () => {
+  const Pair = m.pipe(
+    m.block("pair", { props: { a: m.string(), b: m.string(), c: m.string() } }),
+    m.custom(
+      () => [
+        { path: ["b"], id: "pair-b", fix: "Fix b." },
+        { path: ["a"], fix: "Fix a." },
+        { path: ["c"], id: "pair-c", fix: "Fix c." },
+      ],
+      "Never.",
+      { id: "pair" },
+    ),
+  );
+  const { issues } = m.safeParse(Pair, block("pair", { a: "1", b: "2", c: "3" }));
+
+  expect(issues.map(({ rule, path, message }) => [rule, path, message])).toEqual([
+    ["pair-b", ["b"], "pair, b: Fix b."],
+    ["pair", ["a"], "pair, a: Fix a."],
+    ["pair-c", ["c"], "pair, c: Fix c."],
+  ]);
+
+  // Inside a nested block the rule of each entry is told from the parent as it is.
+  const Pairs = m.block("pairs", { fragments: { all: m.children(Pair) } });
+  const nested = m.safeParse(
+    Pairs,
+    block(
+      "pairs",
+      {},
+      { type: "block", attrs: { name: "pair", props: { a: "1", b: "2", c: "3" } } },
+    ),
+  );
+  expect(nested.issues.map(({ rule, path }) => [rule, path])).toEqual([
+    ["pair-b", ["all", 0, "b"]],
+    ["pair", ["all", 0, "a"]],
+    ["pair-c", ["all", 0, "c"]],
+  ]);
+});
+
+test("a check on a prop or on text says what it received, unless its entry does", () => {
+  const even = m.pipe(
+    m.number(),
+    m.custom((value) => value % 2 === 0, "Write an even number of stages."),
+  );
+  const named = m.pipe(
+    m.string(),
+    m.custom((value) => [{ received: value.toUpperCase() }, {}], "Write a name."),
+  );
+  const titled = m.heading(
+    m.pipe(
+      m.text(),
+      m.custom((value) => value !== "Draft", "Name it."),
+    ),
+  );
+  const whole = m.pipe(
+    m.block("demo", { props: { value: m.string() } }),
+    m.custom(() => false, "Never."),
+  );
+
+  // The number the check was given, not the string the fence wrote.
+  expect(prop(even, "3").issues.map(({ received }) => received)).toEqual([3]);
+  expect(prop(named, "ridge").issues.map(({ received }) => received)).toEqual(["RIDGE", "ridge"]);
+  expect(read(titled, heading("Draft")).issues.map(({ received }) => received)).toEqual(["Draft"]);
+  // A check on a whole block was given the output, which is no value anyone wrote.
+  expect(m.safeParse(whole, block("demo", { value: "a" })).issues[0]).not.toHaveProperty(
+    "received",
+  );
+});

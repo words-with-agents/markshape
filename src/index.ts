@@ -40,6 +40,7 @@ export type {
   BlockSchema,
   Fragment,
   InferInput,
+  InferFailed,
   InferOutput,
   Part,
   Scalar,
