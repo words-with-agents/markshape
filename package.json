@@ -1,6 +1,6 @@
 {
   "name": "markshape",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "One schema per Markdown component: it checks the Markdown, types the renderer props, writes the agent instructions and writes Markdown back from data.",
   "keywords": [
     "agent",
