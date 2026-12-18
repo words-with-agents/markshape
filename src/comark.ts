@@ -27,7 +27,13 @@ export interface ComarkAdapter extends Adapter {
   /** Bound props read from the file's own `frontmatter` and `meta`, and from `data` when given. */
   read(
     source: string,
-    options?: { file?: string; partial?: boolean; data?: Data; blocks?: readonly BlockSchema[] },
+    options?: {
+      file?: string;
+      partial?: boolean;
+      data?: Data;
+      blocks?: readonly BlockSchema[];
+      whole?: BlockSchema;
+    },
   ): Promise<Block[]>;
   /**
    * The block of a component node a renderer already holds, without parsing again. `data` is what
@@ -165,6 +171,7 @@ export function comark(): ComarkAdapter {
     file: string | undefined,
     partial: boolean,
     data: Data | undefined,
+    page?: BlockSchema,
   ): Promise<Block[]> {
     // A finished file is read as written. Only a block a model is still writing gets Comark's
     // auto-close, which also ends the half-typed bold or link at its tail.
@@ -193,6 +200,15 @@ export function comark(): ComarkAdapter {
         block.open = true;
         open--;
       }
+    }
+    if (page) {
+      blocks.unshift({
+        name: page.name,
+        props: { ...document.frontmatter },
+        children: nodes,
+        ...(file !== undefined && { file }),
+        line: 1,
+      });
     }
     return blocks;
   }
@@ -337,11 +353,15 @@ export function comark(): ComarkAdapter {
   return {
     name: "comark",
     async read(source, options) {
-      const { file, partial, data, blocks: schemas } = options ?? {};
+      const { file, partial, data, whole: page } = options ?? {};
+      const schemas = page ? [page, ...(options?.blocks ?? [])] : options?.blocks;
       // A block kept from an earlier increment holds the rich props of the schemas it was read with.
       if (!sameItems(cachedFor, schemas)) cache = undefined;
       cachedFor = schemas;
-      const blocks = await blocksIn(source, file, partial === true, data);
+      // The stream cache keeps the inside of one fence, and a page is every node of the file.
+      const blocks = page
+        ? await readFresh(source, file, partial === true, data, page)
+        : await blocksIn(source, file, partial === true, data);
       if (!schemas || schemas.length === 0) return blocks;
       for (const block of blocks) {
         for (const key of richProps(schemas, block.name)) {

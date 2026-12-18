@@ -57,6 +57,47 @@ A fence inside another fence is returned too, after its parent. This file gives 
 
 So a card inside tabs is checked like a card at the top of the file. A parent that reads its nested fences as data uses [a block schema as a fragment and `m.array`](/guide/schemas#nested-blocks).
 
+## A whole page
+
+A page of a docs site or a landing site is often one component: front matter, some prose and one fence per section. `read(source, { whole: Page })` returns the page first, as one block with the name of that schema. The front matter gives the props and the body gives the fragments, with each fence as a nested block.
+
+```md [index.md]
+---
+title: Home
+---
+
+::hero
+# Plan the week
+::
+
+::cta{to="/start"}
+::
+```
+
+```ts [page.ts]
+const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });
+const Cta = m.block("cta", { props: { to: m.string() }, fragments: {} });
+const Page = m.block("page", {
+  props: { title: m.string() },
+  fragments: { sections: m.array([Hero, Cta]) },
+});
+
+const [page] = await comark().read(source, { whole: Page });
+const result = m.safeParse(Page, page);
+```
+
+```ts [result.output]
+{
+  title: "Home",
+  sections: [
+    { block: "hero", title: "Plan the week" },
+    { block: "cta", to: "/start" },
+  ],
+}
+```
+
+The fences follow the page in the list, as they do without `whole`. The command reads pages this way with [`adapter: comark()`](/integrations/cli#the-config).
+
 ## Bound props
 
 Comark writes a prop that takes its value from data as `:prop="path"`. `read` resolves the path against the front matter of the file, under `frontmatter`, and against the `data` you pass:

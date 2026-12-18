@@ -251,6 +251,8 @@ export interface CheckIssue {
 export interface CheckSource {
   /** The text the value was read from. Left out when the adapter gave a typed value, as YAML does. */
   readonly raw?: string;
+  /** The path of the file the block is in, when the adapter was given one. */
+  readonly file?: string;
 }
 
 export interface ActionView extends Action<never> {

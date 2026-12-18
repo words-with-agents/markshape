@@ -35,6 +35,12 @@ function file(name: string, block: string): m.Block {
   return read ?? { name: "", props: {}, children: [] };
 }
 
+/** A sample read as one file by the Comark adapter: the page first, then its fences. */
+async function page(name: string, schema: m.BlockSchema): Promise<m.Block> {
+  const [read] = await comark().read(sample(name), { whole: schema });
+  return read ?? { name: "", props: {}, children: [] };
+}
+
 const inlineCode = (value: string): m.Node => ({ type: "inlineCode", value });
 
 // ViteHub docs
@@ -420,12 +426,12 @@ test("G12 landing page: a link is claimed before a paragraph declared above it (
   expect(result.output.lead).toBeUndefined();
 });
 
-test.fails("G1 G13 landing page: the page as typed sections in the order written (U13, U7)", () => {
+test("G1 G13 landing page: the page as typed sections in the order written (U13, U7)", async () => {
   const Page = m.block("page", {
     props: { title: m.string(), description: m.string() },
-    fragments: { sections: m.richText({ blocks: ["hero", "logos", "problem", "cta"] }) },
+    fragments: { sections: m.array([Hero, Logos, Problem, Cta]) },
   });
-  const result = m.safeParse(Page, file("landing-page.md", "page"));
+  const result = m.safeParse(Page, await page("landing-page.md", Page));
 
   expect(result.issues).toEqual([]);
   expect(result.output.sections).toMatchObject([
@@ -464,7 +470,7 @@ test("landing feature: its own list, and the list of a nested block", async () =
   });
 });
 
-test.fails("G1 landing product area: front matter, a heading and Comark blocks as one block (U13)", () => {
+test("G1 landing product area: front matter, a heading and Comark blocks as one block (U13)", async () => {
   const ProductArea = m.block("product-area", {
     props: {
       title: m.string(),
@@ -479,7 +485,7 @@ test.fails("G1 landing product area: front matter, a heading and Comark blocks a
       features: m.pipe(m.array(Feature), m.minLength(2)),
     },
   });
-  const result = m.safeParse(ProductArea, file("landing-product-area.md", "product-area"));
+  const result = m.safeParse(ProductArea, await page("landing-product-area.md", ProductArea));
 
   expect(result.issues).toEqual([]);
   expect(result.output.features?.map((feature) => [feature.name, feature.planned])).toEqual([
@@ -1006,12 +1012,11 @@ test("skill file: the front matter of a SKILL.md, with its metadata map", () => 
   });
 });
 
-test.fails("G20 skill file: a check that compares the name with the folder of the file (U13)", () => {
+test("G20 skill file: a check that compares the name with the folder of the file (U13)", () => {
   const Skill = m.pipe(
     m.frontmatter(skillProps),
     m.check(
-      (skill, source: { raw?: string; file?: string }) =>
-        source.file?.split("/").at(-2) === skill.name,
+      (skill, { file }) => file?.split("/").at(-2) === skill.name,
       "Give the skill the name of its folder.",
     ),
   );
@@ -1048,7 +1053,7 @@ test("comark page: today its fences are read one by one, and the page around the
   });
 });
 
-test.fails("G1 comark page: front matter, prose and nested components as one block (U13)", () => {
+test("G1 comark page: front matter, prose and nested components as one block (U13)", async () => {
   const Page = m.block("page", {
     props: {
       title: m.string(),
@@ -1062,7 +1067,7 @@ test.fails("G1 comark page: front matter, prose and nested components as one blo
       tabs: Tabs,
     },
   });
-  const result = m.safeParse(Page, file("comark-page.md", "page"));
+  const result = m.safeParse(Page, await page("comark-page.md", Page));
 
   expect(result.issues).toEqual([]);
   expect(result.output.tabs?.items?.map((item) => item.label)).toEqual(["pnpm", "npm"]);

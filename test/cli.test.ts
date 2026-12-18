@@ -150,7 +150,13 @@ describe("markshape [...globs]", () => {
       "a file rule that is not a schema",
       { "markshape.config.ts": 'export default { files: { "*.md": "route-guide" } };\n' },
       () =>
-        'markshape: failed. `files["*.md"]` in markshape.config.ts is not a schema.\nfix: Give it a schema, or `{ schema, split: "h2" }` for one block per section.\n',
+        'markshape: failed. `files["*.md"]` in markshape.config.ts is not a schema.\nfix: Give it a schema, `{ schema, split: "h2" }` for one block per section, or `{ schema, adapter }` for another adapter.\n',
+    ],
+    [
+      "an adapter that is not one",
+      { "markshape.config.ts": 'export default { adapter: "comark", blocks: [] };\n' },
+      () =>
+        "markshape: failed. `adapter` in markshape.config.ts is not an adapter.\nfix: Give it what an adapter's function returns, such as `adapter: comark()`.\n",
     ],
     [
       "a config that throws",
@@ -201,6 +207,54 @@ describe("markshape [...globs]", () => {
       error: { message: expect.stringContaining("No markshape.config.ts") },
     });
     expect(status).toBe(2);
+  });
+
+  // Scenario 51: the page schema reads the hero, so `blocks` does not read it again.
+  const src = join(import.meta.dirname, "../src");
+  const pages = (adapter: string): Record<string, string> => ({
+    "markshape.config.ts": [
+      `import * as m from ${JSON.stringify(join(src, "index.ts"))};`,
+      `import { comark } from ${JSON.stringify(join(src, "comark.ts"))};`,
+      'const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });',
+      'const Tip = m.block("tip", { props: { to: m.string() } });',
+      'const Page = m.block("page", {',
+      "  props: { title: m.string() },",
+      "  fragments: { hero: Hero, body: m.richText() },",
+      "});",
+      `export default m.defineConfig({ blocks: [Hero, Tip], ${adapter} });`,
+      "",
+    ].join("\n"),
+    "index.md": [
+      "---",
+      "title: Home",
+      "---",
+      "",
+      "::hero",
+      "## Plan the week",
+      "::",
+      "",
+      "Prose, and a block the page does not read:",
+      "",
+      "::tip",
+      "::",
+      "",
+    ].join("\n"),
+  });
+
+  test.each([
+    ["for every file", 'adapter: comark(), files: { "*.md": Page }'],
+    ["for one glob", 'files: { "*.md": { schema: Page, adapter: comark() } }'],
+  ])("reads a Comark page as one block with `adapter` %s, and each fence once", (_, adapter) => {
+    expect(run(folder(pages(adapter)))).toEqual({
+      status: 1,
+      stdout: [
+        "✖ 2 errors in 1 file, 2 blocks",
+        "",
+        'error fragment-invalid  index.md:5  page "Home", hero, title: the heading is level 2. Write it with #.',
+        "error prop-missing  index.md:11  tip, to: the prop is missing. Add it to the block.",
+        "",
+      ].join("\n"),
+    });
   });
 
   test("skips node_modules under the default glob", () => {

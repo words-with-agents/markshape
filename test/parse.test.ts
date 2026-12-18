@@ -747,3 +747,20 @@ test("a link or an image claims its paragraph before a paragraph fragment does",
     { action: output.action, text: "See the route" },
   );
 });
+
+test("a check gets the file of the block, on a prop and in a nested block too", () => {
+  const seen: unknown[] = [];
+  const note = (_: unknown, source: { file?: string }): boolean => seen.push(source.file) > 0;
+  const Step = m.pipe(
+    m.block("step", { props: { id: m.pipe(m.string(), m.check(note, "")) } }),
+    m.check(note, ""),
+  );
+  const Guide = m.pipe(m.block("guide", { fragments: { step: Step } }), m.check(note, ""));
+  const step: m.Node = { type: "block", attrs: { name: "step", props: { id: "a" } }, children: [] };
+
+  m.safeParse(Guide, { name: "guide", props: {}, children: [step], file: "guides/a.md" });
+  expect(seen).toEqual(["guides/a.md", "guides/a.md", "guides/a.md"]);
+  // A block that no file holds, such as one a model streams, has none.
+  m.safeParse(Guide, { name: "guide", props: {}, children: [step] });
+  expect(seen.slice(3)).toEqual([undefined, undefined, undefined]);
+});
