@@ -1,0 +1,14 @@
+{
+  "root": "TrailCard",
+  "program": [
+    "root = TrailCard(\"Marmot Ridge\", [{label: \"Distance\", value: \"**8** km\"}], [note], \"/routes/marmot-ridge\", \"outline\")",
+    "note = Markdown(\"Bring water.\")"
+  ],
+  "args": {
+    "title": "Marmot Ridge",
+    "stats": [{ "label": "Distance", "value": "**8** km" }],
+    "body": "Bring water.",
+    "href": "/routes/marmot-ridge",
+    "variant": "outline"
+  }
+}
