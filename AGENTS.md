@@ -1,13 +1,13 @@
 # markshape
 
-markshape lets the author of a Markdown component describe it once: one schema checks the Markdown (Comark fences, plain Markdown files, front matter), types the Vue, React or Svelte props, writes the agent instructions and writes Markdown back from data. `SPEC.md` is the contract: the signatures, the neutral node model and the numbered scenarios with the test file that proves each. The core is built. The adapter and renderer entries still export types only, and the bin answers `--version` and nothing else.
+markshape lets the author of a Markdown component describe it once: one schema checks the Markdown (Comark fences, plain Markdown files, front matter), types the Vue, React or Svelte props, writes the agent instructions and writes Markdown back from data. `SPEC.md` is the contract: the signatures, the neutral node model and the numbered scenarios with the test file that proves each. The core, the two adapters and the three renderers are built and tested together in `test/e2e.test.ts`. The bin answers `--version` and nothing else, and `src/schema.ts` holds the type of its `--json` output.
 
 ## Entries
 
-- `markshape` (`src/index.ts`): the core: atoms, `block`, `safeParse`, `write`, `library`.
-- `markshape/comark` (`src/comark.ts`): the adapter for Comark fences.
-- `markshape/markdown` (`src/markdown.ts`): the adapter for plain Markdown files and heading sections.
-- `markshape/vue`, `markshape/react`, `markshape/svelte` (`src/vue.ts`, `src/react.ts`, `src/svelte.ts`): the `Nodes` component and `Props<T>`.
+- `markshape` (`src/index.ts`): the core: atoms (`src/atoms.ts`), `block` (`src/block.ts`), `safeParse` (`src/parse.ts`), `write` (`src/write.ts`), `stringify` (`src/stringify.ts`), `library` (`src/prompt.ts`), `toJsonSchema` (`src/json-schema.ts`).
+- `markshape/comark` (`src/comark.ts`): the adapter for Comark fences. Its `read` is asynchronous, because Comark's parser is.
+- `markshape/markdown` (`src/markdown.ts`): the adapter for plain Markdown files and heading sections, on mdast and `yaml`.
+- `markshape/vue`, `markshape/react`, `markshape/svelte` (`src/vue.ts`, `src/react.ts`, `src/svelte.ts`): the `Nodes` component and `Props<T>`. All three draw through `src/draw.ts`; Svelte's component is `src/svelte/Nodes.svelte`.
 - `markshape/schema` (`src/schema.ts`): the shape of the CLI's `--json` output.
 - `markshape` bin (`src/cli.ts`): the command line, built to `dist/cli.mjs`.
 
@@ -27,6 +27,14 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - `pnpm lint:words` checks `README.md` only. The unit that adds `docs/` adds `docs/content` to it, `docs` to `pnpm-workspace.yaml` and `knip.jsonc`, and the `fmt` and `lint` ignores to `vite.config.ts`.
 - `src/svelte/Nodes.svelte` is not compiled: a plugin in `pack.plugins` copies it to `dist/svelte/` and points its `.ts` imports at the built `.mjs` files. It is plain JavaScript, because the app that compiles it does not see `src/types.ts`.
 - The core and the renderers run in a browser, although `pack.platform` is `node` (the `neutral` platform cannot resolve the bin's `node:` imports). `src/cli.ts` and what only it imports are the one place for `node:` modules.
+
+- `src/stringify.ts` and `src/attrs.ts` are in the core's import graph, because `write` prints its default fence with `stringify`. An import of `comark`, mdast or `yaml` in either puts a parser in every page; `test/package.test.ts` then fails on `src/` and on `dist/index.mjs`.
+- `test/package.test.ts` reads `dist/index.mjs`, so `pnpm test` alone fails on a checkout that was never built. `pnpm ready` builds first.
+- `Adapter.read` returns `Block[] | Promise<Block[]>`. Code that takes any adapter awaits it; only `markdown()` is typed as synchronous.
+- An item's children are block nodes: its text is in a paragraph, and a nested list sits beside it. Read an item, a cell, a heading or a paragraph through `inlineOf` in `src/nodes.ts`, never through `children` directly. `write` builds its items the same way.
+- A core test that builds nodes by hand proves nothing about what a parser gives. A change to what the core reads needs a case in `test/e2e.test.ts`, which goes through the real adapters.
+- `test/fixtures/` is not formatted, because tests name its lines. A fixture that an editor reformats on save moves them.
+- Do not merge `pnpm-lock.yaml` by hand. Take one side and run `pnpm install`.
 
 ## Quick checks
 

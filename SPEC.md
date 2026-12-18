@@ -65,7 +65,7 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 7. **Streaming.** With `{ partial: true }` a fragment that has not arrived is in `pending`, and the last node raises no issue. Without it the same block reports them. `test/partial.test.ts`
 8. **Standard Schema.** `TrailCard["~standard"].validate(block)` returns `{ value }` or `{ issues }`, and a Valibot or Zod prop validates and infers. `test/standard.test.ts`
 9. **JSON Schema.** `toJsonSchema` describes the props only: types, enums, defaults, required. `test/json-schema.test.ts`
-10. **Write.** `write(schema, data)` gives Markdown that parses back to `data`. `test/write.test.ts`
+10. **Write.** `write(schema, data)` gives Markdown that parses back to `data`, as a Comark fence or through the adapter it is given. `test/write.test.ts`, `test/e2e.test.ts`
 11. **Prompt.** `library([TrailCard]).prompt()` prints the heading, description, props, fragments with their limits, and the `example` written by `write`. An example that does not parse throws when `library` is called. The check runs on the block `write` builds, before an adapter prints it, since the core has no parser. `test/prompt.test.ts`
 12. **Comark.** `await comark().read(source)` returns every fence, nested ones included, with attributes as props and no line. An unclosed fence read with `partial` is `open`. `test/comark.test.ts`
 13. **Plain Markdown.** `markdown({ name }).read(source)` returns one block: front matter as props, the body as children, a line on every node. `test/markdown.test.ts`
@@ -74,7 +74,8 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 16. **Renderers.** `<Nodes of>` renders bold, links, code, lists and tables in Vue, React and Svelte, and a nested block through `components`. The three give the same HTML: an `html` node is shown as text, and a `javascript:` URL is left out of `href` and `src`. `test/vue.test.ts`, `test/react.test.ts`, `test/svelte.test.ts`
 17. **CLI check.** `markshape "docs/**/*.md"` prints one sentence per issue with `file:line` when known; `--json` prints a `Report` and nothing else. Exit 0 with no issues, 1 with issues, 2 when it cannot run. `test/cli.test.ts`
 18. **CLI prompt.** `markshape prompt trail-card` prints that block's instructions; an unknown name exits 2 and lists the known ones. `test/cli.test.ts`
-19. **The package.** Every `exports` entry has a `pack.entry`, and the core imports no parser and no framework. `test/package.test.ts`
+19. **The package.** Every `exports` entry has a `pack.entry`, and the core imports no parser and no framework, in `src/` and in the built `dist/index.mjs`. `test/package.test.ts`
+20. **End to end.** Source goes through an adapter and `safeParse` to the typed output: the trail card as a fence and as a file, sections, a skill file's front matter, a half-written fence, and `write` read back by both adapters. `test/e2e.test.ts`
 
 ## Shape
 
@@ -170,8 +171,10 @@ interface Report { schema: typeof REPORT_SCHEMA, files: number, blocks: number, 
 // markshape prompt [...blocks] [--config <path>]    no name prints every block
 ```
 
-- **The core** (`src/index.ts` and what it imports) depends on no parser and no framework. Adapters turn source into `Block`s; only they import `comark`, an mdast parser or `yaml`.
+- **The core** (`src/index.ts` and what it imports) depends on no parser and no framework. Adapters turn source into `Block`s; only they import `comark`, an mdast parser or `yaml`. `stringify` is part of the core and parses nothing, so `write` prints its default fence with it and never loads `markshape/comark`.
+- **`write`** prints a text prop as `key="…"`, `true` as a bare `key`, and a number, `false`, a list or an object as `:key="…"` with JSON inside, which the Comark adapter reads back as the same value. The Markdown adapter writes props as YAML front matter.
 - **The Comark adapter** reads a finished file as written and runs Comark's auto-close only with `partial`. A fence named like an HTML tag (`::a`, `::code`) reads as that tag, because Comark's tree does not tell them apart.
+- **An issue's line** is the line of the list item or table row it is in, else of the fragment's node, else of the block. The Markdown adapter gives every node a line and the Comark adapter gives none.
 - **Messages** are built by the core: block name, its label (the first heading, else a `title` prop), the path in words, what is wrong, the fix. `pattern` and `custom` supply their own fix.
 - **The renderers** share `src/draw.ts`, which turns nodes into tags as plain data, so each binding only creates elements. A block with no entry in `components` renders its content. `markshape/svelte` ships `Nodes.svelte` as source, which the app compiles with its own Svelte.
 - **`partial`** holds back `fragment-missing` and `prop-missing` into `pending`, and every issue on the block's last node. `success` is `false` while anything is pending. The option alone decides, whatever `open` says: pass `{ partial: block.open }` to hold back only the block still being written.
