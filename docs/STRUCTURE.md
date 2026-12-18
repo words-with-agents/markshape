@@ -24,7 +24,7 @@ The sidebar has two sections, `guide/` and `integrations/`. The pages of `guide/
 | `guide/index.md` | entry | Start | The problem, the trail card and its schema, what one schema gives, and when to use MDX, Markdoc or a validator alone. |
 | `guide/installation.md` | quick start | Start | Four steps: install, write the schema, read a fence and see one issue, fix it. |
 | `guide/agents.md` | guide | Start | The prompt, printing the instructions, a check script, the command with the skill, and the write and check loop. |
-| `guide/schemas.md` | concept | Concepts | Blocks, props, fragments, the claiming rule, variants, nested blocks, block checks and `m.frontmatter`. The claiming rule is here and nowhere else. |
+| `guide/schemas.md` | concept | Concepts | Blocks, props, fragments, the claiming rule, variants, nested blocks, block checks, the labels for an editor (`title` and `m.meta`) and `m.frontmatter`. The claiming rule is here and nowhere else. |
 | `guide/renderers.md` | guide | Tasks | `InferOutput`, one component per framework with `propsOf` for a Vue single-file component, `Nodes` with `components`, and `Props` per entry. |
 | `guide/prompt.md` | guide | Tasks | `prompt()` output, `example`, `only`, the adapter option and variants. |
 | `guide/writing.md` | guide | Tasks | `write` with both adapters, props that are not strings, and `stringify`. |

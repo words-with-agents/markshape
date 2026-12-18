@@ -416,6 +416,61 @@ stage "Marmot Ridge", to: Write a `to` above 12.
 
 Every check runs, so a check that depends on an earlier one must test for it itself. A check that throws does not stop the read: it is a `check` issue that names the check by its `id`, as in ``stage "Marmot Ridge": the check `in-order` threw "no stage".`` The result of `m.pipe` is still a block: `safeParse`, `write`, `library` and the renderers take it.
 
+## Labels for an editor
+
+An editor that lists blocks in an insert menu and draws a form for their props needs a label and a help text for each. A block takes `title` beside `description`, and so does each shape of a variant. A prop or a fragment takes them from `m.meta` in its pipe:
+
+```ts [stage.ts]
+const Stage = m.block("stage", {
+  title: "Stage",
+  description: "One day of a route.",
+  props: {
+    day: m.pipe(
+      m.number(),
+      m.integer(),
+      m.meta({
+        title: "Day",
+        description: "The day of the route, counted from 1.",
+        examples: [3],
+        widget: "stepper",
+      }),
+    ),
+  },
+  fragments: {
+    title: m.pipe(m.heading(), m.meta({ title: "Name" })),
+  },
+});
+
+console.log(m.toJsonSchema(Stage).properties);
+```
+
+```txt [Output]
+{
+  day: {
+    type: 'integer',
+    title: 'Day',
+    description: 'The day of the route, counted from 1.',
+    examples: [ 3 ],
+    'x-meta': { widget: 'stepper' }
+  }
+}
+```
+
+`m.meta` takes `title`, `description`, `placeholder`, `examples`, `icon`, `group`, `widget` and any key of your own. It checks nothing: `m.safeParse` reads the same block with and without it. In the [JSON Schema](/guide/standard-schema#json-schema), `title`, `description` and `examples` are the keywords of those names and every other key is under `x-meta`. The [agent instructions](/guide/prompt) print the title of the block and one line per labelled prop or fragment:
+
+```md
+### `::stage` (Stage)
+One day of a route.
+Props: `day` (whole number).
+Fragments: heading (`title`).
+`day` (Day): The day of the route, counted from 1. For example `3`.
+`title` (Name)
+```
+
+A schema is data, so an editor also reads the labels from it: `Stage.title`, `Stage.description`, and the action `{ kind: "action", type: "meta", meta }` in the `pipe` of an atom. A fragment has no JSON form, so that is where its labels are.
+
+On a block, `m.meta` holds the other keys, as in `m.pipe(m.block("stage", {…}), m.meta({ icon: "i-lucide-flag", group: "Routes" }))`. A `title` or a `description` there throws a `TypeError`, because the shape has a key for each. A block made with `m.variant` or `m.frontmatter` has no shape of its own, so its `m.meta` takes them too.
+
 ## Front matter alone
 
 `m.frontmatter(props)` is a schema that reads the props and never the Markdown, so it has no `body`. It is for a file whose YAML has rules and whose body is free. See [Front matter](/integrations/frontmatter).

@@ -27,7 +27,7 @@ What: What an atom reads from the inline content inside a fragment, such as the 
 What: One small function that describes a prop, a fragment, a part or a limit, such as `heading()` or `maxWords()`.
 
 ## Action
-What: A limit added to an atom with `pipe()`, such as `minLength(1)`.
+What: A step added to an atom with `pipe()`: a limit such as `minLength(1)`, or `meta()`, which holds labels and checks nothing.
 
 ## Variant
 What: A block whose shape depends on the value of one prop.

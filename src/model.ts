@@ -45,10 +45,33 @@ export interface Action<Input> {
   readonly "~input"?: ((value: Input) => void) | undefined;
 }
 
+/**
+ * What an editor shows for a prop, a fragment or a block: set by `meta`, and never read by
+ * `safeParse`. Any other key is the consumer's own.
+ */
+export interface Meta {
+  /** The label of the field. */
+  readonly title?: string;
+  /** The help text under it. */
+  readonly description?: string;
+  /** What an empty input shows. */
+  readonly placeholder?: string;
+  /** Values that are valid, for an agent or a suggestion list. */
+  readonly examples?: readonly unknown[];
+  readonly icon?: string;
+  /** The heading it is listed under, in a props panel or an insert menu. */
+  readonly group?: string;
+  /** A hint for the input to draw. markshape defines no widget names. */
+  readonly widget?: string;
+  readonly [key: string]: unknown;
+}
+
 /** `richText()` as a prop is one line of Markdown, read as `Nodes`. */
 export type Prop = Scalar<unknown> | Atom<"richText", unknown> | StandardSchemaV1;
 
 export interface Shape {
+  /** The label an editor shows for the block. */
+  readonly title?: string;
   readonly description?: string;
   readonly props?: Readonly<Record<string, Prop>>;
   /**
@@ -80,6 +103,7 @@ export interface BlockSchema<
   /** `"frontmatter"` for a schema that reads the props and ignores the Markdown. */
   readonly type: "block" | "frontmatter";
   readonly name: N;
+  readonly title?: string;
   readonly description?: string;
   readonly props: Readonly<Record<string, Prop>>;
   readonly fragments: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
@@ -192,7 +216,8 @@ export interface AtomView extends Atom<Kind, unknown> {
   readonly options?: readonly string[];
   readonly shape?: Readonly<Record<string, Part<unknown>>>;
   readonly separator?: string;
-  readonly part?: Part<unknown>;
+  /** A list's part is a block schema when each item is read as that block. */
+  readonly part?: Part<unknown> | BlockSchema;
   readonly depth?: number;
   readonly ordered?: boolean;
   readonly columns?: Readonly<Record<string, Part<unknown>>>;
@@ -238,11 +263,33 @@ export interface ActionView extends Action<never> {
   /** The `rule` of the issue a `regex`, `check` or `missing` raises. */
   readonly id?: string;
   readonly path?: readonly (string | number)[] | ((value: never) => readonly (string | number)[]);
+  /** What a `meta` holds. */
+  readonly meta?: Meta;
+}
+
+/**
+ * The labels of an atom, a shape or a block: every `meta` of its pipe as one object, a later one
+ * first, over the `title` and the `description` of a shape.
+ */
+export function metaOf(owner: Pick<Shape, "title" | "description" | "pipe">): Meta {
+  const actions: readonly ActionView[] = owner.pipe ?? [];
+  return Object.assign(
+    {},
+    owner.title === undefined ? undefined : { title: owner.title },
+    owner.description === undefined ? undefined : { description: owner.description },
+    ...actions.map((action) => action.meta),
+  );
 }
 
 /** The schemas of the nested blocks a fragment claims. */
 export function nestedOf(atom: AtomView): readonly BlockSchema[] {
   return atom.schemas ?? (atom.schema ? [atom.schema] : []);
+}
+
+/** The block schema each item of a list is read by, for `list(Step)` and for `array(list(Step))`. */
+export function itemSchemaOf(atom: AtomView): BlockSchema | undefined {
+  const list = atom.type === "array" && atom.item ? view(atom.item) : atom;
+  return list.type === "list" && list.part ? view(list.part).schema : undefined;
 }
 
 /** A block schema placed in `fragments` reads as the fragment that claims one nested block. */

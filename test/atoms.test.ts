@@ -850,3 +850,43 @@ test("array refuses rich text and another array when the schema is built", () =>
   );
   expect(() => m.array(m.array(m.string()))).toThrow(TypeError);
 });
+
+test("meta is data on the schema and changes nothing that is read", () => {
+  const label = m.meta({ title: "Link", description: "The page the card opens.", group: "Card" });
+  const href = m.optional(m.pipe(m.string(), m.url(), label));
+  const Card = m.block("card", {
+    title: "Card",
+    description: "A link with a name.",
+    props: { href },
+    fragments: { title: m.pipe(m.heading(), m.maxLength(40), m.meta({ title: "Name" })) },
+  });
+
+  expect(label).toEqual({
+    kind: "action",
+    type: "meta",
+    meta: { title: "Link", description: "The page the card opens.", group: "Card" },
+  });
+  expect(Object.isFrozen(label) && Object.isFrozen(label.meta)).toBe(true);
+  expect(Card.title).toBe("Card");
+  expect(Card.props.href).toBe(href);
+  expect(href.pipe?.at(-1)).toBe(label);
+  expect(m.safeParse(Card, block("card", { href: "/a" }, heading("Marmot Ridge")))).toMatchObject({
+    success: true,
+    output: { href: "/a", title: "Marmot Ridge" },
+    issues: [],
+  });
+  expect(
+    m.safeParse(Card, block("card", { href: "javascript:x" }, heading("Marmot Ridge"))).issues,
+  ).toMatchObject([{ code: "url" }]);
+});
+
+test("the title and the description of a block are written in its shape, never in its pipe", () => {
+  const error = new TypeError(
+    "The title and the description of a block are keys of its shape. Write `title` beside `props`, and keep `meta` for the other keys.",
+  );
+
+  expect(() => m.pipe(m.block("card", {}), m.meta({ title: "Card" }))).toThrow(error);
+  expect(() => m.pipe({ props: {} }, m.meta({ description: "A card." }))).toThrow(error);
+  expect(m.pipe(m.block("card", {}), m.meta({ icon: "i-lucide-square" })).pipe).toHaveLength(1);
+  expect(m.pipe(m.frontmatter({}), m.meta({ title: "Post" })).pipe).toHaveLength(1);
+});

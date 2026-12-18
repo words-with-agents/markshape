@@ -615,14 +615,19 @@ test("landing prompt: a quote, a list of tools, an optional table and free prose
 
 // MDX sites, written as the Comark a migration gives
 
+const ListStep = m.block("step", {
+  fragments: { text: m.paragraph(), code: m.optional(m.code()) },
+});
 const ListSteps = m.block("steps", {
-  fragments: { steps: m.list(m.richText(), { ordered: true }) },
+  fragments: { steps: m.list(ListStep, { ordered: true }) },
 });
 
-test.fails("G6 starlight steps: the code block inside a step is in the output (U9)", async () => {
+test("starlight steps: the code block inside a step is in the output", async () => {
   const result = m.safeParse(ListSteps, await fence("starlight-steps.md", "steps"));
 
+  expect(result.issues).toEqual([]);
   expect(result.output.steps).toHaveLength(2);
+  expect(result.output.steps?.[0]?.code).toMatchObject({ lang: "ts" });
   expect(JSON.stringify(result.output)).toContain("YOUR_APP_ID");
 });
 
@@ -911,8 +916,17 @@ test("task list: the text of each task, and its box through the nodes", () => {
   expect(list?.children?.map((item) => item.attrs?.checked)).toEqual([true, true, false]);
 });
 
-test.fails("G6 task list: whether a task is ticked is in the output (U9)", () => {
-  const result = m.safeParse(Checklist, file("task-list.md", "checklist"));
+test("task list: whether a task is ticked is in the output", () => {
+  const Task = m.block("task", {
+    props: { checked: m.boolean() },
+    fragments: { text: m.paragraph(m.text()) },
+  });
+  const Tasks = m.block("checklist", {
+    fragments: { title: m.heading(m.text(), { depth: 2 }), tasks: m.list(Task) },
+  });
+  const result = m.safeParse(Tasks, file("task-list.md", "checklist"));
+
+  expect(result.issues).toEqual([]);
 
   expect(result.output.tasks).toEqual([
     { checked: true, text: "Update the changelog" },

@@ -18,6 +18,7 @@ import {
 import {
   byFragment,
   nestedOf,
+  shapesOf,
   variantOptions,
   view,
   type ActionView,
@@ -59,6 +60,7 @@ const CODE_TITLE = /(?:^|\s)(?:title|filename)=(["'])(.*?)\1/;
 const CODE_SPANS = /(?:^|\s|\])\{([\d,\s-]+)\}/;
 const EMPTY_ISSUES: Issue[] = [];
 const EMPTY_PENDING: string[] = [];
+const ADD_PROP = "Add it to the block.";
 
 /** What a fragment read. `whole` is false when an item was dropped, so its limits would miscount. */
 interface Read {
@@ -270,16 +272,9 @@ function readProps(
   const missing = (key: string, atom?: AtomView): void => {
     if (partial) return addPending(key);
     const { fix, rule } = atom ? ownMissing(atom) : {};
-    emit(
-      "prop-missing",
-      propPlace,
-      "the prop is missing.",
-      fix ?? "Add it to the block.",
-      undefined,
-      {
-        rule,
-      },
-    );
+    emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, {
+      rule,
+    });
   };
 
   if (unbound.size > 0) {
@@ -1042,6 +1037,7 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
     const value = readPart(part, inlineOf(node), place, emit);
     return value === undefined ? undefined : { value, whole: true };
   }
+  if (part?.schema) return readItemBlocks(part.schema, node, place, emit);
   if (part) {
     const kept: unknown[] = [];
     let total = 0;
@@ -1101,6 +1097,54 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
     return inner && { value: figure(atom.type, inner), whole: true };
   }
   return { value: node.children ?? [], whole: true };
+}
+
+/**
+ * Each item of a list read as a block: what it holds is the block's content, and its task box the
+ * prop `checked`, for a schema that names it. Its issues are told from the list.
+ */
+function readItemBlocks(schema: BlockSchema, list: Node, place: Place, emit: Emit): Read {
+  const boxed = shapesOf(schema).some((shape) => Object.hasOwn(shape.props ?? {}, "checked"));
+  const kept: unknown[] = [];
+  let whole = true;
+  for (const item of list.children ?? []) {
+    if (item.type !== "item") continue;
+    const checked = item.attrs?.checked;
+    const inner = readBlock(
+      schema,
+      {
+        name: schema.name,
+        props: boxed && typeof checked === "boolean" ? { checked } : {},
+        children: item.children ?? [],
+        line: item.line,
+      },
+      false,
+      true,
+    );
+    const words = `${place.words} item ${kept.length + 1}`;
+    for (const found of inner.issues) {
+      // An item has no attribute to add: the box is the one way to write the prop.
+      const noBox =
+        found.code === "prop-missing" && found.path.length === 1 && found.fix === ADD_PROP;
+      emit(
+        found.code,
+        {
+          path: [...place.path, kept.length, ...found.path],
+          words: found.where === "" ? words : `${words}, ${found.where}`,
+          node: item,
+          line: found.line,
+        },
+        noBox ? "the item has no task box." : found.problem,
+        noBox ? "Start it with [ ] or [x]." : found.fix,
+        found.received,
+        found,
+      );
+    }
+    whole &&= inner.issues.length === 0;
+    // What is valid in an item stays, as in a nested block: its issues say what is not.
+    kept.push(inner.output);
+  }
+  return { value: kept, whole };
 }
 
 /** `1,3-4` as `[1, 3, 4]`. */

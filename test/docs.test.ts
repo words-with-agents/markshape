@@ -593,6 +593,52 @@ test("a block is a Standard Schema, a prop takes one, and the props have a JSON 
   ]);
 });
 
+test("a title and meta label a block for an editor", () => {
+  const Stage = m.block("stage", {
+    title: "Stage",
+    description: "One day of a route.",
+    props: {
+      day: m.pipe(
+        m.number(),
+        m.integer(),
+        m.meta({
+          title: "Day",
+          description: "The day of the route, counted from 1.",
+          examples: [3],
+          widget: "stepper",
+        }),
+      ),
+    },
+    fragments: {
+      title: m.pipe(m.heading(), m.meta({ title: "Name" })),
+    },
+  });
+
+  expect(m.toJsonSchema(Stage).properties).toEqual({
+    day: {
+      type: "integer",
+      title: "Day",
+      description: "The day of the route, counted from 1.",
+      examples: [3],
+      "x-meta": { widget: "stepper" },
+    },
+  });
+  expect(m.prompt([Stage])).toBe(
+    [
+      "### `::stage` (Stage)",
+      "One day of a route.",
+      "Props: `day` (whole number).",
+      "Fragments: heading (`title`).",
+      "`day` (Day): The day of the route, counted from 1. For example `3`.",
+      "`title` (Name)",
+    ].join("\n"),
+  );
+  expect(Stage.title).toBe("Stage");
+  expect(
+    m.pipe(m.block("stage", {}), m.meta({ icon: "i-lucide-flag", group: "Routes" })).pipe,
+  ).toHaveLength(1);
+});
+
 test("split reads one block per section", () => {
   const Question = m.block("question", {
     fragments: {
@@ -1526,5 +1572,40 @@ test("a leg takes a binding, a flag that is off, one kind of nested block and it
   const [nested] = await comark().read("::plain\nText.\n\n:::tip\nSnow.\n:::\n::");
   expect(m.safeParse(none, nested!).issues.map(({ message }) => message)).toEqual([
     "plain, body: the tip block is not one this block takes. Remove it: this block takes no nested block.",
+  ]);
+});
+
+test("atoms: a list of a block schema reads what each item holds", async () => {
+  const Step = m.block("step", {
+    props: { checked: m.optional(m.boolean()) },
+    fragments: { text: m.paragraph(m.text()), code: m.optional(m.code()) },
+  });
+  const Guide = m.block("guide", { fragments: { steps: m.list(Step) } });
+  const source = [
+    "::guide",
+    "- [x] Create the config file.",
+    "",
+    "  ```ts",
+    "  export default {};",
+    "  ```",
+    "- [ ] Pass its path to the plugin.",
+    "::",
+  ].join("\n");
+  const steps = [
+    {
+      checked: true,
+      text: "Create the config file.",
+      code: { lang: "ts", value: "export default {};" },
+    },
+    { checked: false, text: "Pass its path to the plugin." },
+  ];
+
+  expect(m.safeParse(Guide, await one(source))).toMatchObject({ success: true, output: { steps } });
+  expect(m.write(Guide, { steps })).toBe(source);
+  expect(
+    m.safeParse(Guide, await one("::guide\n- Create it.\n- > Pass it.\n::")).issues,
+  ).toMatchObject([
+    { path: ["steps", 1, "text"], where: "steps item 2, text" },
+    { path: ["steps", 1] },
   ]);
 });
