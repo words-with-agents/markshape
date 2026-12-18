@@ -92,8 +92,10 @@
     "publint": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:",
+    "valibot": "catalog:",
     "vite-doctor": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "zod": "catalog:"
   },
   "peerDependencies": {
     "comark": "^0.10.1"
