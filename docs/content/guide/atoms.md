@@ -64,6 +64,7 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 | `m.heading(part?, options?)` | a heading | the part, `m.text()` by default | `m.heading(m.text(), { depth: 2 })` |
 | `m.paragraph(part?)` | a paragraph | the part, `m.richText()` by default | `m.paragraph(m.text())` |
 | `m.list(part?, options?)` | a list | one part per item, `m.richText()` by default | `m.list(m.text(), { ordered: true })` |
+| `m.list(schema, options?)` | a list | one output of the block schema per item. See [items with content](#items-with-content) | `m.list(Step, { ordered: true })` |
 | `m.table(columns, options?)` | a table | one object per body row | `m.table({ item: m.text(), grams: m.number() })` |
 | `m.code(options?)` | a code block | `{ lang, meta, value }`, with `filename` and `highlights` when the info line has them | `m.code({ lang: ["ts", "js"] })` |
 | `m.image()` | a paragraph holding one image | `{ src, alt, title? }` | `photo: m.image()` |
@@ -85,6 +86,44 @@ A fragment claims one top-level node of the block. [Schemas](/guide/schemas#the-
 - `m.table` takes `{ rest }`, a part for the columns no key names.
 
 A code block written as `` ```ts [src/a.ts] {2,4-5} `` also returns `filename: "src/a.ts"` and `highlights: [2, 4, 5]`. The file name can sit anywhere in the info line, or be written as `title="src/a.ts"` or `filename="src/a.ts"`. [Schemas](/guide/schemas#nested-blocks) shows nested blocks.
+
+### Items with content
+
+A part reads the one paragraph of an item. A step with a code block under its sentence, or a task with a box, needs more, so `m.list` also takes a block schema and reads each item as that block:
+
+```ts
+const Step = m.block("step", {
+  props: { checked: m.optional(m.boolean()) },
+  fragments: { text: m.paragraph(m.text()), code: m.optional(m.code()) },
+});
+const Guide = m.block("guide", { fragments: { steps: m.list(Step) } });
+```
+
+````md
+::guide
+- [x] Create the config file.
+
+  ```ts
+  export default {};
+  ```
+- [ ] Pass its path to the plugin.
+::
+````
+
+```txt [Output]
+{
+  steps: [
+    {
+      checked: true,
+      text: 'Create the config file.',
+      code: { lang: 'ts', value: 'export default {};' }
+    },
+    { checked: false, text: 'Pass its path to the plugin.' }
+  ]
+}
+```
+
+What an item holds fills the fragments of the schema, by the same [claiming rule](/guide/schemas#the-claiming-rule) as a block. `checked` is the one prop an item has: the box of a task list, `[x]` or `[ ]`. An issue inside an item is placed under its index, as in `steps item 2, text`, and the item stays in the output with the keys that are sound.
 
 ### Tables
 

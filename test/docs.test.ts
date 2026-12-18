@@ -1489,3 +1489,38 @@ test("a leg takes a binding, a flag that is off, one kind of nested block and it
     "plain, body: the tip block is not one this block takes. Remove it: this block takes no nested block.",
   ]);
 });
+
+test("atoms: a list of a block schema reads what each item holds", async () => {
+  const Step = m.block("step", {
+    props: { checked: m.optional(m.boolean()) },
+    fragments: { text: m.paragraph(m.text()), code: m.optional(m.code()) },
+  });
+  const Guide = m.block("guide", { fragments: { steps: m.list(Step) } });
+  const source = [
+    "::guide",
+    "- [x] Create the config file.",
+    "",
+    "  ```ts",
+    "  export default {};",
+    "  ```",
+    "- [ ] Pass its path to the plugin.",
+    "::",
+  ].join("\n");
+  const steps = [
+    {
+      checked: true,
+      text: "Create the config file.",
+      code: { lang: "ts", value: "export default {};" },
+    },
+    { checked: false, text: "Pass its path to the plugin." },
+  ];
+
+  expect(m.safeParse(Guide, await one(source))).toMatchObject({ success: true, output: { steps } });
+  expect(m.write(Guide, { steps })).toBe(source);
+  expect(
+    m.safeParse(Guide, await one("::guide\n- Create it.\n- > Pass it.\n::")).issues,
+  ).toMatchObject([
+    { path: ["steps", 1, "text"], where: "steps item 2, text" },
+    { path: ["steps", 1] },
+  ]);
+});

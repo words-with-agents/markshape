@@ -197,3 +197,29 @@ test("checks the examples of a schema once, and refuses a wrong one on every cal
   expect(() => m.prompt([Wrong])).toThrow("The example of wrong does not parse.");
   expect(() => m.prompt([Wrong])).toThrow("The example of wrong does not parse.");
 });
+
+test("says what each item of a list of a block schema holds", () => {
+  const Task = m.block("task", {
+    props: { checked: m.boolean() },
+    fragments: { text: m.paragraph(), code: m.optional(m.code()) },
+  });
+  const Checklist = m.block("checklist", {
+    fragments: { tasks: m.pipe(m.list(Task), m.minLength(1)) },
+    example: { tasks: [{ checked: true, text: [{ type: "text", value: "Tag the release" }] }] },
+  });
+
+  expect(m.prompt([Checklist])).toBe(
+    [
+      "### `::checklist`",
+      "Fragments: at least 1 bullet items, each a `task` (`tasks`).",
+      "Inside each `task` item:",
+      "A task box, `[x]` or `[ ]` (`checked`).",
+      "Fragments, in this order: paragraph (`text`), optional code block (`code`).",
+      "```md",
+      "::checklist",
+      "- [x] Tag the release",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+});
