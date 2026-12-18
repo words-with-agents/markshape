@@ -51,6 +51,8 @@ export function frontmatter<P extends Record<string, Prop>>(
   >;
 }
 
+const EMPTY_RECORD: Readonly<Record<string, never>> = /* @__PURE__ */ Object.freeze({});
+
 function define<N extends string>(
   name: N,
   type: BlockSchema["type"],
@@ -58,14 +60,18 @@ function define<N extends string>(
 ): BlockSchema<N> {
   const variants = isVariant(shape) ? shape : undefined;
   const plain: Shape = isVariant(shape) ? {} : shape;
-  for (const one of variants ? variants.shapes : [plain]) {
+  const list = variants ? variants.shapes : [plain];
+  for (const one of list) {
     // The output is one flat object, so a name on both sides would hide one of the two values.
-    const fragments = one.fragments ?? {};
-    const clash = Object.keys(one.props ?? {}).find((key) => Object.hasOwn(fragments, key));
-    if (clash !== undefined) {
-      throw new TypeError(
-        `${name} uses "${clash}" for a prop and a fragment. Rename one: both land in the same object.`,
-      );
+    const props = one.props;
+    const fragments = one.fragments;
+    if (!props || !fragments) continue;
+    for (const key in props) {
+      if (Object.hasOwn(props, key) && Object.hasOwn(fragments, key)) {
+        throw new TypeError(
+          `${name} uses "${key}" for a prop and a fragment. Rename one: both land in the same object.`,
+        );
+      }
     }
   }
 
@@ -74,8 +80,8 @@ function define<N extends string>(
     type,
     name,
     ...(plain.description === undefined ? {} : { description: plain.description }),
-    props: Object.freeze({ ...plain.props }),
-    fragments: Object.freeze({ ...plain.fragments }),
+    props: plain.props ? Object.freeze({ ...plain.props }) : EMPTY_RECORD,
+    fragments: plain.fragments ? Object.freeze({ ...plain.fragments }) : EMPTY_RECORD,
     ...(plain.example === undefined ? {} : { example: plain.example }),
     ...(variants ? { variant: variants } : {}),
   });

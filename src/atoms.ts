@@ -19,8 +19,54 @@ import type {
 } from "./model.ts";
 import type { Nodes, Rest } from "./types.ts";
 
+const STRING: Scalar<string> = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "string" });
+const NUMBER: Scalar<number> = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "number" });
+const BOOLEAN: Scalar<boolean> = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "boolean" });
+const BOUND_ANY: Scalar<unknown> = /* @__PURE__ */ Object.freeze({
+  kind: "scalar",
+  type: "bound",
+  of: undefined,
+});
+const TEXT: Part<string> = /* @__PURE__ */ Object.freeze({ kind: "part", type: "text" });
+const INLINE: Part<Nodes> = /* @__PURE__ */ Object.freeze({ kind: "part", type: "inline" });
+const HEADING_DEFAULT: Fragment<string> = /* @__PURE__ */ Object.freeze({
+  kind: "fragment",
+  type: "heading",
+  part: TEXT,
+  depth: undefined,
+});
+const PARAGRAPH_DEFAULT: Fragment<Nodes> = /* @__PURE__ */ Object.freeze({
+  kind: "fragment",
+  type: "paragraph",
+  part: INLINE,
+});
+const LIST_DEFAULT: Fragment<Nodes[]> = /* @__PURE__ */ Object.freeze({
+  kind: "fragment",
+  type: "list",
+  part: INLINE,
+  ordered: undefined,
+});
+const CODE_DEFAULT = /* @__PURE__ */ Object.freeze({
+  kind: "fragment" as const,
+  type: "code" as const,
+  lang: undefined,
+});
+const IMAGE: Fragment<{ src: string; alt: string; title?: string }> = /* @__PURE__ */ Object.freeze(
+  { kind: "fragment", type: "image" },
+);
+const LINK: Fragment<{ href: string; text: string; title?: string }> =
+  /* @__PURE__ */ Object.freeze({ kind: "fragment", type: "link" });
+const QUOTE: Fragment<Nodes> = /* @__PURE__ */ Object.freeze({ kind: "fragment", type: "quote" });
+const REST_DEFAULT: Fragment<Rest> = /* @__PURE__ */ Object.freeze({
+  kind: "fragment",
+  type: "rest",
+  blocks: undefined,
+});
+const INTEGER: Action<number> = /* @__PURE__ */ Object.freeze({ kind: "action", type: "integer" });
+const URL_ACTION: Action<string> = /* @__PURE__ */ Object.freeze({ kind: "action", type: "url" });
+
 export function string(): Scalar<string> {
-  return Object.freeze({ kind: "scalar", type: "string" });
+  return STRING;
 }
 
 /**
@@ -28,12 +74,12 @@ export function string(): Scalar<string> {
  * decimal digits with an optional sign and fraction: `-3.5`, never `0x10`, `1e3` or `1,200`.
  */
 export function number(): Scalar<number> {
-  return Object.freeze({ kind: "scalar", type: "number" });
+  return NUMBER;
 }
 
 /** Reads `true`, `"true"`, `false` and `"false"`. A bare fence attribute is `true`. */
 export function boolean(): Scalar<boolean> {
-  return Object.freeze({ kind: "scalar", type: "boolean" });
+  return BOOLEAN;
 }
 
 export function picklist<const T extends string>(options: readonly T[]): Scalar<T> {
@@ -54,17 +100,19 @@ export function flag<O>(schema: Scalar<O>): Scalar<boolean | O> {
  * by it; without one, any value passes.
  */
 export function bound<O = unknown>(schema?: Scalar<O>): Scalar<O> {
+  // SAFETY: `BOUND_ANY` has output `unknown`, which matches the default `O = unknown` when no schema is passed.
+  if (schema === undefined) return BOUND_ANY as Scalar<O>;
   return Object.freeze({ kind: "scalar", type: "bound", of: schema });
 }
 
 /** The text of the inline content, marks dropped. */
 export function text(): Part<string> {
-  return Object.freeze({ kind: "part", type: "text" });
+  return TEXT;
 }
 
 /** The inline content as nodes, so bold and links reach the component. */
 export function inline(): Part<Nodes> {
-  return Object.freeze({ kind: "part", type: "inline" });
+  return INLINE;
 }
 
 /** Splits the inline content at the separator, `":"` by default: n keys split at the first n-1. */
@@ -84,10 +132,14 @@ export function heading<P extends Part<unknown> = Part<string>>(
   part?: P,
   options?: { depth?: 1 | 2 | 3 | 4 | 5 | 6 },
 ): Fragment<InferOutput<P>> {
+  if (part === undefined && options?.depth === undefined) {
+    // SAFETY: with no `part`, `P` defaults to `Part<string>`, matching `HEADING_DEFAULT`.
+    return HEADING_DEFAULT as Fragment<InferOutput<P>>;
+  }
   return Object.freeze({
     kind: "fragment",
     type: "heading",
-    part: part ?? text(),
+    part: part ?? TEXT,
     depth: options?.depth,
   });
 }
@@ -95,17 +147,25 @@ export function heading<P extends Part<unknown> = Part<string>>(
 export function paragraph<P extends Part<unknown> = Part<Nodes>>(
   part?: P,
 ): Fragment<InferOutput<P>> {
-  return Object.freeze({ kind: "fragment", type: "paragraph", part: part ?? inline() });
+  if (part === undefined) {
+    // SAFETY: with no `part`, `P` defaults to `Part<Nodes>`, matching `PARAGRAPH_DEFAULT`.
+    return PARAGRAPH_DEFAULT as Fragment<InferOutput<P>>;
+  }
+  return Object.freeze({ kind: "fragment", type: "paragraph", part });
 }
 
 export function list<P extends Part<unknown> = Part<Nodes>>(
   item?: P,
   options?: { ordered?: boolean },
 ): Fragment<InferOutput<P>[]> {
+  if (item === undefined && options?.ordered === undefined) {
+    // SAFETY: with no `item`, `P` defaults to `Part<Nodes>`, matching `LIST_DEFAULT`.
+    return LIST_DEFAULT as Fragment<InferOutput<P>[]>;
+  }
   return Object.freeze({
     kind: "fragment",
     type: "list",
-    part: item ?? inline(),
+    part: item ?? INLINE,
     ordered: options?.ordered,
   });
 }
@@ -165,26 +225,26 @@ export function code(options?: { lang?: string | readonly string[] }): Fragment<
   value: string;
 }> {
   const lang = options?.lang;
+  if (lang === undefined) return CODE_DEFAULT;
   return Object.freeze({
     kind: "fragment",
     type: "code",
-    lang:
-      lang === undefined ? undefined : Object.freeze(typeof lang === "string" ? [lang] : [...lang]),
+    lang: Object.freeze(typeof lang === "string" ? [lang] : [...lang]),
   });
 }
 
 /** A paragraph holding one image. */
 export function image(): Fragment<{ src: string; alt: string; title?: string }> {
-  return Object.freeze({ kind: "fragment", type: "image" });
+  return IMAGE;
 }
 
 /** A paragraph holding one link. */
 export function link(): Fragment<{ href: string; text: string; title?: string }> {
-  return Object.freeze({ kind: "fragment", type: "link" });
+  return LINK;
 }
 
 export function quote(): Fragment<Nodes> {
-  return Object.freeze({ kind: "fragment", type: "quote" });
+  return QUOTE;
 }
 
 /**
@@ -193,10 +253,11 @@ export function quote(): Fragment<Nodes> {
  */
 export function rest(options?: { blocks?: readonly string[] }): Fragment<Rest> {
   const blocks = options?.blocks;
+  if (blocks === undefined) return REST_DEFAULT;
   return Object.freeze({
     kind: "fragment",
     type: "rest",
-    blocks: blocks === undefined ? undefined : Object.freeze([...blocks]),
+    blocks: Object.freeze([...blocks]),
   });
 }
 
@@ -249,7 +310,7 @@ export function maxWords(value: number): Action<string | Nodes> {
 
 /** A whole number. */
 export function integer(): Action<number> {
-  return Object.freeze({ kind: "action", type: "integer" });
+  return INTEGER;
 }
 
 export function minValue(value: number): Action<number> {
@@ -274,7 +335,7 @@ export function pattern(
 
 /** `http`, `https`, `mailto` or a path. Never `javascript:`. */
 export function url(): Action<string> {
-  return Object.freeze({ kind: "action", type: "url" });
+  return URL_ACTION;
 }
 
 /**
