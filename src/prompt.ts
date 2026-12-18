@@ -25,6 +25,7 @@ export function prompt(
   options?: { only?: readonly string[]; adapter?: Adapter },
 ): string {
   for (const schema of blocks) {
+    if (sound.has(schema)) continue;
     for (const shape of shapesOf(schema)) {
       if (shape.example === undefined) continue;
       const result = safeParse(schema, toBlock(schema, shape.example));
@@ -33,12 +34,16 @@ export function prompt(
         `The example of ${schema.name} does not parse. ${result.issues[0]?.message ?? ""}`,
       );
     }
+    sound.add(schema);
   }
   return blocks
     .filter((schema) => !options?.only || options.only.includes(schema.name))
     .map((schema) => blockPrompt(schema, options?.adapter))
     .join("\n\n");
 }
+
+// A schema is frozen, so examples that parsed once parse on every later call.
+const sound = new WeakSet<BlockSchema>();
 
 function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string {
   // Only a Comark fence is written with colons; a file or a section goes by its plain name.

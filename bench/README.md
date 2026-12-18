@@ -80,7 +80,7 @@ Single-increment scaling across the 14.5 KB fence (alternating real tail token):
 | Define block schemas (10 / 50 / 100)                 |   20.9 / 96.3 / 189.4 µs |  19.2 / 85.0 / 165.3 µs |     **1.15x** |
 | `library()` validating examples (10 / 50 / 100)      | 124.3 / 572.1 / 1,078 µs | 65.6 / 281.0 / 540.9 µs |      **2.0x** |
 
-`library()` is gone since these numbers were taken: `prompt(blocks)` now validates the examples on each call, so the `prompt()` case in `bench/tools.bench.ts` measures both of those rows together.
+`library()` is gone since these numbers were taken: `prompt(blocks)` validates the examples of a schema the first time it sees it and not again, so the `prompt()` case in `bench/tools.bench.ts` measures the `library().prompt()` row.
 
 ### Reference: plain props validation (markshape vs Valibot vs Zod)
 

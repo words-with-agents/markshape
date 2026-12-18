@@ -180,3 +180,20 @@ test("says how many of a fragment an array takes", () => {
     ].join("\n"),
   );
 });
+
+test("checks the examples of a schema once, and refuses a wrong one on every call", () => {
+  let runs = 0;
+  const Counted = m.pipe(
+    m.block("counted", { fragments: { title: m.heading() }, example: { title: "Marmot Ridge" } }),
+    m.check(() => {
+      runs++;
+      return true;
+    }, "Never."),
+  );
+  const Wrong = m.block("wrong", { fragments: { title: m.heading() }, example: {} });
+
+  expect(m.prompt([Counted])).toBe(m.prompt([Counted]));
+  expect(runs).toBe(1);
+  expect(() => m.prompt([Wrong])).toThrow("The example of wrong does not parse.");
+  expect(() => m.prompt([Wrong])).toThrow("The example of wrong does not parse.");
+});
