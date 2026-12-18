@@ -144,6 +144,7 @@ The table reads as `[{ item: "Tent", grams: 1200 }]`, the code block as `{ lang:
 | `m.optional(atom, fallback)` | a missing value reads as the fallback | `m.optional(m.boolean(), false)` |
 | `m.pipe(atom, ...actions)` | adds limits to an atom | `m.pipe(m.string(), m.url())` |
 | `m.pipe(block, ...actions)` | adds checks to a whole block | [Block checks](/guide/schemas#block-checks) |
+| `m.pipe(shape, ...actions)` | adds checks to one shape of a variant | [Variants](/guide/schemas#variants) |
 
 Actions run on a value that is there, so an optional atom takes them too.
 

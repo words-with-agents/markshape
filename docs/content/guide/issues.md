@@ -6,7 +6,7 @@ navigation.group: Lookup
 icon: i-lucide-circle-alert
 ---
 
-`m.safeParse(schema, block)` never throws. It returns the output it could read and one issue per problem.
+`m.safeParse(schema, block)` never throws. It returns the output it could read and one issue per problem. A check of yours that throws is one of them, with the code `custom`.
 
 ```ts
 const result = m.safeParse(TrailCard, block);

@@ -90,6 +90,9 @@ The readers of `diff`, `chart` and `screenshot` each do one thing a flat block w
 | --- | --- | --- |
 | `diff` | compares its two code blocks | two [`m.code()`](/guide/atoms#fragments) fragments and a [block check](/guide/schemas#block-checks) |
 | `chart` | takes any column as a series | [`m.table(columns, { rest })`](/guide/atoms#fragments) |
+| `chart` | reads a `vega-lite` code block as another kind of chart | [`m.variant("spec", shapes)`](/guide/schemas#variants), each shape with its own checks |
+| `chart` | checks each cell of the columns `y` names | a [check that returns a list](/guide/atoms#actions), one issue per cell |
+| `compare` | compares its two screenshots, sound or not | a [block check](/guide/schemas#block-checks) over [`m.children(Screenshot)`](/guide/schemas#nested-blocks) |
 | `screenshot` | reads one `annotation` fence per mark | [`m.children(Annotation)`](/guide/schemas#nested-blocks) |
 
 This is the diff block, with one of its rules:

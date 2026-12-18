@@ -1149,3 +1149,55 @@ test("atoms and issues: the number actions and the flag read as the pages say", 
     'size, line: "0x10" is not a number. Write a number such as 8.',
   ]);
 });
+
+test("schemas: a variant on a fragment, with a check on one shape", async () => {
+  const Chart = m.block(
+    "chart",
+    m.variant("spec", [
+      m.pipe(
+        {
+          props: { title: m.optional(m.string()) },
+          fragments: { spec: m.code({ lang: "vega-lite" }) },
+        },
+        m.custom(
+          ({ spec }) => spec.value.trim().startsWith("{"),
+          "Write the spec as one JSON object.",
+          { path: ["spec"] },
+        ),
+      ),
+      {
+        props: { type: m.optional(m.picklist(["bar", "line"])) },
+        fragments: { data: m.table({}, { rest: m.text() }) },
+      },
+    ]),
+  );
+
+  expect(await issuesOf(Chart, "::chart\n```vega-lite\n[1]\n```\n::")).toEqual([
+    'custom ["spec"] chart, spec: Write the spec as one JSON object.',
+  ]);
+  expect(
+    await issuesOf(Chart, '::chart{type="bar"}\n| day | km |\n| --- | --- |\n| Mon | 8 |\n::'),
+  ).toEqual([]);
+});
+
+test("schemas: a check that throws is an issue that names it", () => {
+  const Stage = m.pipe(
+    m.block("stage", { fragments: { title: m.heading() } }),
+    m.custom(
+      (): boolean => {
+        throw new Error("no stage");
+      },
+      "Never.",
+      { id: "in-order" },
+    ),
+  );
+  const title: m.Node = {
+    type: "heading",
+    attrs: { depth: 2 },
+    children: [{ type: "text", value: "Marmot Ridge" }],
+  };
+
+  expect(
+    m.safeParse(Stage, { name: "stage", props: {}, children: [title] }).issues[0]?.message,
+  ).toContain('stage "Marmot Ridge": the check `in-order` threw "no stage".');
+});

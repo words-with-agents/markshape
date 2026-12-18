@@ -114,6 +114,39 @@ export const Notice = m.block(
 notice "Hi", type: "party" matches no variant. Write "closed", "weather" or "tip".
 ```
 
+A variant on a fragment needs no prop. This chart is drawn from its table, unless it holds a `vega-lite` code block:
+
+```ts [chart.ts]
+import * as m from "markshape";
+
+export const Chart = m.block(
+  "chart",
+  m.variant("spec", [
+    m.pipe(
+      {
+        props: { title: m.optional(m.string()) },
+        fragments: { spec: m.code({ lang: "vega-lite" }) },
+      },
+      m.custom(
+        ({ spec }) => spec.value.trim().startsWith("{"),
+        "Write the spec as one JSON object.",
+        { path: ["spec"] },
+      ),
+    ),
+    {
+      props: { type: m.optional(m.picklist(["bar", "line"])) },
+      fragments: { data: m.table({}, { rest: m.text() }) },
+    },
+  ]),
+);
+```
+
+`m.pipe(shape, ...actions)` gives one shape checks of its own. They see the output of that shape and run only when it is the one read, so a spec that holds a list gets one sentence and a chart with a table gets none:
+
+```txt
+chart, spec: Write the spec as one JSON object.
+```
+
 ## Nested blocks
 
 A block can hold other blocks. `m.child(schema)` reads the first nested block with the schema's name and `m.children(schema)` reads all of them, each with its own props and fragments.
@@ -200,7 +233,7 @@ stage "Marmot Ridge", to: Write a `to` above 12.
 
 `::stage{from="12"}` gives the missing `to` alone. A check that destructures its argument reads every key it names, so write `(stage) => …` when a check can answer from the first key.
 
-Every check runs, so a check that depends on an earlier one must test for it itself. The result of `m.pipe` is still a block: `safeParse`, `write`, `library` and the renderers take it.
+Every check runs, so a check that depends on an earlier one must test for it itself. A check that throws does not stop the read: it is a `custom` issue that names the check by its `id`, as in ``stage "Marmot Ridge": the check `in-order` threw "no stage".`` The result of `m.pipe` is still a block: `safeParse`, `write`, `library` and the renderers take it.
 
 ## Front matter alone
 
