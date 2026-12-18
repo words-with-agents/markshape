@@ -348,3 +348,128 @@ test("a file fills two fragments of one kind in order, and a missing one says th
     ],
   ]);
 });
+
+test("what an item holds after its paragraph is an issue in both adapters, and never lost in silence", async () => {
+  const Steps = m.block("steps", { fragments: { steps: m.list(m.text(), { ordered: true }) } });
+  const source = [
+    "1. Fill the bottles",
+    "",
+    "   ```sh",
+    "   fill --all",
+    "   ```",
+    "2. Fold the map",
+    "   - the paper one",
+    "3. Pack food",
+    "",
+    "   Enough for two days.",
+  ];
+  const expected = {
+    success: false,
+    output: { steps: ["Fill the bottles", "Fold the map", "Pack food"] },
+    issues: [
+      { code: "content-unexpected", path: ["steps", 0], where: "steps item 1" },
+      { code: "content-unexpected", path: ["steps", 1], node: { type: "list" } },
+      {
+        code: "content-unexpected",
+        path: ["steps", 2],
+        message:
+          'steps, steps item 3: the paragraph "Enough for two days." is inside the item, which takes one paragraph. Move it out of the list.',
+      },
+    ],
+  };
+
+  const plain = m.safeParse(Steps, first(markdown({ name: "steps" }).read(source.join("\n"))));
+  const fenced = m.safeParse(
+    Steps,
+    first(await comark().read(["::steps", ...source, "::"].join("\n"))),
+  );
+
+  expect(plain).toMatchObject(expected);
+  expect(plain.issues.map((issue) => issue.line)).toEqual([3, 7, 10]);
+  expect(fenced).toMatchObject(expected);
+});
+
+test("a file name anywhere in the info string, and a tag in a heading, read the same in both adapters", async () => {
+  const Sample = m.block("sample", {
+    fragments: { title: m.heading(), first: m.code(), second: m.code(), third: m.code() },
+  });
+  const source = [
+    "## Pack <small>light</small> for<br>the <kbd>Ridge</kbd>",
+    "",
+    "```ts {2} [src/a.ts]",
+    "```",
+    "",
+    '```ts title="src/b.ts"',
+    "```",
+    "",
+    '```js [[1, 4, "pack"], [2, 3, "walk"], [3, 1, "rest"]]',
+    "```",
+  ];
+  const expected = {
+    success: true,
+    output: {
+      title: "Pack light for the Ridge",
+      first: { filename: "src/a.ts", highlights: [2] },
+      second: { filename: "src/b.ts" },
+      third: { lang: "js" },
+    },
+  };
+
+  const plain = m.safeParse(Sample, first(markdown({ name: "sample" }).read(source.join("\n"))));
+  const fenced = m.safeParse(
+    Sample,
+    first(await comark().read(["::sample", ...source, "::"].join("\n"))),
+  );
+
+  expect(plain).toMatchObject(expected);
+  expect(plain.output.third).not.toHaveProperty("filename");
+  expect(fenced).toMatchObject(expected);
+  expect(fenced.output.third).not.toHaveProperty("filename");
+});
+
+test("an issue inside a validator's prop is placed under the prop, in both adapters", async () => {
+  const Page = m.block("page", {
+    props: {
+      links: v.array(v.object({ to: v.string("Write the path as text"), label: v.string() })),
+      tags: m.optional(m.string()),
+    },
+  });
+  const expected = [
+    {
+      code: "prop-invalid",
+      path: ["links", 1, "to"],
+      message: "page, links item 2, to: 7 is not valid: Write the path as text.",
+      received: 7,
+    },
+    {
+      code: "prop-invalid",
+      path: ["tags"],
+      message: "page, tags: it is a list, not text. Write one line of text.",
+    },
+  ];
+  const file = [
+    "---",
+    "links:",
+    "  - { to: /huts, label: Huts }",
+    "  - { to: 7, label: Passes }",
+    "tags: [hut, pass]",
+    "---",
+    "",
+  ];
+  const links = '[{"to":"/huts","label":"Huts"},{"to":7,"label":"Passes"}]';
+  const fence = [`::page{:links='${links}' :tags='["hut","pass"]'}`, "::"];
+
+  const plain = m.safeParse(Page, first(markdown({ name: "page" }).read(file.join("\n"))));
+  const fenced = m.safeParse(Page, first(await comark().read(fence.join("\n"))));
+
+  expect(plain.issues).toMatchObject(expected);
+  expect(fenced.issues).toMatchObject(expected);
+
+  const absent = m.safeParse(Page, {
+    name: "page",
+    props: { links: [{ label: "Huts" }] },
+    children: [],
+  });
+  expect(absent.issues).toMatchObject([{ path: ["links", 0, "to"], where: "links item 1, to" }]);
+  expect(absent.issues[0]?.problem).not.toContain("[object Object]");
+});

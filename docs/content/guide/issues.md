@@ -82,7 +82,7 @@ Each sentence below is the output of a real run. A code is also an anchor on thi
 | `prop-unknown`{#prop-unknown} | the schema has no such prop | `hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.` |
 | `fragment-missing`{#fragment-missing} | a required fragment is not there | `trail-card, title: the heading is missing. Add a heading.` |
 | `fragment-invalid`{#fragment-invalid} | a node is there and its options or content do not fit | `hut "Marmot hut", title: the heading is level 1. Write it with ##.` |
-| `content-unexpected`{#content-unexpected} | a node fits no fragment and the schema has no `m.rest()` | `hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.` |
+| `content-unexpected`{#content-unexpected} | a node fits no fragment and the schema has no `m.rest()`, or a list item holds more than its one paragraph, such as a code block or a nested list | `hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.` |
 | `block-unknown`{#block-unknown} | a nested block is not one the `m.rest({ blocks })` takes | `leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.` |
 | `entry-separator`{#entry-separator} | an `m.entry` item has no separator | `trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".` |
 | `too-short`{#too-short} | `m.minLength` | `hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.` |
