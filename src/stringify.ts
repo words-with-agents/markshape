@@ -340,9 +340,9 @@ function escapeAlt(value: string): string {
 
 // What would open a heading, a quote, a list, a fence or a setext underline at the start of a line.
 function escapeLineStart(line: string, whole: boolean): string {
-  return line
+  const start = line
     .replace(/^(\s*)([#>:])/, "$1\\$2")
     .replace(/^(\s*)([+-])(?=\s|$)/, "$1\\$2")
-    .replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2")
-    .replace(whole ? /^(\s*)([=-])(?=[=\s-]*$)/ : /^$/, "$1\\$2");
+    .replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2");
+  return whole ? start.replace(/^(\s*)([=-])(?=[=\s-]*$)/, "$1\\$2") : start;
 }

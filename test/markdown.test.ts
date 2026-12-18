@@ -209,3 +209,10 @@ test("a `[^1]` before a `(` and an alert marker inside a sentence stay text", ()
 
   expect(adapter.write(block!)).toBe(source);
 });
+
+test("a line that ends before a mark is written back as it was read", () => {
+  const adapter = markdown({ name: "page" });
+  const source = "Pack a stove\n**and** a tent.\n";
+
+  expect(adapter.write(adapter.read(source)[0]!)).toBe(source);
+});
