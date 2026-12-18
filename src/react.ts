@@ -39,8 +39,9 @@ function render(drawn: Drawn[], components: Record<string, ComponentType<never>>
     const component = own(components, one.block) as
       | ComponentType<Record<string, unknown>>
       | undefined;
-    // A block nobody registered a component for still shows its content.
-    return component ? createElement(component, one.props, ...children) : children;
+    // A block nobody registered a component for still shows its content. It is a fragment and not
+    // the array, which React takes for a list and wants a `key` on each element of.
+    return createElement(component ?? Fragment, component ? one.props : null, ...children);
   });
 }
 

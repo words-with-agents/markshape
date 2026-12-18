@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRawSnippet } from "svelte";
 import { render as renderSvelte } from "svelte/server";
 import * as v from "valibot";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import SvelteTrailCard from "./fixtures/DocsTrailCard.svelte";
@@ -852,14 +852,20 @@ test("a body renders a nested block with the component registered for it", async
   const Card = ({ variant, children }: { variant?: string; children?: ReactNode }): ReactNode =>
     createElement("article", { "data-variant": variant }, children);
   const body = output.body ?? [];
+  const content = "<h2>Marmot Ridge</h2><ul><li><p>Distance: <strong>8</strong> km</p></li></ul>";
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
   expect(
     renderToStaticMarkup(
       createElement(ReactNodes, { of: body, components: { "trail-card": Card } }),
     ),
-  ).toBe(
-    '<p>Pick one.</p><article data-variant="outline"><h2>Marmot Ridge</h2><ul><li><p>Distance: <strong>8</strong> km</p></li></ul></article>',
+  ).toBe(`<p>Pick one.</p><article data-variant="outline">${content}</article>`);
+  expect(renderToStaticMarkup(createElement(ReactNodes, { of: body }))).toBe(
+    `<p>Pick one.</p>${content}`,
   );
+  // React logs a list with no keys as an error, and a body is not such a list.
+  expect(error.mock.calls).toEqual([]);
+  error.mockRestore();
 });
 
 test("a card that was read takes a change and is written back", async () => {
