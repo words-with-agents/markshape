@@ -77,8 +77,16 @@
     "ready": "vp fmt && pnpm build && pnpm check && pnpm check:doctor && pnpm knip && pnpm test",
     "prepare": "vp config"
   },
+  "dependencies": {
+    "mdast-util-from-markdown": "catalog:",
+    "mdast-util-gfm": "catalog:",
+    "micromark-extension-gfm": "catalog:",
+    "yaml": "catalog:"
+  },
   "devDependencies": {
+    "@types/mdast": "catalog:",
     "@types/node": "catalog:",
+    "comark": "catalog:",
     "glosslint": "catalog:",
     "knip": "catalog:",
     "publint": "catalog:",
@@ -86,6 +94,14 @@
     "typescript": "catalog:",
     "vite-doctor": "catalog:",
     "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "comark": "^0.10.1"
+  },
+  "peerDependenciesMeta": {
+    "comark": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=22.20.0"

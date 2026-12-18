@@ -58,7 +58,8 @@ export interface Block {
 /** Says where a block sits in a file. */
 export interface Adapter {
   name: string;
-  read(source: string, options?: { file?: string; partial?: boolean }): Block[];
+  /** A promise when the parser behind the adapter is asynchronous, as Comark's is. */
+  read(source: string, options?: { file?: string; partial?: boolean }): Block[] | Promise<Block[]>;
   write(block: Block): string;
 }
 

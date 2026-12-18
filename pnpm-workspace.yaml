@@ -4,14 +4,20 @@ packages:
 catalogMode: prefer
 
 catalog:
+  "@types/mdast": ^4.0.4
   "@types/node": ^26.6.6
+  comark: ^0.10.1
   glosslint: ^0.2.3
   knip: ^6.50.0
+  mdast-util-from-markdown: ^2.1.0
+  mdast-util-gfm: ^3.1.0
+  micromark-extension-gfm: ^3.0.0
   publint: ^0.3.25
   tsrs: 0.20.1-ts7.1.0-beta
   typescript: ^7.0.2
   vite-doctor: ^0.3.3
   vite-plus: ^1.4.0
+  yaml: ^2.9.1
 
 minimumReleaseAgeExclude:
   # words-with-agents publishes these.
