@@ -5,7 +5,7 @@ navigation.order: 3
 icon: i-lucide-file-cog
 ---
 
-Some files have rules for their front matter and none for their body: a skill file, a blog post, a docs page. `m.frontmatter(props)` is a schema with props and no fragments. It checks the YAML and ignores what comes after it.
+Some files have rules for their front matter and none for their body: a skill file, a blog post, a docs page. `m.frontmatter(props)` is a schema with props alone. It checks the YAML and ignores what comes after it, so its output has no `body`.
 
 ## A skill file
 

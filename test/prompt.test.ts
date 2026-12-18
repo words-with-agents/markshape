@@ -65,6 +65,7 @@ test("prints the JSON Schema of a Zod or Valibot prop, and says when it is optio
     [
       "### `::page`",
       'Props: `links` (value with the JSON Schema `{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"}},"required":["label"]}}`), `tags` (optional value with the JSON Schema `{"type":"array","items":{"type":"string"}}`), `note` (optional value), `size` (value).',
+      "Fragments: optional body (`body`).",
     ].join("\n"),
   );
 });

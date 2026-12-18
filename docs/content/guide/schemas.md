@@ -68,6 +68,33 @@ A prop and a fragment cannot share a name, because both land in the same object.
 card uses "title" for a prop and a fragment. Rename one: both land in the same object.
 ```
 
+### The default body
+
+A shape with no `fragments` key takes any Markdown and gives it as `body`, as if it said `fragments: { body: m.richText() }`. A shape that names a fragment gets only the ones it names.
+
+```ts [note.ts]
+export const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
+```
+
+```md
+::note{tone="warn"}
+Bring **two** litres.
+::
+```
+
+```txt [Output]
+{
+  tone: 'warn',
+  body: [ { type: 'paragraph', children: [ /* text, strong, text */ ] } ]
+}
+```
+
+Write `fragments: {}` for a block that takes no content. Anything inside it is then an issue:
+
+```txt
+divider: the paragraph "Bring water." fits no fragment. Remove it.
+```
+
 ## The claiming rule
 
 Fragments claim nodes by type, never by position. In schema order, each fragment takes the first unclaimed node it can read. `m.richText()` takes what is left, in document order. So a blank line, a moved paragraph, or the list written before the heading changes nothing.
@@ -237,7 +264,7 @@ Every check runs, so a check that depends on an earlier one must test for it its
 
 ## Front matter alone
 
-`m.frontmatter(props)` is a block with props and no fragments, for a file whose YAML has rules and whose body is free. See [Front matter](/integrations/frontmatter).
+`m.frontmatter(props)` is a schema that reads the props and never the Markdown, so it has no `body`. It is for a file whose YAML has rules and whose body is free. See [Front matter](/integrations/frontmatter).
 
 ## Next
 

@@ -345,7 +345,7 @@ test("resolves a bound prop from the front matter and from the data it is given"
     children: [],
     bound: { title: "frontmatter.title", count: "stats.count" },
   });
-  expect(safeParse(Card, bound!).output).toEqual({ title: "Marmot Ridge", count: 3 });
+  expect(safeParse(Card, bound!).output).toEqual({ title: "Marmot Ridge", count: 3, body: [] });
   expect(unbound).toEqual({
     name: "card",
     props: {},
@@ -373,7 +373,7 @@ test("names the path of a bound prop that is not in the data", async () => {
       received: "frontmatter.name",
     },
   ]);
-  expect(result.output).toEqual({});
+  expect(result.output).toEqual({ body: [] });
 });
 
 test("`from` resolves the bound props of a node with the renderer's data", () => {
@@ -487,7 +487,12 @@ test("an unsafe bound value is a `prop-unsafe` issue and stays out of the output
   expect(block?.unsafe).toEqual({ href: "javascript:alert(1)" });
   const beside = safeParse(Shot, block!);
   // The written value is what Comark's renderers pass on, so it stays.
-  expect(beside.output).toEqual({ src: "a.png", alt: "A", href: "https://safe.example" });
+  expect(beside.output).toEqual({
+    src: "a.png",
+    alt: "A",
+    href: "https://safe.example",
+    body: [],
+  });
   expect(beside.issues).toEqual([
     {
       code: "prop-unsafe",
@@ -508,7 +513,7 @@ test("an unsafe bound value is a `prop-unsafe` issue and stays out of the output
   });
   const [alone] = await adapter.read(fence(bound));
   const lone = safeParse(Linked, alone!);
-  expect(lone.output).toEqual({ src: "a.png", alt: "A" });
+  expect(lone.output).toEqual({ src: "a.png", alt: "A", body: [] });
   expect(lone.issues.map(({ code, path }) => [code, path])).toEqual([["prop-unsafe", ["href"]]]);
 
   // A path into the data is refused by the same rule, in a nested block and while streaming too.
@@ -518,7 +523,7 @@ test("an unsafe bound value is a `prop-unsafe` issue and stays out of the output
   for (const partial of [false, true]) {
     const [page] = await adapter.read(nested, { data, partial });
     const told = safeParse(Page, page!);
-    expect(told.output).toEqual({ shots: [{ src: "a.png", alt: "A" }] });
+    expect(told.output).toEqual({ shots: [{ src: "a.png", alt: "A", body: [] }] });
     expect(told.issues.map(({ code, path, received }) => [code, path, received])).toEqual([
       ["prop-unsafe", ["shots", 0, "href"], "javascript:alert(2)"],
     ]);
@@ -551,7 +556,7 @@ test("a static unsafe value is a `prop-unsafe` issue, and issues follow the orde
     written: ["colour", "href", "width", ":src"],
   });
   const result = safeParse(Shot, block!);
-  expect(result.output).toEqual({});
+  expect(result.output).toEqual({ body: [] });
   expect(result.issues.map(({ code, message }) => [code, message])).toEqual([
     [
       "prop-unknown",
@@ -613,7 +618,7 @@ test("a prop that must be bound reads a binding and refuses a value, and `write`
     output: { by: { author: "Ada" } },
   });
 
-  const written = m.write(Byline, { author: "Ada", role: "Guide" });
+  const written = m.write(Byline, { author: "Ada", role: "Guide", body: [] });
   expect(written).toBe('::byline{:author="author" role="Guide"}\n::');
   const [back] = await adapter.read(written, { data: { author: "Ada" } });
   expect(safeParse(Byline, back!)).toMatchObject({

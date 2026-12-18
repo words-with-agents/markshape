@@ -481,3 +481,47 @@ test("an issue inside a validator's prop is placed under the prop, in both adapt
   expect(absent.issues).toMatchObject([{ path: ["links", 0, "to"], where: "links item 1, to" }]);
   expect(absent.issues[0]?.problem).not.toContain("[object Object]");
 });
+
+test("a block with no fragments gives its Markdown as the body, in both adapters", async () => {
+  const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
+  const Divider = m.block("divider", { fragments: {} });
+  const content = ["Bring **two** litres.", "", "- One", "- Two"];
+  const expected: m.InferInput<typeof Note> = {
+    tone: "warn",
+    body: [
+      paragraph("Bring ", strong("two"), " litres."),
+      {
+        type: "list",
+        attrs: { ordered: false },
+        children: ["One", "Two"].map((item): m.Node => ({
+          type: "item",
+          children: [paragraph(item)],
+        })),
+      },
+    ],
+  };
+
+  const plain = markdown({ name: "note" });
+  const fenced = m.safeParse(
+    Note,
+    first(await comark().read(['::note{tone="warn"}', ...content, "::"].join("\n"))),
+  );
+  const filed = m.safeParse(
+    Note,
+    first(plain.read(["---", "tone: warn", "---", "", ...content, ""].join("\n"))),
+  );
+  expect(fenced).toEqual({ success: true, output: expected, issues: [], pending: [] });
+  expect(unlined(filed)).toEqual({ success: true, output: expected, issues: [], pending: [] });
+
+  // Written from the output, it reads back as the same data.
+  const fence = m.write(Note, expected);
+  expect(fence).toBe(['::note{tone="warn"}', ...content, "::"].join("\n"));
+  expect(m.safeParse(Note, first(await comark().read(fence))).output).toEqual(expected);
+  const written = m.write(Note, expected, { adapter: plain });
+  expect(unlined(m.safeParse(Note, first(plain.read(written))).output)).toEqual(expected);
+
+  const closed = m.safeParse(Divider, first(await comark().read("::divider\nBring water.\n::")));
+  expect(closed.issues.map(({ code, message }) => [code, message])).toEqual([
+    ["content-unexpected", 'divider: the paragraph "Bring water." fits no fragment. Remove it.'],
+  ]);
+});

@@ -499,6 +499,7 @@ test("write gives Markdown that reads back as the same data", async () => {
     featured: true,
     tags: ["hut", "pass"],
     title: "Marmot Ridge",
+    body: [],
   });
   expect(rated).toBe(
     '::rated{:stars="4" featured title="Marmot Ridge"}\n---\ntags:\n  - hut\n  - pass\n---\n::',
@@ -508,6 +509,7 @@ test("write gives Markdown that reads back as the same data", async () => {
     featured: true,
     tags: ["hut", "pass"],
     title: "Marmot Ridge",
+    body: [],
   });
 
   expect(
@@ -565,7 +567,11 @@ test("a block is a Standard Schema, a prop takes one, and the props have a JSON 
       huts: v.optional(v.number(), 1),
     },
   });
-  expect(m.safeParse(Stage, await one('::stage{day="3"}\n::')).output).toEqual({ day: 3, huts: 1 });
+  expect(m.safeParse(Stage, await one('::stage{day="3"}\n::')).output).toEqual({
+    day: 3,
+    huts: 1,
+    body: [],
+  });
   expect(await issuesOf(Stage, '::stage{day="3.5"}\n::')).toEqual([
     'prop-invalid ["day"] stage, day: "3.5" is not valid: Write the day as a whole number.',
   ]);
@@ -1183,6 +1189,30 @@ test("schemas: a variant on a fragment, with a check on one shape", async () => 
   ).toEqual([]);
 });
 
+test("schemas: a shape with no fragments takes any Markdown as its body", async () => {
+  const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
+  const Divider = m.block("divider", { fragments: {} });
+
+  expect(
+    m.safeParse(Note, await one('::note{tone="warn"}\nBring **two** litres.\n::')).output,
+  ).toEqual({
+    tone: "warn",
+    body: [
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", value: "Bring " },
+          { type: "strong", children: [{ type: "text", value: "two" }] },
+          { type: "text", value: " litres." },
+        ],
+      },
+    ],
+  });
+  expect(await issuesOf(Divider, "::divider\nBring water.\n::")).toEqual([
+    'content-unexpected [] divider: the paragraph "Bring water." fits no fragment. Remove it.',
+  ]);
+});
+
 test("schemas: a check that throws is an issue that names it", () => {
   const Stage = m.pipe(
     m.block("stage", { fragments: { title: m.heading() } }),
@@ -1308,10 +1338,10 @@ test("a leg takes a binding, a flag that is off, one kind of nested block and it
   });
 
   const Signed = m.block("signed", { props: { guide: m.bound(m.string()) } });
-  const fence = m.write(Signed, { guide: "Ada" });
+  const fence = m.write(Signed, { guide: "Ada", body: [] });
   expect(fence).toBe('::signed{:guide="guide"}\n::');
   const [back] = await comark().read(fence, { data: { guide: "Ada" } });
-  expect(m.safeParse(Signed, back!).output).toEqual({ guide: "Ada" });
+  expect(m.safeParse(Signed, back!).output).toEqual({ guide: "Ada", body: [] });
 
   const Pair = m.block("pair", {
     fragments: { intro: m.paragraph(), lead: m.paragraph(m.text()) },

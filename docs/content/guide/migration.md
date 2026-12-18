@@ -37,6 +37,18 @@ Two [issue codes](/guide/issues#codes) follow their actions. Change them where y
 | `pattern` | `regex` | `MARKSHAPE0018`, rule `markshape/regex` |
 | `custom` | `check` | `MARKSHAPE0020`, rule `markshape/check` |
 
+## A block with no fragments
+
+A shape with no `fragments` key now takes any Markdown and gives it as `body`, as if it said `fragments: { body: m.richText() }`. In 0.0.1 content inside such a block was a `content-unexpected` issue.
+
+| Schema | 0.0.1 | Now |
+| --- | --- | --- |
+| `m.block("note", { props })` | content is `content-unexpected`, output has the props | content is `output.body`, and an empty block has `body: []` |
+| `m.block("note", { props, fragments: {} })` | the same | the same: content is `content-unexpected` |
+| `m.frontmatter(props)` | no body | no body |
+
+Add `fragments: {}` to a block that must stay empty. `m.write` takes the key too, so pass `body: []` for a block written with props alone, and rename a prop called `body` or add `fragments: {}` beside it, because `m.block` now throws on it. Each shape of a `m.variant` follows the same rule.
+
 ## Next
 
 - [Atoms](/guide/atoms), look up every atom under its new name

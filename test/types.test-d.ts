@@ -99,6 +99,7 @@ test("a Valibot or a Zod prop infers its output", () => {
     day: number;
     tags?: string[];
     level: "easy" | "hard";
+    body: m.RichText;
   }>();
   expectTypeOf<m.InferOutput<typeof day>>().toEqualTypeOf<number>();
 });
@@ -113,7 +114,7 @@ test("a variant infers one object per shape", () => {
   );
 
   expectTypeOf<m.InferOutput<typeof Notice>>().toEqualTypeOf<
-    { type: "closed"; until: string } | { type: "weather" | "tip"; title: string }
+    { type: "closed"; until: string; body: m.RichText } | { type: "weather" | "tip"; title: string }
   >();
 });
 
@@ -188,5 +189,38 @@ test("a failed read types a nested block as it is kept: any key may be absent", 
   );
   expectTypeOf<m.InferFailed<typeof Notice>>().toEqualTypeOf<
     { type?: "closed"; mark?: Kept } | { type?: "tip"; title?: string }
+  >();
+});
+
+test("a shape with no fragments key has a rich text body, and an empty record has none", () => {
+  const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
+  const Bare = m.block("bare", {});
+  const Divider = m.block("divider", { props: { label: m.string() }, fragments: {} });
+  const Titled = m.block("titled", { fragments: { title: m.heading() } });
+  const Notice = m.block(
+    "notice",
+    m.variant("type", [
+      { props: { type: m.picklist(["tip"]) } },
+      { props: { type: m.picklist(["closed"]) }, fragments: {} },
+    ]),
+  );
+
+  expectTypeOf<m.InferOutput<typeof Note>>().toEqualTypeOf<{
+    tone: "info" | "warn";
+    body: m.RichText;
+  }>();
+  expectTypeOf<m.InferOutput<typeof Bare>>().toEqualTypeOf<{ body: m.RichText }>();
+  expectTypeOf<m.InferInput<typeof Note>>().toEqualTypeOf<{
+    tone: "info" | "warn";
+    body: m.Nodes;
+  }>();
+  expectTypeOf<m.InferFailed<typeof Note>>().toEqualTypeOf<{
+    tone?: "info" | "warn";
+    body?: m.RichText;
+  }>();
+  expectTypeOf<m.InferOutput<typeof Divider>>().toEqualTypeOf<{ label: string }>();
+  expectTypeOf<m.InferOutput<typeof Titled>>().toEqualTypeOf<{ title: string }>();
+  expectTypeOf<m.InferOutput<typeof Notice>>().toEqualTypeOf<
+    { type: "tip"; body: m.RichText } | { type: "closed" }
   >();
 });

@@ -25,6 +25,10 @@ type Kept = Omit<Trail, "body">;
 
 test("vue leaves the rich text to the default slot", () => {
   expectTypeOf<VueProps<Trail>>().toEqualTypeOf<Kept>();
+  // The body of a block with no fragments is that slot too.
+  const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
+  expectTypeOf<VueProps<m.InferOutput<typeof Note>>>().toEqualTypeOf<{ tone: "info" | "warn" }>();
+  expectTypeOf(propsOf(Note)).not.toHaveProperty("body");
 });
 
 test("propsOf types the props a Vue component declares", () => {
