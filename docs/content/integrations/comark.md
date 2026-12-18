@@ -199,7 +199,7 @@ With `{ partial: true }`, `read` closes a fence the model has not finished and m
 
 ## Write a fence
 
-[`m.write`](/guide/writing) returns a Comark fence by default. Props that are not strings use Comark's `:key` form, and a default value is left out.
+[`m.write`](/guide/writing) returns a Comark fence by default. A number or `false` uses Comark's `:key` form, a list or an object goes in the block's YAML props, and a default value is left out.
 
 ```md [Output]
 ::trail-card{href="/routes/heron-lake"}

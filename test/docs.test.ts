@@ -502,7 +502,7 @@ test("write gives Markdown that reads back as the same data", async () => {
     title: "Marmot Ridge",
   });
   expect(rated).toBe(
-    '::rated{:stars="4" featured :tags=\'["hut","pass"]\' title="Marmot Ridge"}\n::',
+    '::rated{:stars="4" featured title="Marmot Ridge"}\n---\ntags:\n  - hut\n  - pass\n---\n::',
   );
   expect(m.safeParse(Rated, await one(rated)).output).toEqual({
     stars: 4,
