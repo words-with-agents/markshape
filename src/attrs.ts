@@ -24,7 +24,7 @@ export const UNREADABLE = Symbol("unreadable");
 
 function peek(record: Record<string, unknown>, key: string): unknown {
   try {
-    return record[key];
+    return Reflect.get(record, key);
   } catch {
     return UNREADABLE;
   }

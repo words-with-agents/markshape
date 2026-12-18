@@ -484,10 +484,16 @@ function check(action: ActionView, value: unknown): Problem[] {
   // SAFETY: `pipe` types the check, the fix and the path of a `custom` for the value of its atom.
   const result = action.check?.(value as never);
   const found = result === false ? [{}] : Array.isArray(result) ? result : [];
-  return found.map((one: CheckIssue): Problem => {
-    const path = typeof action.path === "function" ? action.path(value as never) : action.path;
-    return ["custom", "", one.fix ?? fixOf(action, value), one.received, one.path ?? path];
-  });
+  if (found.length === 0) return [];
+  // SAFETY: as above, `pipe` types the path function for the value of its atom.
+  const path = typeof action.path === "function" ? action.path(value as never) : action.path;
+  return found.map((one: CheckIssue): Problem => [
+    "custom",
+    "",
+    one.fix ?? fixOf(action, value),
+    one.received,
+    one.path ?? path,
+  ]);
 }
 
 function limitOf(action: ActionView, value: unknown): Problem | undefined {
