@@ -970,10 +970,7 @@ test("fix 4 vue docs: a file name after the highlighted lines of the code meta (
 });
 
 const skillProps = {
-  name: m.pipe(
-    m.string(),
-    m.regex(/^[a-z0-9-]+$/, "Use lower case letters, digits and hyphens."),
-  ),
+  name: m.pipe(m.string(), m.regex(/^[a-z0-9-]+$/, "Use lower case letters, digits and hyphens.")),
   description: m.pipe(m.string(), m.maxLength(1024)),
   license: m.optional(m.string()),
   metadata: z.record(z.string(), z.string()).optional(),
