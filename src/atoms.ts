@@ -1,0 +1,167 @@
+// The atoms: one small function each, returning a frozen plain object. Nothing here reads a node.
+import type {
+  Action,
+  Atom,
+  Fragment,
+  InferOutput,
+  Kind,
+  Part,
+  RecordOutput,
+  Scalar,
+} from "./model.ts";
+import type { Nodes, Rest } from "./types.ts";
+
+export function string(): Scalar<string> {
+  return Object.freeze({ kind: "scalar", type: "string" });
+}
+
+/** Reads `8` and `"8"`, since a fence gives every prop as a string. */
+export function number(): Scalar<number> {
+  return Object.freeze({ kind: "scalar", type: "number" });
+}
+
+/** Reads `true`, `"true"`, `false` and `"false"`. A bare fence attribute is `true`. */
+export function boolean(): Scalar<boolean> {
+  return Object.freeze({ kind: "scalar", type: "boolean" });
+}
+
+export function picklist<const T extends string>(options: readonly T[]): Scalar<T> {
+  return Object.freeze({ kind: "scalar", type: "picklist", options: Object.freeze([...options]) });
+}
+
+/** The text of the inline content, marks dropped. */
+export function text(): Part<string> {
+  return Object.freeze({ kind: "part", type: "text" });
+}
+
+/** The inline content as nodes, so bold and links reach the component. */
+export function inline(): Part<Nodes> {
+  return Object.freeze({ kind: "part", type: "inline" });
+}
+
+/** Splits the inline content at the separator, `":"` by default: n keys split at the first n-1. */
+export function entry<S extends Record<string, Part<unknown>>>(
+  shape: S,
+  options?: { separator?: string },
+): Part<RecordOutput<S>> {
+  return Object.freeze({
+    kind: "part",
+    type: "entry",
+    shape: Object.freeze({ ...shape }),
+    separator: options?.separator ?? ":",
+  });
+}
+
+export function heading<P extends Part<unknown> = Part<string>>(
+  part?: P,
+  options?: { depth?: 1 | 2 | 3 | 4 | 5 | 6 },
+): Fragment<InferOutput<P>> {
+  return Object.freeze({
+    kind: "fragment",
+    type: "heading",
+    part: part ?? text(),
+    depth: options?.depth,
+  });
+}
+
+export function paragraph<P extends Part<unknown> = Part<Nodes>>(
+  part?: P,
+): Fragment<InferOutput<P>> {
+  return Object.freeze({ kind: "fragment", type: "paragraph", part: part ?? inline() });
+}
+
+export function list<P extends Part<unknown> = Part<Nodes>>(
+  item?: P,
+  options?: { ordered?: boolean },
+): Fragment<InferOutput<P>[]> {
+  return Object.freeze({
+    kind: "fragment",
+    type: "list",
+    part: item ?? inline(),
+    ordered: options?.ordered,
+  });
+}
+
+/** One object per body row. A column is found by its header text, any case. */
+export function table<S extends Record<string, Part<unknown>>>(
+  columns: S,
+): Fragment<RecordOutput<S>[]> {
+  return Object.freeze({ kind: "fragment", type: "table", columns: Object.freeze({ ...columns }) });
+}
+
+export function code(options?: {
+  lang?: string | readonly string[];
+}): Fragment<{ lang?: string; meta?: string; value: string }> {
+  const lang = options?.lang;
+  return Object.freeze({
+    kind: "fragment",
+    type: "code",
+    lang:
+      lang === undefined ? undefined : Object.freeze(typeof lang === "string" ? [lang] : [...lang]),
+  });
+}
+
+/** A paragraph holding one image. */
+export function image(): Fragment<{ src: string; alt: string; title?: string }> {
+  return Object.freeze({ kind: "fragment", type: "image" });
+}
+
+/** A paragraph holding one link. */
+export function link(): Fragment<{ href: string; text: string; title?: string }> {
+  return Object.freeze({ kind: "fragment", type: "link" });
+}
+
+export function quote(): Fragment<Nodes> {
+  return Object.freeze({ kind: "fragment", type: "quote" });
+}
+
+/** Every node no other fragment claimed, in document order. */
+export function rest(): Fragment<Rest> {
+  return Object.freeze({ kind: "fragment", type: "rest" });
+}
+
+/** Without a fallback the output may be `undefined`; with one it never is. */
+export function optional<K extends Kind, O>(schema: Atom<K, O>): Atom<K, O | undefined>;
+export function optional<K extends Kind, O>(schema: Atom<K, O>, fallback: NoInfer<O>): Atom<K, O>;
+export function optional<K extends Kind, O>(
+  schema: Atom<K, O>,
+  fallback?: O,
+): Atom<K, O | undefined> {
+  return Object.freeze({ ...schema, optional: true as const, fallback });
+}
+
+/** Adds limits to an atom. They run on a value that is there, so an optional atom takes them too. */
+export function pipe<S extends Atom<Kind, unknown>>(
+  schema: S,
+  ...actions: Action<NonNullable<InferOutput<S>>>[]
+): S {
+  return Object.freeze({ ...schema, pipe: Object.freeze([...(schema.pipe ?? []), ...actions]) });
+}
+
+/** Characters of a string, or items of a list. */
+export function minLength(value: number): Action<string | readonly unknown[]> {
+  return Object.freeze({ kind: "action", type: "minLength", value });
+}
+
+export function maxLength(value: number): Action<string | readonly unknown[]> {
+  return Object.freeze({ kind: "action", type: "maxLength", value });
+}
+
+export function maxWords(value: number): Action<string | Nodes> {
+  return Object.freeze({ kind: "action", type: "maxWords", value });
+}
+
+/** `fix` ends the message, so it says what to write. */
+export function pattern(regex: RegExp, fix: string): Action<string> {
+  return Object.freeze({ kind: "action", type: "pattern", regex, fix });
+}
+
+/** `http`, `https`, `mailto` or a path. Never `javascript:`. */
+export function url(): Action<string> {
+  return Object.freeze({ kind: "action", type: "url" });
+}
+
+/** `fix` is the message, so it says what to write. */
+export function custom<I>(check: (value: I) => boolean, fix: string): Action<I> {
+  return Object.freeze({ kind: "action", type: "custom", check, fix });
+}
