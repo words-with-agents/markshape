@@ -81,7 +81,7 @@ const { body, ...props } = result.output;
 | a prop or a fragment | required |
 | `m.optional(atom)` | not required |
 | `m.optional(atom, fallback)` | not required, with the fallback as its default |
-| a Standard Schema prop | any value, not required |
+| a Standard Schema prop | the type its JSON Schema names, or any value; not required |
 | `m.rest()` | no prop: it is the default slot |
 | a key of a variant | not required, since another variant may not have it |
 

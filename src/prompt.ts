@@ -11,7 +11,7 @@ import {
   type Shape,
 } from "./model.ts";
 import { safeParse } from "./parse.ts";
-import { isStandardSchema } from "./standard.ts";
+import { isRequired, isStandardSchema, jsonSchemaOf } from "./standard.ts";
 import type { Adapter } from "./types.ts";
 import { printBlock, toBlock } from "./write.ts";
 
@@ -124,7 +124,11 @@ function size(atom: AtomView): string {
 }
 
 function describeProp(name: string, prop: Prop): string {
-  if (isStandardSchema(prop)) return "value";
+  if (isStandardSchema(prop)) {
+    const described = jsonSchemaOf(prop, "input");
+    const shape = described ? ` with the JSON Schema \`${JSON.stringify(described)}\`` : "";
+    return `${isRequired(prop) ? "" : "optional "}value${shape}`;
+  }
   const atom = view(prop);
   // The limits of a bound prop are those of the schema that reads what the binding gives.
   const read = atom.type === "bound" && atom.of ? view(atom.of) : atom;
