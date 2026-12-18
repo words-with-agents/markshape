@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { createMarkdownParser } from "comark";
 import { expect, test } from "vite-plus/test";
-import { comark, type ComarkNode } from "../src/comark.ts";
+import { comark, sourceOf, type ComarkNode } from "../src/comark.ts";
+import * as m from "../src/index.ts";
+import { safeParse } from "../src/index.ts";
 import { hasLine, paragraph, text } from "./nodes.ts";
 
 const source = readFileSync(new URL("fixtures/trail-guide.comark.md", import.meta.url), "utf8");
@@ -260,4 +262,42 @@ test("maps the rest of Comark's tree to neutral nodes", async () => {
     { type: "html", value: '<div class="note">Raw <b>HTML</b></div>' },
   ]);
   expect(await adapter.read(adapter.write(block!))).toContainEqual(block);
+});
+
+// The tree `@comark/plugin-shiki` leaves: one `span.line` per line, tokens inside, each line break in its line.
+const highlighted: ComarkNode = [
+  "diff",
+  {},
+  [
+    "pre",
+    { language: "ts", filename: "src/a.ts", highlights: [2], class: "shiki github-light" },
+    [
+      "code",
+      { class: "language-ts" },
+      ["span", { class: "line" }, ["span", { style: "color:#D73A49" }, "const"], " a = 1;", "\n"],
+      ["span", { class: "line highlight" }, ["span", { style: "color:#D73A49" }, "export"], " {};"],
+    ],
+  ],
+];
+
+test("reads the source of a code block a highlighter already processed", () => {
+  const block = adapter.from(highlighted);
+  const [code] = block.children;
+
+  expect(code).toEqual({
+    type: "code",
+    value: "const a = 1;\nexport {};",
+    attrs: { lang: "ts", meta: "[src/a.ts] {2}" },
+  });
+  expect(safeParse(m.block("diff", { fragments: { before: m.code() } }), block).output).toEqual({
+    before: {
+      lang: "ts",
+      meta: "[src/a.ts] {2}",
+      filename: "src/a.ts",
+      highlights: [2],
+      value: "const a = 1;\nexport {};",
+    },
+  });
+  // The highlighted lines stay reachable for a renderer that draws them.
+  expect(code && sourceOf(code)).toBe(highlighted[2]);
 });

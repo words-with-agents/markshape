@@ -392,10 +392,16 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
   if (atom.type === "table") return readTable(atom, node, place, emit);
   if (atom.type === "code") {
     const { lang, meta } = node.attrs ?? {};
+    const info = typeof meta === "string" ? meta : "";
+    // The info string names the file as `[src/a.ts]` and the lines to highlight as `{1,3-4}`.
+    const filename = /^\[([^\]]+)\]/.exec(info)?.[1];
+    const spans = /(?:^|\s|\])\{([\d,\s-]+)\}/.exec(info)?.[1];
     return {
       value: {
         ...(typeof lang === "string" ? { lang } : {}),
-        ...(typeof meta === "string" ? { meta } : {}),
+        ...(info === "" ? {} : { meta: info }),
+        ...(filename === undefined ? {} : { filename }),
+        ...(spans === undefined ? {} : { highlights: lineNumbers(spans) }),
         value: node.value ?? "",
       },
       whole: true,
@@ -415,6 +421,15 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
     };
   }
   return { value: node.children ?? [], whole: true };
+}
+
+/** `1,3-4` as `[1, 3, 4]`. */
+function lineNumbers(spans: string): number[] {
+  return spans.split(",").flatMap((span) => {
+    const [start = Number.NaN, end = start] = span.split("-").map(Number);
+    if (!Number.isInteger(start) || !Number.isInteger(end)) return [];
+    return Array.from({ length: Math.max(end - start + 1, 0) }, (_, index) => start + index);
+  });
 }
 
 function asText(value: unknown): string {

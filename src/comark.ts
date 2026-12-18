@@ -215,6 +215,7 @@ function element(node: ElementNode, inline: boolean): Node[] {
       };
       const read = toNode(block);
       blockOf.set(read, block);
+      sources.set(read, node);
       return [read];
     }
   }
@@ -254,7 +255,9 @@ function rows(children: ComarkChild[]): Node[] {
 
 function code(node: ElementNode): Node {
   const [, attrs, inner] = node;
-  const value = inner !== undefined && isElement(inner) ? plain(childrenOf(inner)) : "";
+  // A highlighter such as Shiki replaces the text with one `span.line` per line, each holding its
+  // tokens and its own line break, so the source is the text of everything inside.
+  const value = inner !== undefined && isElement(inner) ? deepText(childrenOf(inner)) : "";
   // Comark splits the info string into a filename, highlighted lines and the rest; `meta` is
   // the string as it was written.
   const meta = [
@@ -262,11 +265,31 @@ function code(node: ElementNode): Node {
     Array.isArray(attrs.highlights) && `{${ranges(attrs.highlights)}}`,
     attrs.meta,
   ].filter(Boolean);
-  return {
+  const read: Node = {
     type: "code",
     value,
     attrs: defined({ lang: attrs.language, meta: meta.join(" ") || undefined }),
   };
+  sources.set(read, node);
+  return read;
+}
+
+// A neutral node has no token spans, so the element a `code` or `block` node was read from stays
+// reachable: that is where a renderer finds Shiki's lines and the theme's `class` and `style`.
+const sources = new WeakMap<Node, ElementNode>();
+
+/** The Comark element a `code` or `block` node was read from, with its highlighted lines if it has them. */
+export function sourceOf(node: Node): ComarkNode | undefined {
+  return sources.get(node);
+}
+
+function deepText(children: readonly ComarkChild[]): string {
+  let out = "";
+  for (const child of children) {
+    if (typeof child === "string") out += child;
+    else if (isElement(child)) out += deepText(childrenOf(child));
+  }
+  return out;
 }
 
 // Code holds text alone.

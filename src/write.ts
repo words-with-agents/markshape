@@ -131,7 +131,8 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
       },
     ];
   }
-  const { value: source, text, ...attrs } = Object.fromEntries(fields(value));
+  // A code block's `filename` and `highlights` are read from `meta`, which is what gets written.
+  const { value: source, text, filename, highlights, ...attrs } = Object.fromEntries(fields(value));
   if (atom.type === "code") return [{ type: "code", value: String(source), attrs }];
   const inner: Node =
     atom.type === "image"

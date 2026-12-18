@@ -91,7 +91,16 @@ export function table<S extends Record<string, Part<unknown>>>(
 
 export function code(options?: {
   lang?: string | readonly string[];
-}): Fragment<{ lang?: string; meta?: string; value: string }> {
+}): Fragment<{
+  lang?: string;
+  /** The info string after the language, as written. */
+  meta?: string;
+  /** The `[src/a.ts]` of the info string. */
+  filename?: string;
+  /** The lines its `{1,3-4}` asks to highlight, counted from 1. */
+  highlights?: number[];
+  value: string;
+}> {
   const lang = options?.lang;
   return Object.freeze({
     kind: "fragment",
