@@ -64,6 +64,7 @@ const config: UserConfig = defineConfig({
       "docs/**",
       ".agents/glossary.md",
       "test/fixtures/**",
+      "test/corpus/**",
       "examples/**/*.md",
     ],
   },

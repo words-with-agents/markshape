@@ -1,0 +1,16 @@
+{
+  "root": "card",
+  "elements": {
+    "card": {
+      "type": "TrailCard",
+      "props": {
+        "href": "/routes/marmot-ridge",
+        "variant": "outline",
+        "title": "Marmot Ridge",
+        "stats": [{ "label": "Distance", "value": "**8** km" }]
+      },
+      "children": ["note"]
+    },
+    "note": { "type": "Markdown", "props": { "content": "Bring water." }, "children": [] }
+  }
+}
