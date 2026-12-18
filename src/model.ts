@@ -41,6 +41,8 @@ export interface Shape {
   readonly props?: Readonly<Record<string, Prop>>;
   readonly fragments?: Readonly<Record<string, Fragment<unknown>>>;
   readonly example?: unknown;
+  /** Checks on the output of this shape of a variant, set by `pipe`. */
+  readonly pipe?: readonly Action<never>[];
 }
 
 export interface Variant<
@@ -119,7 +121,7 @@ type Field<S, K extends "props" | "fragments"> = S extends { readonly [P in K]: 
   : unknown;
 
 /** The output of a shape: props and fragments in one object, optional ones as optional keys. */
-type ShapeOutput<S> = S extends Shape
+export type ShapeOutput<S> = S extends Shape
   ? Optionalize<Field<S, "props"> & Field<S, "fragments">>
   : never;
 

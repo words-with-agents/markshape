@@ -10,7 +10,10 @@ import type {
   Kind,
   Part,
   RecordOutput,
+  Schema,
   Scalar,
+  Shape,
+  ShapeOutput,
 } from "./model.ts";
 import type { Nodes, Rest } from "./types.ts";
 
@@ -185,13 +188,17 @@ export function optional<K extends Kind, O>(
   return Object.freeze({ ...schema, optional: true as const, fallback });
 }
 
+/** What the actions of a `pipe` see: an atom's or a block's output, or that of one shape of a variant. */
+type Piped<S> = S extends Schema<Kind, unknown> ? InferOutput<S> : ShapeOutput<S>;
+
 /**
  * Adds limits to an atom. They run on a value that is there, so an optional atom takes them too.
  * On a block they see the whole output, and one runs unless it reads a key that has an issue.
+ * On one shape of a `variant` they see the output of that shape, and run when it is the one read.
  */
-export function pipe<S extends Atom<Kind, unknown> | BlockSchema>(
+export function pipe<S extends Atom<Kind, unknown> | BlockSchema | Shape>(
   schema: S,
-  ...actions: Action<NonNullable<InferOutput<S>>>[]
+  ...actions: Action<NonNullable<Piped<S>>>[]
 ): S {
   const steps = Object.freeze([...(schema.pipe ?? []), ...actions]);
   // SAFETY: both sides are a copy of `schema` with only `pipe` changed.

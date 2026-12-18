@@ -99,7 +99,7 @@ export function readBlock(
       output,
       new Set(issues.filter((found) => !deep.has(found)).map(({ path }) => path[0])),
     );
-    if (pending.length === 0) runChecks(schema, output, emit);
+    if (pending.length === 0) runChecks(schema, shape, output, emit);
   }
   return { output, issues, pending };
 }
@@ -436,9 +436,17 @@ function guard(value: unknown): unknown {
  * The checks of a whole block. Each one runs unless it reads a prop or a fragment that has an
  * issue: that key is already reported, and a check of the other keys still has something to say.
  */
-function runChecks(schema: BlockSchema, output: Record<string, unknown>, emit: Emit): void {
-  const actions: readonly ActionView[] = schema.pipe ?? [];
-  for (const action of actions) act(schema, action, guard(output), { path: [], words: "" }, emit);
+function runChecks(
+  schema: BlockSchema,
+  shape: Shape,
+  output: Record<string, unknown>,
+  emit: Emit,
+): void {
+  // The checks of the shape a variant read, then the block's. A path is told by that shape's fragments.
+  const own: readonly ActionView[] = shape === schema ? [] : (shape.pipe ?? []);
+  const actions: readonly ActionView[] = [...own, ...(schema.pipe ?? [])];
+  const owner: BlockSchema = { ...schema, fragments: shape.fragments ?? {} };
+  for (const action of actions) act(owner, action, guard(output), { path: [], words: "" }, emit);
 }
 
 /**

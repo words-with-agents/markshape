@@ -151,3 +151,47 @@ test("a variant on a fragment reads the shape whose fragment is there", () => {
   expect(m.library([Chart]).prompt()).toContain("With a `vega-lite` code block (`spec`):\nProps");
   expect(m.library([Chart]).prompt()).toContain("Without `spec`:\nProps");
 });
+
+test("a shape of a variant has checks of its own, which see that shape alone", () => {
+  const Chart = m.pipe(
+    m.block(
+      "chart",
+      m.variant("spec", [
+        m.pipe(
+          { fragments: { spec: m.code({ lang: "vega-lite" }) } },
+          m.custom(({ spec }) => spec.value.startsWith("{"), "Write the spec as one JSON object.", {
+            id: "spec-json",
+            path: ["spec"],
+          }),
+        ),
+        m.pipe(
+          { fragments: { points: m.list(m.text()) } },
+          m.custom(
+            ({ points }) =>
+              points.flatMap((point, index) => (point === "" ? [{ path: ["points", index] }] : [])),
+            "Write the point.",
+          ),
+        ),
+      ]),
+    ),
+    m.custom((chart) => "spec" in chart || chart.points.length > 1, "Add a second point."),
+  );
+  const told = (...children: m.Node[]): unknown[] =>
+    m
+      .safeParse(Chart, { name: "chart", props: {}, children })
+      .issues.map(({ rule, message }) => [rule, message]);
+  const item = (value: string): m.Node => ({
+    type: "item",
+    children: value === "" ? [] : [{ type: "text", value }],
+  });
+
+  expect(told({ type: "code", attrs: { lang: "vega-lite" }, value: "[]" })).toEqual([
+    ["spec-json", "chart, spec: Write the spec as one JSON object."],
+  ]);
+  // The other shape's check, with the path told by this shape's list, and then the block's.
+  expect(told({ type: "list", children: [item("")] })).toEqual([
+    [undefined, "chart, points item 1: Write the point."],
+    [undefined, "chart: Add a second point."],
+  ]);
+  expect(told({ type: "list", children: [item("One"), item("Two")] })).toEqual([]);
+});
