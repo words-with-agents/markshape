@@ -4,6 +4,7 @@ import { expect, test } from "vite-plus/test";
 import { comark, sourceOf, sourcesOf, type ComarkNode } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import { safeParse } from "../src/index.ts";
+import type { Block } from "../src/types.ts";
 import { hasLine, paragraph, text } from "./nodes.ts";
 
 const source = readFileSync(new URL("fixtures/trail-guide.comark.md", import.meta.url), "utf8");
@@ -619,4 +620,71 @@ test("a prop that must be bound reads a binding and refuses a value, and `write`
     success: true,
     output: { author: "Ada", role: "Guide" },
   });
+});
+
+test("`write` puts a list or an object prop in the block's YAML props, and reads it back", async () => {
+  const inner: Block = {
+    name: "code-sample",
+    props: { ignore: ["items", "ui.content"], collapse: true },
+    children: [],
+  };
+  const block: Block = {
+    name: "code-sample",
+    props: {
+      title: "Menu",
+      ignore: ["items", "ui.content"],
+      props: { items: [[{ label: "Ada", "max width": 3 }], []], on: "yes", note: "a: b" },
+      empty: {},
+      stars: 4,
+    },
+    children: [
+      { type: "paragraph", children: [{ type: "text", value: "Body." }] },
+      {
+        type: "block",
+        attrs: { name: inner.name, props: inner.props },
+        children: inner.children,
+      },
+    ],
+  };
+  const written = adapter.write(block);
+
+  expect(written).toBe(
+    [
+      '::code-sample{title="Menu" :stars="4"}',
+      "---",
+      "ignore:",
+      "  - items",
+      "  - ui.content",
+      "props:",
+      "  items:",
+      "    - - label: Ada",
+      "        max width: 3",
+      "    - []",
+      '  "on": "yes"',
+      '  note: "a: b"',
+      "empty: {}",
+      "---",
+      "Body.",
+      "",
+      ":::code-sample{collapse}",
+      "---",
+      "ignore:",
+      "  - items",
+      "  - ui.content",
+      "---",
+      ":::",
+      "::",
+    ].join("\n"),
+  );
+  expect(await adapter.read(written)).toEqual([block, inner]);
+  expect(await adapter.read(adapter.write((await adapter.read(written))[0]!))).toEqual([
+    block,
+    inner,
+  ]);
+});
+
+test("an inline component keeps a list prop in its attributes", async () => {
+  const [block] = await adapter.read(`::card\nSee :tag-list{:tags='["hut","pass"]'} here.\n::`);
+
+  expect(adapter.write(block!)).toBe(`::card\nSee :tag-list{:tags='["hut","pass"]'} here.\n::`);
 });

@@ -429,3 +429,24 @@ test("a block with a fence inside a quote and an item reads back", async () => {
 
   expect(await throughComark(nodes)).toEqual(nodes);
 });
+
+test("for Comark it escapes an alert's marker, a footnote and a `{`, which Comark reads as its own syntax", async () => {
+  const nodes: Node[] = [
+    paragraph(text("Set {{ config }} first.[^1]")),
+    { type: "quote", children: [paragraph(text("[!NOTE]\nThe default is 3000."))] },
+    paragraph(text("[^1]: Or pass a flag.")),
+  ];
+
+  expect(stringify(nodes)).toBe(
+    [
+      "Set \\{\\{ config }} first.\\[^1\\]",
+      "",
+      "> \\[!NOTE\\]",
+      "> The default is 3000.",
+      "",
+      "\\[^1\\]: Or pass a flag.",
+    ].join("\n"),
+  );
+  expect(await throughComark(nodes)).toEqual(nodes);
+  expect(throughMarkdown(nodes)).toEqual(nodes);
+});

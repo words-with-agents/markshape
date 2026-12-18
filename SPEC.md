@@ -96,6 +96,7 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 36. **A fragment's own message.** `pipe(code(), required(fix, { id }))` gives `fragment-missing` and `prop-missing` that fix, and `id` as `rule`. `test/atoms.test.ts`
 37. **The ports.** Schemas for a pin, a shot and a recipe refuse a literal where a binding belongs, a signed number, an undeclared nested block and a `javascript:` link, each with one issue and no code beside the schema. `test/consumers.test.ts`
 38. **Vite Doctor.** `markshape()` from `markshape/doctor` in a `doctor.config.ts` reports every issue of the project's `**/*.md` as one diagnostic: the code `MARKSHAPE0001` to `MARKSHAPE0021` in the order of `IssueCode`, the rule `markshape/<issue code>` or the issue's own `rule`, the file, the line and the column of the first character on it, the sentence up to the fix as the message, the `fix`, and a link to `/guide/issues#<issue code>`. With no option it loads `markshape.config.ts` from the project root as the CLI does, and `config` takes a path or the config itself. A file with no issue gives none. `test/doctor.test.ts`, which also pins the output in `examples/basic`
+39. **Plain Markdown, written back.** A file with a GitHub alert, a footnote and its definition, a `{` in a sentence and a heading that ends in ` {#id}` is read by `markdown()` and written back as the same text. The alert is a `quote` whose text starts with `[!NOTE]`, the footnote is the text `[^1]`, and the heading has `id` in its `attrs` and not in its text. `stringify` still escapes all three for Comark, which reads them as its own syntax. Through the Comark adapter a list or an object prop is written as the fence's YAML props and reads back as the same block. `test/markdown.test.ts`, `test/stringify.test.ts`, `test/comark.test.ts`
 
 ## Shape
 
@@ -165,7 +166,7 @@ type IssueCode = "prop-missing" | "prop-invalid" | "prop-unknown" | "prop-unboun
   | "entry-separator" | "too-short" | "too-long" | "too-many-words" | "not-integer" | "too-small" | "too-large" | "pattern" | "url" | "custom" | "variant-unknown"
 
 write<S>(schema: S, data: InferInput<S>, options?: { adapter?: Adapter }): string // a Comark fence without an adapter; props and fragments in schema order, a prop at its default left out
-stringify(nodes: Nodes): string // Markdown that reads back as the same nodes in both adapters; they use it in `write`
+stringify(nodes: Nodes): string // Markdown that reads back as the same nodes in both adapters; they use it in `write`. A heading's `id` is set and written by the Markdown adapter alone
 toJsonSchema(schema: BlockSchema): JsonSchema // props only; `oneOf` with one schema per shape for a variant, `$defs` with the props of each nested block by name
 library(blocks: readonly BlockSchema[]): Library
 interface Library { blocks: readonly BlockSchema[], get(name: string): BlockSchema | undefined, prompt(options?: { only?: readonly string[], adapter?: Adapter }): string }
@@ -176,7 +177,7 @@ interface Config { blocks?: readonly BlockSchema[], files?: Record<string, Block
 interface Node { type: NodeType, value?: string, children?: Node[], attrs?: Record<string, unknown>, line?: number }
 type NodeType = "heading" | "paragraph" | "list" | "item" | "table" | "row" | "cell" | "code" | "quote" | "rule" | "html" | "block"
   | "text" | "strong" | "emphasis" | "delete" | "inlineCode" | "link" | "image" | "break"
-// value: text, inlineCode, code, html. attrs: heading { depth }, list { ordered }, item { checked }, code { lang, meta },
+// value: text, inlineCode, code, html. attrs: heading { depth, id }, list { ordered }, item { checked }, code { lang, meta },
 // link { href, title }, image { src, alt, title }, cell { align }, block { name, props }. An attr with no value is left out.
 // children: an item, a quote and a block hold block nodes, so an item's text is a paragraph; a heading, a paragraph and
 // a cell hold inline nodes. `html` is a block or sits in a sentence, and a `block` in a sentence is an inline component.
@@ -216,7 +217,7 @@ markshape(options?: { config?: Config | string, include?: string, exclude?: read
 ```
 
 - **The core** (`src/index.ts` and what it imports) depends on no parser and no framework. Adapters turn source into `Block`s; only they import `comark`, an mdast parser or `yaml`. `stringify` is part of the core and parses nothing, so `write` prints its default fence with it and never loads `markshape/comark`.
-- **`write`** prints a text prop as `key="…"`, `true` as a bare `key`, and a number, `false`, a list or an object as `:key="…"` with JSON inside, which the Comark adapter reads back as the same value. A `bound` prop is printed as `:key="key"`, a path to its own name, so the data that was written reads back when it is given as `data`. The Markdown adapter writes props as YAML front matter.
+- **`write`** prints a text prop as `key="…"`, `true` as a bare `key`, and a number or `false` as `:key="…"` with JSON inside. A list or an object goes in the fence's YAML props, the `---` block under its opening line, and in the `:key` form on an inline component, which has no such block. The Comark adapter reads each back as the same value. A `bound` prop is printed as `:key="key"`, a path to its own name, so the data that was written reads back when it is given as `data`. The Markdown adapter writes props as YAML front matter, and its body without the escapes only Comark needs: a `{`, a footnote's `[^1]` and the `[!NOTE]` that opens an alert stay as written.
 - **The Comark adapter** reads a finished file as written and runs Comark's auto-close only with `partial`. A fence named like an HTML tag (`::a`, `::code`) reads as that tag, because Comark's tree does not tell them apart.
 - **An issue's line** is the line of the list item or table row it is in, else of the fragment's node, else of the block. The Markdown adapter gives every node a line and the Comark adapter gives none. The CLI has the file's text, so it gives a fence the line of its opening `::name`: it pairs the blocks and the openers of one name in order, and leaves the line off when their counts differ.
 - **Issue order.** One block's issues come in this order: an unknown variant; the props that are written, in source order; the missing props, in schema order; the fragments, in schema order, each nested block's issues in the same order inside it, and the blocks a `rest` does not take at the place of the rest; unexpected content, in document order; the block's checks, in pipe order. An adapter gives `props` in source order and adds `Block.written` when an attribute was left out of it.

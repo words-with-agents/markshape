@@ -6,7 +6,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parse, stringify as stringifyYaml } from "yaml";
 import { defined, isRecord } from "./attrs.ts";
-import { stringify } from "./stringify.ts";
+import { stringifyPlain } from "./stringify.ts";
 import type { Adapter, Block, Node } from "./types.ts";
 
 export type { Adapter, Block } from "./types.ts";
@@ -60,7 +60,7 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
       return [{ name, props: isRecord(yaml) ? yaml : {}, children, ...origin, line: 1 }];
     },
     write(block) {
-      const body = `${stringify(block.children)}\n`;
+      const body = `${stringifyPlain(block.children)}\n`;
       if (split || Object.keys(block.props).length === 0) return body;
       return `---\n${stringifyYaml(block.props)}---\n\n${body}`;
     },
@@ -91,8 +91,21 @@ function convertOne(node: MdastNodes, defs: Definitions, offset: number): Node[]
   const line = (node.position?.start.line ?? 1) + offset;
   const children = "children" in node ? convert(node, defs, offset) : [];
   switch (node.type) {
-    case "heading":
-      return [{ type: "heading", attrs: { depth: node.depth }, children, line }];
+    case "heading": {
+      // The ` {#id}` that VitePress and others end a heading with is its anchor, not its text.
+      const last = children.at(-1);
+      const anchor = last?.type === "text" && /(?:^|\s+)\{#([^\s{}]+)\}$/.exec(last.value ?? "");
+      if (!anchor) return [{ type: "heading", attrs: { depth: node.depth }, children, line }];
+      const value = last?.value?.slice(0, anchor.index);
+      return [
+        {
+          type: "heading",
+          attrs: { depth: node.depth, id: anchor[1] },
+          children: [...children.slice(0, -1), ...(value ? [{ ...last, value }] : [])],
+          line,
+        },
+      ];
+    }
     case "paragraph":
       return [{ type: "paragraph", children, line }];
     case "list":

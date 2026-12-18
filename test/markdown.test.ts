@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { comark } from "../src/comark.ts";
 import { markdown } from "../src/markdown.ts";
-import { everyLine, withoutLines } from "./nodes.ts";
+import { everyLine, text, withoutLines } from "./nodes.ts";
 
 const fixture = (name: string): string =>
   readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8");
@@ -162,4 +162,50 @@ test("reference links, images and footnotes become nodes the model has", () => {
       ],
     },
   ]);
+});
+
+test("an alert, a footnote, a `{` and a heading's id are written back as they were read", () => {
+  const adapter = markdown({ name: "page" });
+  const source = [
+    "## Setup {#setup}",
+    "",
+    "Set `port` in {{ config }} first.[^1]",
+    "",
+    "> [!NOTE]",
+    "> The default is 3000.",
+    "",
+    "[^1]: Or pass `--port`.",
+    "",
+  ].join("\n");
+  const [block] = adapter.read(source);
+
+  expect(adapter.write(block!)).toBe(source);
+  expect(adapter.read(adapter.write(block!))).toEqual([block]);
+});
+
+test("a heading's ` {#id}` is its `id`, not its text", () => {
+  const read = (source: string): unknown =>
+    withoutLines(markdown({ name: "page" }).read(source)[0]?.children ?? []);
+
+  expect(read("## Setup {#setup}")).toEqual([
+    { type: "heading", attrs: { depth: 2, id: "setup" }, children: [text("Setup")] },
+  ]);
+  expect(read("## `port` {#the-port}")).toEqual([
+    {
+      type: "heading",
+      attrs: { depth: 2, id: "the-port" },
+      children: [{ type: "inlineCode", value: "port" }],
+    },
+  ]);
+  expect(read("## Use {#each} blocks")).toEqual([
+    { type: "heading", attrs: { depth: 2 }, children: [text("Use {#each} blocks")] },
+  ]);
+});
+
+test("a `[^1]` before a `(` and an alert marker inside a sentence stay text", () => {
+  const adapter = markdown({ name: "page" });
+  const source = "See \\[^1\\](x) and \\[!NOTE\\].\n\n> Read \\[!NOTE\\] first.\n";
+  const [block] = adapter.read(source);
+
+  expect(adapter.write(block!)).toBe(source);
 });

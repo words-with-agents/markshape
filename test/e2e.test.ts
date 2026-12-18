@@ -247,9 +247,14 @@ test("a prop that is not text survives a Comark round trip", async () => {
   };
   const written = m.write(Guide, data);
 
-  expect(written.split("\n")[0]).toBe(
-    `::guide{:days="2" :loop="false" :tags='["hut","summit"]' note='Say "hi"'}`,
-  );
+  expect(written.split("\n").slice(0, 6)).toEqual([
+    `::guide{:days="2" :loop="false" note='Say "hi"'}`,
+    "---",
+    "tags:",
+    "  - hut",
+    "  - summit",
+    "---",
+  ]);
   expect(m.safeParse(Guide, first(await comark().read(written)))).toEqual({
     success: true,
     output: data,
