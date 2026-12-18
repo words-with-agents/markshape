@@ -24,7 +24,12 @@ export interface MarkdownOptions {
 export interface MarkdownAdapter extends Adapter {
   read(
     source: string,
-    options?: { file?: string; partial?: boolean; blocks?: readonly BlockSchema[] },
+    options?: {
+      file?: string;
+      partial?: boolean;
+      blocks?: readonly BlockSchema[];
+      whole?: BlockSchema;
+    },
   ): Block[];
 }
 
@@ -36,11 +41,15 @@ const mdastExtensions = gfmFromMarkdown().map((extension) => ({ ...extension, tr
 
 /** Reads a Markdown file as one block, with its front matter as props, or as one block per `##` section. */
 export function markdown(options: MarkdownOptions): MarkdownAdapter {
-  const { name, split } = options;
+  const { name: given, split } = options;
   return {
     name: "markdown",
     read(source, options) {
       const file = options?.file;
+      // A whole-file schema names the block it reads.
+      const page = options?.whole;
+      const name = page?.name ?? given;
+      const schemas = page ? [page, ...(options?.blocks ?? [])] : options?.blocks;
       const frontMatter = FRONT_MATTER.exec(source);
       const body = frontMatter ? source.slice(frontMatter[0].length) : source;
       // Lines count from the top of the file, front matter included.
@@ -63,7 +72,7 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
       const yaml: unknown = frontMatter?.[1] ? parse(frontMatter[1]) : undefined;
       // Front matter that is a list or one value names no prop.
       const props = isRecord(yaml) ? yaml : {};
-      for (const key of richProps(options?.blocks, name)) {
+      for (const key of richProps(schemas, name)) {
         const value = props[key];
         if (typeof value !== "string") continue;
         const line = fromMarkdown(value, { extensions: [gfm()], mdastExtensions });

@@ -201,6 +201,18 @@ climb: m.pipe(
 
 `raw` is there for a prop and for a part of a fragment. It is `undefined` when the value was not text, such as a number in front matter.
 
+The same argument has `file`, the path of the file the block is in, when the adapter was given one. A check on a skill compares its name with its folder:
+
+```ts
+const Skill = m.pipe(
+  m.frontmatter({ name: m.string(), description: m.string() }),
+  m.check(
+    (skill, { file }) => file?.split("/").at(-2) === skill.name,
+    "Give the skill the name of its folder.",
+  ),
+);
+```
+
 `m.missing` also takes `{ id }`. A missing `before` then reads `leg "Col", before: the code block is missing. Add the old track in a code block.`
 
 ## Next

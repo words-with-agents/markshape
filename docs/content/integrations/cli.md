@@ -62,7 +62,22 @@ export default m.defineConfig({
 | `blocks` | schemas of Comark fences | every fence whose name a schema has, in every file. A fence with another name is ignored |
 | `files` | a schema per glob | each matching file as a whole, read with the [Markdown adapter](/integrations/markdown): front matter as props, the body as fragments |
 
-A `files` entry can be `{ schema, split: "h2" }`, which checks one block per `##` section. A schema from [`m.frontmatter`](/integrations/frontmatter) checks the YAML and ignores the body. The keys of `files` and the globs are read from the current folder. `comark` is loaded only when the config has `blocks`.
+A `files` entry can be `{ schema, split: "h2" }`, which checks one block per `##` section. A schema from [`m.frontmatter`](/integrations/frontmatter) checks the YAML and ignores the body. The keys of `files` and the globs are read from the current folder. `comark` is loaded only when the config has `blocks` and no `adapter`.
+
+`adapter` chooses what reads the files. With `adapter: comark()`, each schema of `files` reads its file as [a whole Comark page](/integrations/comark#a-whole-page), with the fences as nested blocks:
+
+```ts [markshape.config.ts]
+import * as m from "markshape";
+import { comark } from "markshape/comark";
+
+export default m.defineConfig({
+  adapter: comark(),
+  blocks: [Hero, Tip],
+  files: { "content/**/*.md": Page },
+});
+```
+
+A fence the page's schema read is reported once, by the page and at the line of the fence. One it did not read, such as a `tip` in the prose, is still checked by `blocks`. To read only some files this way, give the entry its own adapter: `{ schema: Page, adapter: comark() }`.
 
 ## Check files
 

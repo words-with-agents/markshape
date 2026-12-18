@@ -6,9 +6,9 @@ import { failure, FailureError } from "readerly";
 import { isRecord } from "./attrs.ts";
 import { markdown } from "./markdown.ts";
 import type { BlockSchema } from "./model.ts";
-import { safeParse } from "./parse.ts";
+import { readAsNested, safeParse } from "./parse.ts";
 import { REPORT_SCHEMA, type Report } from "./schema.ts";
-import type { Adapter, Block } from "./types.ts";
+import type { Adapter, Block, Issue, Node } from "./types.ts";
 
 const CONFIG_FILE = "markshape.config.ts";
 
@@ -17,6 +17,7 @@ interface FileRule {
   glob: string;
   schema: BlockSchema;
   split?: "h2";
+  adapter?: Adapter;
 }
 
 /** The config as the commands read it. */
@@ -25,6 +26,8 @@ export interface Loaded {
   path: string;
   blocks: readonly BlockSchema[];
   files: readonly FileRule[];
+  /** `Config.adapter`: what reads the fences, and the files of a rule that names no adapter. */
+  adapter?: Adapter;
 }
 
 /** "Cannot run" is exit 2, which readerly gives a `usage` failure and not a `config` one. */
@@ -34,6 +37,15 @@ export function cannotRun(kind: "usage" | "config", message: string, fix: string
 
 function isBlockSchema(value: unknown): value is BlockSchema {
   return isRecord(value) && value.kind === "block" && typeof value.name === "string";
+}
+
+function isAdapter(value: unknown): value is Adapter {
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.read === "function" &&
+    typeof value.write === "function"
+  );
 }
 
 /** Imports the config with Node's own type stripping, so a project needs no build step for it. */
@@ -87,15 +99,24 @@ export function readConfig(config: unknown, path: string): Loaded {
       'Map a glob to a schema, such as `files: { "routes/*.md": RouteGuide }`.',
     );
   }
+  const { adapter } = config;
+  if (adapter !== undefined && !isAdapter(adapter)) {
+    throw cannotRun(
+      "config",
+      `\`adapter\` in ${path} is not an adapter.`,
+      "Give it what an adapter's function returns, such as `adapter: comark()`.",
+    );
+  }
   const rules = Object.entries(files).map(([glob, rule]): FileRule => {
     if (isBlockSchema(rule)) return { glob, schema: rule };
-    if (isRecord(rule) && isBlockSchema(rule.schema) && rule.split === "h2") {
-      return { glob, schema: rule.schema, split: "h2" };
+    if (isRecord(rule) && isBlockSchema(rule.schema)) {
+      if (rule.split === "h2") return { glob, schema: rule.schema, split: "h2" };
+      if (isAdapter(rule.adapter)) return { glob, schema: rule.schema, adapter: rule.adapter };
     }
     throw cannotRun(
       "config",
       `\`files["${glob}"]\` in ${path} is not a schema.`,
-      'Give it a schema, or `{ schema, split: "h2" }` for one block per section.',
+      'Give it a schema, `{ schema, split: "h2" }` for one block per section, or `{ schema, adapter }` for another adapter.',
     );
   });
   if (blocks.length === 0 && rules.length === 0) {
@@ -105,7 +126,7 @@ export function readConfig(config: unknown, path: string): Loaded {
       "Add `blocks` for Comark fences or `files` for whole Markdown files.",
     );
   }
-  return { path, blocks, files: rules };
+  return { path, blocks, files: rules, ...(adapter && { adapter }) };
 }
 
 /** The files the globs match, as paths from `cwd` with forward slashes, sorted. */
@@ -174,6 +195,16 @@ function addLines(blocks: readonly Block[], source: string): void {
   }
 }
 
+/** Every `block` node under the nodes, by the `children` it shares with the block an adapter returned for it. */
+function blockNodes(nodes: readonly Node[], found = new Map<Node[], Node>()): Map<Node[], Node> {
+  for (const node of nodes) {
+    if (!node.children) continue;
+    if (node.type === "block") found.set(node.children, node);
+    blockNodes(node.children, found);
+  }
+  return found;
+}
+
 /** `markshape/comark` needs the `comark` package, an optional peer that only fences call for. */
 async function fenceAdapter(): Promise<Adapter> {
   try {
@@ -198,29 +229,56 @@ export async function check(
   read: (file: string) => string = (file) => readFileSync(file, "utf8"),
 ): Promise<Report> {
   const report: Report = { schema: REPORT_SCHEMA, files: files.length, blocks: 0, issues: [] };
-  const fences = config.blocks.length === 0 ? undefined : await fenceAdapter();
+  const fences =
+    config.blocks.length === 0 ? undefined : (config.adapter ?? (await fenceAdapter()));
   const byName = new Map(config.blocks.map((schema) => [schema.name, schema]));
 
   for (const file of files) {
     const source = read(join(cwd, file));
-    const pairs: [BlockSchema, Block][] = [];
-    if (fences) {
-      const blocks = await fences.read(source, { file, blocks: config.blocks });
-      addLines(blocks, source);
-      for (const block of blocks) {
-        const schema = byName.get(block.name);
-        if (schema) pairs.push([schema, block]);
-      }
-    }
-    for (const { glob, schema, split } of config.files) {
+    const issues: Issue[] = [];
+    const parse = (schema: BlockSchema, block: Block): void => {
+      report.blocks++;
+      issues.push(...safeParse(schema, block).issues);
+    };
+    // The fences of the file, once a whole-file read by the adapter of `blocks` has given them.
+    let inside: Block[] | undefined;
+    for (const { glob, schema, split, adapter = config.adapter } of config.files) {
       if (!matchesGlob(file, glob)) continue;
-      const adapter = markdown({ name: schema.name, ...(split && { split }) });
-      for (const block of adapter.read(source, { file, blocks: [schema] }))
-        pairs.push([schema, block]);
+      if (!adapter || split) {
+        const plain = markdown({ name: schema.name, ...(split && { split }) });
+        for (const block of plain.read(source, { file, blocks: [schema] })) parse(schema, block);
+        continue;
+      }
+      const [page, ...rest] = await adapter.read(source, {
+        file,
+        whole: schema,
+        blocks: config.blocks,
+      });
+      if (!page) continue;
+      addLines(rest, source);
+      const nodes = blockNodes(page.children);
+      // A nested block's issue is told at the line of its fence, as the fence's own would be.
+      for (const block of rest) {
+        const node = nodes.get(block.children);
+        if (node && block.line !== undefined) node.line = block.line;
+      }
+      parse(schema, page);
+      if (adapter.name !== fences?.name) continue;
+      // A fence the file's schema read as a nested block has its issues there already.
+      inside ??= rest.filter((block) => {
+        const node = nodes.get(block.children);
+        return !node || !readAsNested(node);
+      });
     }
-    report.blocks += pairs.length;
-    const issues = pairs.flatMap(([schema, block]) => safeParse(schema, block).issues);
-    // Fences come before the whole file above; a reader fixes a file from the top.
+    if (fences && !inside) {
+      inside = await fences.read(source, { file, blocks: config.blocks });
+      addLines(inside, source);
+    }
+    for (const block of inside ?? []) {
+      const schema = byName.get(block.name);
+      if (schema) parse(schema, block);
+    }
+    // A reader fixes a file from the top, whichever schema found the issue.
     issues.sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
     for (const issue of issues) report.issues.push({ ...issue, file });
   }

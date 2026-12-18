@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
 import { runProjectFixture, type Diagnostic } from "vite-doctor/testkit";
+import { comark } from "../src/comark.ts";
 import markshape from "../src/doctor.ts";
 import * as m from "../src/index.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
@@ -121,6 +122,24 @@ describe("markshape/doctor", () => {
     });
 
     expect(result.diagnostics).toEqual([]);
+  });
+
+  test("reads a Comark page as one block with `adapter`, and its fence once", async () => {
+    const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });
+    const Page = m.block("page", { props: { title: m.string() }, fragments: { hero: Hero } });
+    const result = await runProjectFixture({
+      framework: "vite",
+      extensions: [
+        markshape({
+          config: { adapter: comark(), blocks: [Hero], files: { "docs/*.md": Page } },
+        }),
+      ],
+      files: { "docs/index.md": "---\ntitle: Home\n---\n\n::hero\n## Plan the week\n::\n" },
+    });
+
+    expect(rows(result.diagnostics).map(({ at, message }) => [at, message])).toEqual([
+      ["docs/index.md:5:1", 'page "Home", hero, title: the heading is level 2.'],
+    ]);
   });
 
   test("the id of a check is the rule of its diagnostic", async () => {

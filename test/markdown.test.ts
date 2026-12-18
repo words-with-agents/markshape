@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { comark } from "../src/comark.ts";
+import { block, string } from "../src/index.ts";
 import { markdown } from "../src/markdown.ts";
 import { everyLine, text, withoutLines } from "./nodes.ts";
 
@@ -215,4 +216,13 @@ test("a line that ends before a mark is written back as it was read", () => {
   const source = "Pack a stove\n**and** a tent.\n";
 
   expect(adapter.write(adapter.read(source)[0]!)).toBe(source);
+});
+
+test("`whole` names the block after the schema of the file", () => {
+  const Guide = block("guide", { props: { region: string() } });
+  const [read] = markdown({ name: "file" }).read("---\nregion: North\n---\n\nBring water.\n", {
+    whole: Guide,
+  });
+
+  expect(read).toMatchObject({ name: "guide", props: { region: "North" }, line: 1 });
 });

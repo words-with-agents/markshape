@@ -49,6 +49,8 @@ markshape lets the author of a Markdown component describe it once: one schema c
 - The type of a failed output comes from the third parameter of `Schema`, `Atom`, `Fragment` and `BlockSchema`, which only `array`, `block` and `optional` of a block schema set. A wrapper that takes an atom and returns one must pass it on, as `optional` does, or `InferFailed` loses the nested block.
 - `test/consumers.test.ts` holds schemas for comark-ui's `diff`, `chart` and `screenshot` and reads fences from their docs. The port itself lives in comark-ui; a change that breaks this file breaks that port.
 - `test/fixtures/` is not formatted, because tests name its lines. A fixture that an editor reformats on save moves them.
+- `check` in `src/check.ts` finds the node of a fence in a file read with `whole` by the `children` array the two share, and asks `readAsNested` in `src/parse.ts` whether the file's schema read it. An adapter that copies `children` for the blocks it returns after the file gets each such fence reported twice, and no line on the nested issue.
+- A check's `file` comes from `reading` in `src/parse.ts`, which `readBlock` sets for the block it reads and puts back when it returns, so a nested block has its parent's.
 - Do not merge `pnpm-lock.yaml` by hand. Take one side and run `pnpm install`.
 
 ## Quick checks

@@ -81,6 +81,9 @@ export function safeParse<S extends BlockSchema>(
   return { success: false, output: output as InferFailed<S>, issues, pending };
 }
 
+// The file of the block being read, which a check gets beside `raw`.
+let reading: string | undefined;
+
 /** What `safeParse` finds, before it is typed. A block's own `~standard` reads any value with it. */
 export function readBlock(
   schema: BlockSchema,
@@ -88,6 +91,23 @@ export function readBlock(
   partial: boolean,
   trustedChildren = false,
   tag?: string,
+): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
+  const outer = reading;
+  // A nested block has no file of its own: it is in its parent's.
+  if (isRecord(input) && typeof input.file === "string") reading = input.file;
+  try {
+    return readIn(schema, input, partial, trustedChildren, tag);
+  } finally {
+    reading = outer;
+  }
+}
+
+function readIn(
+  schema: BlockSchema,
+  input: unknown,
+  partial: boolean,
+  trustedChildren: boolean,
+  tag: string | undefined,
 ): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
   // A block can come from an adapter outside this package or from a model's half-written output,
   // so its shape is checked once here and the readers below trust it.
@@ -846,7 +866,10 @@ function checkCustom(
   raw: string | undefined,
 ): Problem[] | undefined {
   // SAFETY: `pipe` types the check, the fix and the path of a `check` for the value of its atom.
-  const result = action.check?.(value as never, raw === undefined ? {} : { raw });
+  const result = action.check?.(value as never, {
+    ...(raw !== undefined && { raw }),
+    ...(reading !== undefined && { file: reading }),
+  });
   if (result === true || result === undefined) return undefined;
   const found = result === false ? [{}] : Array.isArray(result) ? result : undefined;
   if (!found || found.length === 0) return undefined;
@@ -1145,6 +1168,14 @@ function kindName(atom: AtomView): string {
   return atom.type === "block" ? `${atom.schema?.name ?? ""} block` : atom.type;
 }
 
+// The `block` nodes a parent's schema read, so a caller with every fence of a file reads each once.
+const nested = new WeakSet<Node>();
+
+/** Whether a schema read this `block` node as a nested block of the block it was given. */
+export function readAsNested(node: Node): boolean {
+  return nested.has(node);
+}
+
 /** One nested block per node, read by its own schema. Its issues are told from the parent. */
 function readNested(
   atom: AtomView,
@@ -1161,6 +1192,7 @@ function readNested(
     const node = nodes[index];
     const schema = atom.schema ?? schemas?.find((one) => one.name === node?.attrs?.name);
     if (!node || !schema) continue;
+    nested.add(node);
     const inner = readBlock(
       schema,
       { name: schema.name, ...node.attrs, children: node.children ?? [], line: node.line },

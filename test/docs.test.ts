@@ -717,6 +717,45 @@ test("the Comark adapter reads nested fences and a node a renderer holds", async
   );
 });
 
+test("a whole Comark page is one block, and a check knows its file", async () => {
+  const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });
+  const Cta = m.block("cta", { props: { to: m.string() }, fragments: {} });
+  const Page = m.block("page", {
+    props: { title: m.string() },
+    fragments: { sections: m.array([Hero, Cta]) },
+  });
+  const source = '---\ntitle: Home\n---\n\n::hero\n# Plan the week\n::\n\n::cta{to="/start"}\n::\n';
+  const blocks = await comark().read(source, { whole: Page });
+
+  expect(blocks.map((block) => block.name)).toEqual(["page", "hero", "cta"]);
+  expect(m.safeParse(Page, blocks[0]!).output).toEqual({
+    title: "Home",
+    sections: [
+      { block: "hero", title: "Plan the week" },
+      { block: "cta", to: "/start" },
+    ],
+  });
+  expect(
+    m.defineConfig({ adapter: comark(), files: { "content/**/*.md": Page } }).adapter?.name,
+  ).toBe("comark");
+
+  const Skill = m.pipe(
+    m.frontmatter({ name: m.string(), description: m.string() }),
+    m.check(
+      (skill, { file }) => file?.split("/").at(-2) === skill.name,
+      "Give the skill the name of its folder.",
+    ),
+  );
+  const skill = "---\nname: trail-notes\ndescription: Notes.\n---\n";
+  const at = (file: string) =>
+    m.safeParse(Skill, markdown({ name: "frontmatter" }).read(skill, { file })[0]!).issues;
+
+  expect(at("skills/trail-notes/SKILL.md")).toEqual([]);
+  expect(at("skills/notes/SKILL.md").map((issue) => issue.message)).toEqual([
+    "frontmatter: Give the skill the name of its folder.",
+  ]);
+});
+
 test("the config is the object it was given", () => {
   const config = m.defineConfig({ blocks: [TrailCard], files: { "trails/*.md": TrailCard } });
 

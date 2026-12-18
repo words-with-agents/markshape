@@ -79,6 +79,12 @@ export interface Adapter {
       data?: Record<string, unknown>;
       /** The schemas of the blocks in the source: the adapter parses the Markdown of their `richText()` props. */
       blocks?: readonly BlockSchema[];
+      /**
+       * The schema of the whole file. The adapter then returns the file first, as one block of
+       * that schema's name: its front matter as props and its body as children. The blocks inside
+       * it follow, each sharing `children` with its `block` node in the file.
+       */
+      whole?: BlockSchema;
     },
   ): Block[] | Promise<Block[]>;
   write(block: Block): string;

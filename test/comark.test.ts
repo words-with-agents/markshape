@@ -765,3 +765,67 @@ test("incremental streaming matches a fresh parse on every increment", async () 
     await comark().read(withRef, { partial: true }),
   );
 });
+
+test("`whole` gives the file first, as one block with the front matter as props", async () => {
+  const Page = m.block("page", { props: { title: m.string(), lead: m.richText() } });
+  const page = [
+    "---",
+    "title: Trails",
+    "lead: Pick a **short** one.",
+    "---",
+    "",
+    "# Trails",
+    "",
+    "::trail-card",
+    "## Heron Lake",
+    "::",
+    "",
+  ].join("\n");
+  const [file, card, ...others] = await adapter.read(page, { file: "trails.md", whole: Page });
+
+  expect(file).toEqual({
+    name: "page",
+    file: "trails.md",
+    line: 1,
+    props: {
+      title: "Trails",
+      lead: [text("Pick a "), { type: "strong", children: [text("short")] }, text(" one.")],
+    },
+    children: [
+      { type: "heading", attrs: { depth: 1 }, children: [text("Trails")] },
+      {
+        type: "block",
+        attrs: { name: "trail-card", props: {} },
+        children: [{ type: "heading", attrs: { depth: 2 }, children: [text("Heron Lake")] }],
+      },
+    ],
+  });
+  // The fence follows, and holds the children of its node in the page.
+  expect(card?.name).toBe("trail-card");
+  expect(card?.children).toBe(file?.children[1]?.children);
+  expect(others).toEqual([]);
+});
+
+test("a schema reads a whole Comark page: its props, its prose and its nested blocks", async () => {
+  const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });
+  const Cta = m.block("cta", { props: { to: m.string() }, fragments: {} });
+  const Page = m.block("page", {
+    props: { title: m.string() },
+    fragments: { sections: m.array([Hero, Cta]) },
+  });
+  const page = '---\ntitle: Home\n---\n\n::hero\n# Plan the week\n::\n\n::cta{to="/start"}\n::\n';
+  const [file] = await adapter.read(page, { whole: Page });
+
+  expect(m.safeParse(Page, file!)).toEqual({
+    success: true,
+    output: {
+      title: "Home",
+      sections: [
+        { block: "hero", title: "Plan the week" },
+        { block: "cta", to: "/start" },
+      ],
+    },
+    issues: [],
+    pending: [],
+  });
+});
