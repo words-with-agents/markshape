@@ -16,10 +16,11 @@
         "src/doctor.ts!",
         "test/**/*.test.ts",
         "test/**/*.test-d.ts",
+        "bench/**/*.bench.ts",
         // The bin loads it from the folder `test/cli.test.ts` runs it in.
         "test/fixtures/markshape.config.ts",
       ],
-      "project": ["src/**/*.{ts,svelte}!", "test/**/*.{ts,svelte,vue}"],
+      "project": ["src/**/*.{ts,svelte}!", "test/**/*.{ts,svelte,vue}", "bench/**/*.ts"],
     },
     "docs": {
       // Loaded by Nuxt and ViteHub by folder convention, which knip does not follow:

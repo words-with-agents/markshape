@@ -132,32 +132,54 @@ function item(node: Node, scope: Scope, bullet: string, index: number): string {
 }
 
 function table(rows: Nodes, scope: Scope): string {
-  const lines = rows.map(
-    (row) => `| ${(row.children ?? []).map((cell) => cellText(cell, scope)).join(" | ")} |`,
-  );
   const header = rows[0]?.children ?? [];
-  const rule = header.map((cell) => {
+  const headerCells: string[] = [];
+  const rule: string[] = [];
+  for (const cell of header) {
+    headerCells.push(cellText(cell, scope));
     const align = cell.attrs?.align;
-    return align === "left"
-      ? ":--"
-      : align === "right"
-        ? "--:"
-        : align === "center"
-          ? ":-:"
-          : "---";
-  });
-  lines.splice(1, 0, `| ${rule.join(" | ")} |`);
+    rule.push(
+      align === "left" ? ":--" : align === "right" ? "--:" : align === "center" ? ":-:" : "---",
+    );
+  }
+  const lines: string[] = [`| ${headerCells.join(" | ")} |`, `| ${rule.join(" | ")} |`];
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+    const cells = row.children;
+    if (!cells || cells.length === 0) {
+      lines.push("|  |");
+      continue;
+    }
+    let line = "| ";
+    for (let j = 0; j < cells.length; j++) {
+      if (j > 0) line += " | ";
+      const cell = cells[j];
+      if (cell) line += cellText(cell, scope);
+    }
+    line += " |";
+    lines.push(line);
+  }
   return lines.join("\n");
 }
 
 function cellText(cell: Node, scope: Scope): string {
-  return inline(cell.children ?? [], scope, false).replace(/\n/g, " ");
+  const children = cell.children;
+  if (!children || children.length === 0) return "";
+  if (children.length === 1 && children[0]?.type === "text") {
+    const escaped = escape(children[0].value ?? "", false, true, scope.plain);
+    return escaped.includes("\n") ? escaped.replace(NEWLINE_GLOBAL, " ") : escaped;
+  }
+  const text = inline(children, scope, false);
+  return text.includes("\n") ? text.replace(NEWLINE_GLOBAL, " ") : text;
 }
 
 // `lineStart` is false where the text follows a marker on its line, such as a heading's `#`.
 function inline(nodes: Nodes, scope: Scope, lineStart = true, parent?: Node): string {
   let out = "";
-  for (const [index, node] of nodes.entries()) {
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index];
+    if (!node) continue;
     const atStart = out === "" ? lineStart : out.endsWith("\n");
     out += phrase(node, scope, atStart, parent, nodes[index + 1]);
   }
@@ -231,25 +253,32 @@ function target(url: unknown, title: unknown): string {
 // list or an object. An inline component has no such block, so there they stay JSON.
 function attributes(node: Node, fence: boolean): [inline: string, yaml: string] {
   const props = node.attrs?.props;
+  if (!isRecord(props)) return ["", ""];
   const bound = node.attrs?.bound;
-  const paths = new Map(isRecord(bound) ? Object.entries(bound) : []);
+  const boundRecord = isRecord(bound) ? bound : undefined;
   const parts: string[] = [];
   const lines: string[] = [];
-  for (const [key, value] of Object.entries(isRecord(props) ? props : {})) {
-    const path = paths.get(key);
+  for (const key in props) {
+    if (!Object.hasOwn(props, key)) continue;
+    const value = props[key];
     if (value === undefined) continue;
+    const path = boundRecord && Object.hasOwn(boundRecord, key) ? boundRecord[key] : undefined;
     // A prop bound to a path is written as the binding, which a reader resolves from its own data.
-    if (typeof path === "string" && !/["\n\\]/.test(path)) parts.push(`:${key}="${path}"`);
+    if (typeof path === "string" && !UNQUOTED_DOUBLE.test(path)) parts.push(`:${key}="${path}"`);
     else if (fence && typeof value === "object" && value !== null)
       lines.push(`${yamlScalar(key)}:${yaml(value, "  ")}`);
     else if (value === true) parts.push(key);
-    else if (typeof value === "string" && !/["\n\\]/.test(value)) parts.push(`${key}="${value}"`);
-    else if (typeof value === "string" && !/['\n\\]/.test(value)) parts.push(`${key}='${value}'`);
+    else if (typeof value === "string" && !UNQUOTED_DOUBLE.test(value))
+      parts.push(`${key}="${value}"`);
+    else if (typeof value === "string" && !UNQUOTED_SINGLE.test(value))
+      parts.push(`${key}='${value}'`);
     // A `:` attribute holds JSON, the one form that carries a number, `false`, a list or any string.
     else {
       const json = JSON.stringify(value);
       parts.push(
-        json.includes('"') ? `:${key}='${json.replace(/'/g, "\\u0027")}'` : `:${key}="${json}"`,
+        json.includes('"')
+          ? `:${key}='${json.replace(SINGLE_QUOTE_GLOBAL, "\\u0027")}'`
+          : `:${key}="${json}"`,
       );
     }
   }
@@ -302,28 +331,55 @@ function longestRun(value: string, char: string): number {
   return longest;
 }
 
+const NEWLINE_GLOBAL = /\n/g;
+const UNQUOTED_DOUBLE = /["\n\\]/;
+const UNQUOTED_SINGLE = /['\n\\]/;
+const SINGLE_QUOTE_GLOBAL = /'/g;
+const NEEDS_INLINE_ESCAPE = /[\n\\*`[\]<~|{_&:@]|www\./i;
+const NEEDS_LINE_START = /^\s*(?:[#>:+-=]|\d+[.)](?:\s|$))/;
+const TRAILING_SPACES_NL = / +\n/g;
+const SPECIAL_INLINE = /[\\*`[\]<~|{]/g;
+const SPECIAL_INLINE_PLAIN = /[\\*`[\]<~|]/g;
+const ESCAPED_FOOTNOTE = /\\\[(\^[\w-]+)\\\](?!\()/g;
+const LOOSE_UNDERSCORE = /(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu;
+const HTML_ENTITY = /&(?=#?\w+;)/g;
+const INLINE_COMPONENT = /(?<![\p{L}\p{N}:]):(?=[A-Za-z])/gu;
+const PROTOCOL_COLON = /\b(https?):(?=\/\/)/gi;
+const BARE_WWW = /\bwww\.(?=\S)/gi;
+const EMAIL_AT = /(?<=\w)@(?=\w)/g;
+const LINE_PREFIX_MARK = /^(\s*)([#>:])/;
+const LINE_LIST_MARK = /^(\s*)([+-])(?=\s|$)/;
+const LINE_ORDERED_MARK = /^(\s*\d+)([.)])(?=\s|$)/;
+const LINE_SETEXT_MARK = /^(\s*)([=-])(?=[=\s-]*$)/;
+
 function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean): string {
-  const marks = value
-    // Two spaces before a line end would read back as a break.
-    .replace(/ +\n/g, "\n")
-    // `{` opens attributes and a binding in Comark alone.
-    .replace(plain ? /[\\*`[\]<~|]/g : /[\\*`[\]<~|{]/g, "\\$&");
+  if (value === "") return "";
+  if (!NEEDS_INLINE_ESCAPE.test(value)) {
+    return atStart && NEEDS_LINE_START.test(value) ? escapeLineStart(value, atEnd) : value;
+  }
+  let text = value;
+  if (text.includes("\n")) text = text.replace(TRAILING_SPACES_NL, "\n");
+  // `{` opens attributes and a binding in Comark alone.
+  text = text.replace(plain ? SPECIAL_INLINE_PLAIN : SPECIAL_INLINE, "\\$&");
   // A footnote, which Comark would read as a span: `[^1]` and the `[^1]:` of its definition.
-  const text = (plain ? marks.replace(/\\\[(\^[\w-]+)\\\](?!\()/g, "[$1]") : marks)
-    // `snake_case` needs no escape: `_` inside a word marks nothing.
-    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
-    .replace(/&(?=#?\w+;)/g, "\\&")
-    // `:name` after a space is an inline Comark component.
-    .replace(/(?<![\p{L}\p{N}:]):(?=[A-Za-z])/gu, "\\:")
-    // GFM and Comark turn a bare URL or address into a link.
-    .replace(/\b(https?):(?=\/\/)/gi, "$1\\:")
-    .replace(/\bwww\.(?=\S)/gi, "www\\.")
-    .replace(/(?<=\w)@(?=\w)/g, "\\@");
+  if (plain && text.includes("[^")) text = text.replace(ESCAPED_FOOTNOTE, "[$1]");
+  if (text.includes("_")) text = text.replace(LOOSE_UNDERSCORE, "\\_");
+  if (text.includes("&")) text = text.replace(HTML_ENTITY, "\\&");
+  if (text.includes(":")) {
+    text = text.replace(INLINE_COMPONENT, "\\:").replace(PROTOCOL_COLON, "$1\\:");
+  }
+  if (text.includes(".")) text = text.replace(BARE_WWW, "www\\.");
+  if (text.includes("@")) text = text.replace(EMAIL_AT, "\\@");
+  if (!text.includes("\n")) {
+    return atStart && NEEDS_LINE_START.test(text) ? escapeLineStart(text, atEnd) : text;
+  }
   const lines = text.split("\n");
   return lines
     .map((line, index) => {
       const last = index === lines.length - 1;
-      return index > 0 || atStart ? escapeLineStart(line, !last || atEnd) : line;
+      return (index > 0 || atStart) && NEEDS_LINE_START.test(line)
+        ? escapeLineStart(line, !last || atEnd)
+        : line;
     })
     .join("\n");
 }
@@ -333,16 +389,17 @@ function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean)
 function escapeAlt(value: string): string {
   return value
     .replace(/[\\*`[\]<]/g, "\\$&")
-    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
-    .replace(/&(?=#?\w+;)/g, "\\&")
-    .replace(/\n/g, " ");
+    .replace(LOOSE_UNDERSCORE, "\\_")
+    .replace(HTML_ENTITY, "\\&")
+    .replace(NEWLINE_GLOBAL, " ");
 }
 
 // What would open a heading, a quote, a list, a fence or a setext underline at the start of a line.
 function escapeLineStart(line: string, whole: boolean): string {
-  const start = line
-    .replace(/^(\s*)([#>:])/, "$1\\$2")
-    .replace(/^(\s*)([+-])(?=\s|$)/, "$1\\$2")
-    .replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2");
-  return whole ? start.replace(/^(\s*)([=-])(?=[=\s-]*$)/, "$1\\$2") : start;
+  let out = line
+    .replace(LINE_PREFIX_MARK, "$1\\$2")
+    .replace(LINE_LIST_MARK, "$1\\$2")
+    .replace(LINE_ORDERED_MARK, "$1\\$2");
+  if (whole) out = out.replace(LINE_SETEXT_MARK, "$1\\$2");
+  return out;
 }

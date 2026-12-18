@@ -38,38 +38,56 @@ export function printBlock(block: Block, adapter: Adapter | undefined): string {
  * nothing, and the parse that follows names what is missing.
  */
 export function toBlock(schema: BlockSchema, data: unknown): Block {
-  const values = fields(data);
+  const record = isRecord(data) ? data : undefined;
   const key = schema.variant?.key;
   const shape = shapesOf(schema).find((one) => {
     if (key === undefined) return true;
+    const keyVal = propOf(record, key);
     // A variant on a fragment goes by whether the data has it.
     if (schema.variant && byFragment(schema.variant)) {
-      return Object.hasOwn(one.fragments ?? {}, key) === (values.get(key) !== undefined);
+      return Object.hasOwn(one.fragments ?? {}, key) === (keyVal !== undefined);
     }
-    return variantOptions(one, key).some((option) => option === values.get(key));
+    return variantOptions(one, key).some((option) => option === keyVal);
   });
   if (!shape) {
     throw new TypeError(
-      `${schema.name} has no variant for the ${String(key)} ${JSON.stringify(values.get(key ?? ""))}.`,
+      `${schema.name} has no variant for the ${String(key)} ${JSON.stringify(key === undefined ? undefined : propOf(record, key))}.`,
     );
   }
 
   const props: Record<string, unknown> = {};
-  const bound: Record<string, string> = {};
-  for (const [name, prop] of Object.entries(shape.props ?? {})) {
-    const value = values.get(name);
-    // A value equal to the default is left out, so the Markdown says only what the writer chose.
-    if (value === undefined || (!isStandardSchema(prop) && value === prop.fallback)) continue;
-    // A rich text prop is written as its line of Markdown.
-    const rich = !isStandardSchema(prop) && prop.type === "richText" && Array.isArray(value);
-    props[name] = rich ? stringify(tidyInline(soundNodes(value))) : value;
-    // The data holds the value and no path, so the prop is bound to its own name in the reader's data.
-    if (!isStandardSchema(prop) && prop.type === "bound") bound[name] = name;
+  let bound: Record<string, string> | undefined;
+  if (shape.props) {
+    for (const name in shape.props) {
+      if (!Object.hasOwn(shape.props, name)) continue;
+      const prop = shape.props[name];
+      if (!prop) continue;
+      const value = propOf(record, name);
+      // A value equal to the default is left out, so the Markdown says only what the writer chose.
+      if (value === undefined || (!isStandardSchema(prop) && value === prop.fallback)) continue;
+      // A rich text prop is written as its line of Markdown.
+      const rich = !isStandardSchema(prop) && prop.type === "richText" && Array.isArray(value);
+      props[name] = rich ? stringify(tidyInline(soundNodes(value))) : value;
+      // The data holds the value and no path, so the prop is bound to its own name in the reader's data.
+      if (!isStandardSchema(prop) && prop.type === "bound") {
+        bound ??= {};
+        bound[name] = name;
+      }
+    }
   }
-  const children = Object.entries(shape.fragments ?? {}).flatMap(([name, fragment]) =>
-    values.get(name) === undefined ? [] : fragmentNodes(view(fragment), values.get(name)),
-  );
-  return { name: schema.name, props, children, ...(Object.keys(bound).length > 0 && { bound }) };
+  const children: Node[] = [];
+  if (shape.fragments) {
+    for (const name in shape.fragments) {
+      if (!Object.hasOwn(shape.fragments, name)) continue;
+      const fragment = shape.fragments[name];
+      if (!fragment) continue;
+      const value = propOf(record, name);
+      if (value !== undefined) children.push(...fragmentNodes(view(fragment), value));
+    }
+  }
+  return bound
+    ? { name: schema.name, props, children, bound }
+    : { name: schema.name, props, children };
 }
 
 function blockNode(block: Block): Node {
@@ -86,35 +104,34 @@ function tableRow(cells: Node[][]): Node {
 
 /** A table whose columns come from `headers`: each is a named column, or a key of the row's `rest`. */
 function freeTable(atom: AtomView, free: AtomView, value: unknown): Node {
-  const data = fields(value);
-  const columns = new Map(
-    Object.entries(atom.columns ?? {}).map(([key, part]) => [
-      key.toLowerCase(),
-      [key, view(part)] as const,
-    ]),
-  );
-  const headers = items(data.get("headers")).map(String);
-  return {
-    type: "table",
-    children: [
-      tableRow(headers.map((header) => [textNode(header)])),
-      ...items(data.get("rows")).map((row) =>
-        tableRow(
-          headers.map((header) => {
-            const named = columns.get(header.toLowerCase());
-            const cell = named
-              ? fields(row).get(named[0])
-              : fields(fields(row).get("rest")).get(header);
-            return cell === undefined ? [] : partNodes(named ? named[1] : free, cell);
-          }),
-        ),
-      ),
-    ],
-  };
+  const data = isRecord(value) ? value : undefined;
+  const columns = new Map<string, readonly [string, AtomView]>();
+  if (atom.columns) {
+    for (const key in atom.columns) {
+      if (!Object.hasOwn(atom.columns, key)) continue;
+      const part = atom.columns[key];
+      if (part) columns.set(key.toLowerCase(), [key, view(part)]);
+    }
+  }
+  const headers = items(propOf(data, "headers")).map(String);
+  const resolved = headers.map((header) => [header, columns.get(header.toLowerCase())] as const);
+  const rows: Node[] = [tableRow(headers.map((header) => [textNode(header)]))];
+  for (const row of items(propOf(data, "rows"))) {
+    const rowRecord = isRecord(row) ? row : undefined;
+    const restVal = propOf(rowRecord, "rest");
+    const restRecord = isRecord(restVal) ? restVal : undefined;
+    const cells: Node[][] = [];
+    for (const [header, named] of resolved) {
+      const cell = named ? propOf(rowRecord, named[0]) : propOf(restRecord, header);
+      cells.push(cell === undefined ? [] : partNodes(named ? named[1] : free, cell));
+    }
+    rows.push(tableRow(cells));
+  }
+  return { type: "table", children: rows };
 }
 
-function fields(value: unknown): Map<string, unknown> {
-  return new Map(isRecord(value) ? Object.entries(value) : []);
+function propOf(record: Record<string, unknown> | undefined, key: string): unknown {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
 function items(value: unknown): readonly unknown[] {
@@ -128,12 +145,18 @@ function textNode(value: unknown): Node {
 function partNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "richText") return soundNodes(value);
   if (atom.type !== "entry") return [textNode(value)];
-  const record = fields(value);
+  const record = isRecord(value) ? value : undefined;
   const nodes: Node[] = [];
-  for (const [key, part] of Object.entries(atom.shape ?? {})) {
-    if (record.get(key) === undefined) break;
-    if (nodes.length > 0) nodes.push(textNode(`${atom.separator ?? ":"} `));
-    nodes.push(...partNodes(view(part), record.get(key)));
+  if (atom.shape) {
+    for (const key in atom.shape) {
+      if (!Object.hasOwn(atom.shape, key)) continue;
+      const part = atom.shape[key];
+      if (!part) continue;
+      const entryVal = propOf(record, key);
+      if (entryVal === undefined) break;
+      if (nodes.length > 0) nodes.push(textNode(`${atom.separator ?? ":"} `));
+      nodes.push(...partNodes(view(part), entryVal));
+    }
   }
   return tidyInline(nodes);
 }
@@ -165,28 +188,37 @@ function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "block" && atom.schema) return [blockNode(toBlock(atom.schema, value))];
   if (atom.type === "table" && atom.rest) return [freeTable(atom, view(atom.rest), value)];
   if (atom.type === "table") {
-    const columns = Object.entries(atom.columns ?? {});
-    const row = tableRow;
-    return [
-      {
-        type: "table",
-        children: [
-          row(columns.map(([key]) => [textNode(key)])),
-          ...items(value).map((record) =>
-            row(
-              columns.map(([key, column]) =>
-                partNodes(view(column), fields(record).get(key) ?? ""),
-              ),
-            ),
-          ),
-        ],
-      },
-    ];
+    const columns: [string, AtomView][] = [];
+    if (atom.columns) {
+      for (const key in atom.columns) {
+        if (!Object.hasOwn(atom.columns, key)) continue;
+        const column = atom.columns[key];
+        if (column) columns.push([key, view(column)]);
+      }
+    }
+    const rows: Node[] = [tableRow(columns.map(([key]) => [textNode(key)]))];
+    for (const record of items(value)) {
+      const rec = isRecord(record) ? record : undefined;
+      const cells: Node[][] = [];
+      for (const [key, column] of columns) {
+        cells.push(partNodes(column, propOf(rec, key) ?? ""));
+      }
+      rows.push(tableRow(cells));
+    }
+    return [{ type: "table", children: rows }];
   }
-  const { value: source, text, ...attrs } = Object.fromEntries(fields(value));
-  // A code block's `filename` and `highlights` are read from `meta`, which is what gets written.
-  delete attrs.filename;
-  delete attrs.highlights;
+  const record = isRecord(value) ? value : undefined;
+  const source = propOf(record, "value");
+  const text = propOf(record, "text");
+  const attrs: Record<string, unknown> = {};
+  if (record) {
+    for (const key in record) {
+      if (!Object.hasOwn(record, key)) continue;
+      // A code block's `filename` and `highlights` are read from `meta`, which is what gets written.
+      if (key === "value" || key === "text" || key === "filename" || key === "highlights") continue;
+      attrs[key] = record[key];
+    }
+  }
   if (atom.type === "code") return [{ type: "code", value: String(source), attrs }];
   const inner: Node =
     atom.type === "image"
