@@ -21,7 +21,8 @@ import {
   type InferOutput,
   type Shape,
 } from "./model.ts";
-import { countWords, inlineOf, isRecord, plainText, soundNodes, tidyInline } from "./nodes.ts";
+import { isRecord } from "./attrs.ts";
+import { countWords, inlineOf, plainText, soundNodes, tidyInline } from "./nodes.ts";
 import { isPromiseLike, isStandardSchema } from "./standard.ts";
 import type { Block, Issue, IssueCode, Node, Rest, Result } from "./types.ts";
 
@@ -378,7 +379,12 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
   if (part) {
     const items = (node.children ?? []).filter((child) => child.type === "item");
     const values = items.map((item, index) =>
-      readPart(part, inlineOf(item), at(place, index, `${place.words} item ${index + 1}`), emit),
+      readPart(
+        part,
+        inlineOf(item),
+        at(place, index, `${place.words} item ${index + 1}`, item),
+        emit,
+      ),
     );
     const kept = values.filter((value) => value !== undefined);
     return { value: kept, whole: kept.length === values.length };
@@ -452,7 +458,7 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
   for (const [rowIndex, row] of body.entries()) {
     const out: Record<string, unknown> = {};
     let valid = true;
-    const rowPlace = at(place, rowIndex, `${place.words} row ${rowIndex + 1}`);
+    const rowPlace = at(place, rowIndex, `${place.words} row ${rowIndex + 1}`, row);
     for (const [key, part, index] of columns) {
       const cell = cells(row)[index];
       if (!cell) {

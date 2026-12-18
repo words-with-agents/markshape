@@ -17,16 +17,24 @@ export interface Place {
   readonly words: string;
   /** The top-level node the value came from. */
   readonly node?: Node | undefined;
+  /** The line of the item or row inside that node, when the adapter gave one. */
+  readonly line?: number | undefined;
 }
 
-export function at(place: Place, key: string | number, words: string): Place {
-  return { path: [...place.path, key], words, node: place.node };
+/** `inner` is the item or row the key names: its line is closer to the mistake than the fragment's. */
+export function at(place: Place, key: string | number, words: string, inner?: Node): Place {
+  return {
+    path: [...place.path, key],
+    words,
+    node: place.node,
+    line: inner?.line ?? place.line,
+  };
 }
 
 export function issue(context: Context, code: IssueCode, place: Place, problem: string): Issue {
   const label = context.label === undefined ? "" : ` ${quoted(context.label)}`;
   const where = place.words === "" ? "" : `, ${place.words}`;
-  const line = place.node?.line ?? context.line;
+  const line = place.line ?? place.node?.line ?? context.line;
   return {
     code,
     message: `${context.name}${label}${where}: ${problem}`,

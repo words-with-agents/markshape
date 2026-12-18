@@ -1,0 +1,269 @@
+// Source to typed output, through a real adapter. The other core tests build nodes by hand; these
+// prove that the core reads what the adapters produce.
+import { readFileSync } from "node:fs";
+import * as v from "valibot";
+import { expect, test } from "vite-plus/test";
+import { comark } from "../src/comark.ts";
+import * as m from "../src/index.ts";
+import { markdown } from "../src/markdown.ts";
+import { TrailCard, link, paragraph, strong, text } from "./fixtures/trail-card.ts";
+
+type Trail = m.InferOutput<typeof TrailCard>;
+
+const body = [
+  "## Marmot Ridge",
+  "",
+  "Download [the map](/maps/marmot.pdf) before you lose signal.",
+  "",
+  "- Distance: **8** km",
+  "- Climb: 320 m",
+];
+const fence = ['::trail-card{variant="outline" href="/routes/marmot-ridge"}', ...body, "::"];
+const file = ["---", "variant: outline", "href: /routes/marmot-ridge", "---", ...body, ""];
+
+const trail = {
+  href: "/routes/marmot-ridge",
+  variant: "outline",
+  title: "Marmot Ridge",
+  stats: [
+    { label: "Distance", value: [strong("8"), text(" km")] },
+    { label: "Climb", value: [text("320 m")] },
+  ],
+  body: [paragraph("Download ", link("the map", "/maps/marmot.pdf"), " before you lose signal.")],
+};
+const noColon =
+  'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".';
+
+function fixture(name: string): string {
+  return readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8");
+}
+
+function html(value: string): m.Node {
+  return { type: "html", value };
+}
+
+/** The first block of a source; a test that has none fails on the name. */
+function first(blocks: m.Block[]): m.Block {
+  return blocks[0] ?? { name: "", props: {}, children: [] };
+}
+
+/** Line numbers are where a node was, not what it says, so a comparison of content drops them. */
+function unlined(value: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(value, (key, inner: unknown) => (key === "line" ? undefined : inner)),
+  );
+}
+
+test("reads the trail card of the launch post from a Comark fence", async () => {
+  const blocks = await comark().read(fence.join("\n"));
+
+  expect(m.safeParse(TrailCard, first(blocks))).toEqual({
+    success: true,
+    output: trail,
+    issues: [],
+    pending: [],
+  });
+});
+
+test("names the stat without a colon in a Comark fence, and keeps the rest", async () => {
+  const blocks = await comark().read(fence.join("\n").replace("Climb: 320 m", "Climb 320 m"));
+  const result = m.safeParse(TrailCard, first(blocks));
+
+  expect(result.issues).toEqual([
+    { code: "entry-separator", message: noColon, path: ["stats", 1], block: "trail-card" },
+  ]);
+  expect(result.output).toEqual({ ...trail, stats: [trail.stats[0]] });
+});
+
+test("reads the same card from a plain Markdown file with front matter", () => {
+  const adapter = markdown({ name: "trail-card" });
+  const result = m.safeParse(TrailCard, first(adapter.read(file.join("\n"))));
+
+  expect(result.success).toBe(true);
+  expect(unlined(result.output)).toEqual(trail);
+});
+
+test("an issue in a plain Markdown file carries the file and the line", () => {
+  const adapter = markdown({ name: "trail-card" });
+  const source = file.join("\n").replace("Climb: 320 m", "Climb 320 m");
+  const result = m.safeParse(
+    TrailCard,
+    first(adapter.read(source, { file: "trails/marmot-ridge.md" })),
+  );
+
+  expect(result.issues).toEqual([
+    {
+      code: "entry-separator",
+      message: noColon,
+      path: ["stats", 1],
+      block: "trail-card",
+      file: "trails/marmot-ridge.md",
+      line: 10,
+    },
+  ]);
+});
+
+test("reads each `##` section of a file as one block", () => {
+  const Question = m.block("question", {
+    fragments: {
+      title: m.heading(m.text(), { depth: 2 }),
+      answer: m.pipe(m.rest(), m.minLength(1)),
+    },
+  });
+  const blocks = markdown({ name: "question", split: "h2" }).read(fixture("faq.md"), {
+    file: "faq.md",
+  });
+  const results = blocks.map((block) => m.safeParse(Question, block));
+
+  expect(results.map((result) => result.success)).toEqual([true, true]);
+  expect(results.map((result) => result.output.title)).toEqual([
+    "Do I need a map?",
+    "How long is the ridge?",
+  ]);
+  expect(results.map((result) => result.output.answer?.map((node) => node.type))).toEqual([
+    ["paragraph"],
+    ["list", "heading", "paragraph"],
+  ]);
+
+  const [empty] = markdown({ name: "question", split: "h2" }).read("## Do I need a map?\n", {
+    file: "faq.md",
+  });
+  expect(m.safeParse(Question, first(empty ? [empty] : [])).issues).toMatchObject([
+    { code: "too-short", path: ["answer"], file: "faq.md", line: 1 },
+  ]);
+});
+
+test("checks the front matter of a skill file and ignores its body", () => {
+  const Skill = m.frontmatter({
+    name: m.pipe(m.string(), m.pattern(/^[a-z-]+$/, "Use lowercase words joined by hyphens.")),
+    description: m.pipe(m.string(), m.maxWords(40)),
+    tags: v.optional(v.array(v.string())),
+    draft: m.optional(m.boolean(), false),
+  });
+  const adapter = markdown({ name: "frontmatter" });
+  const source = fixture("skill.md");
+
+  expect(m.safeParse(Skill, first(adapter.read(source)))).toEqual({
+    success: true,
+    output: {
+      name: "trail-notes",
+      description: "Use when writing a trail card.",
+      tags: ["hiking", "maps"],
+      draft: false,
+    },
+    issues: [],
+    pending: [],
+  });
+
+  const broken = source
+    .replace("name: trail-notes", "name: Trail Notes")
+    .replace(/^description.*\n/m, "");
+  const result = m.safeParse(Skill, first(adapter.read(broken, { file: "SKILL.md" })));
+  expect(result.issues.map(({ code, path, file: where }) => ({ code, path, where }))).toEqual([
+    { code: "pattern", path: ["name"], where: "SKILL.md" },
+    { code: "prop-missing", path: ["description"], where: "SKILL.md" },
+  ]);
+});
+
+test("holds back what a model has not written yet", async () => {
+  const adapter = comark();
+  const typed = (length: number): string => fence.slice(0, length).join("\n");
+
+  const early = first(await adapter.read(`${typed(1)}\n## Marmot Rid`, { partial: true }));
+  expect(early.open).toBe(true);
+  expect(m.safeParse(TrailCard, early, { partial: true })).toEqual({
+    success: false,
+    output: { href: "/routes/marmot-ridge", variant: "outline", title: "Marmot Rid", body: [] },
+    issues: [],
+    pending: ["stats"],
+  });
+
+  // The model is in the middle of the second stat, before its colon.
+  const source = `${typed(6)}\n- Climb`;
+  const late = first(await adapter.read(source, { partial: true }));
+  const held = m.safeParse(TrailCard, late, { partial: true });
+  expect(late.open).toBe(true);
+  expect(held.issues).toEqual([]);
+  expect(held.output).toEqual({ ...trail, stats: [trail.stats[0]] });
+
+  const closed = first(await adapter.read(`${source}\n::`));
+  expect(closed.open).toBeUndefined();
+  expect(m.safeParse(TrailCard, closed).issues.map((issue) => issue.code)).toEqual([
+    "entry-separator",
+  ]);
+});
+
+test("what `write` gives reads back as the data, in both adapters", async () => {
+  // SAFETY: `trail` is the output the tests above get for this schema; only its `body` lacks the brand.
+  const data = trail as unknown as Trail;
+  const expected = { success: true, output: trail, issues: [], pending: [] };
+
+  const written = m.write(TrailCard, data);
+  expect(written).toBe(m.write(TrailCard, data, { adapter: comark() }));
+  expect(m.safeParse(TrailCard, first(await comark().read(written)))).toEqual(expected);
+
+  const files = markdown({ name: "trail-card" });
+  const page = m.write(TrailCard, data, { adapter: files });
+  expect(
+    page.startsWith("---\nhref: /routes/marmot-ridge\nvariant: outline\n---\n\n## Marmot"),
+  ).toBe(true);
+  expect(unlined(m.safeParse(TrailCard, first(files.read(page))))).toEqual(expected);
+});
+
+test("a prop that is not text survives a Comark round trip", async () => {
+  const Guide = m.block("guide", {
+    props: {
+      days: m.number(),
+      loop: m.boolean(),
+      tags: v.array(v.string()),
+      note: m.optional(m.string()),
+    },
+    fragments: {
+      legs: m.table({ leg: m.inline(), km: m.number() }),
+      steps: m.list(m.text(), { ordered: true }),
+    },
+  });
+  const data: m.InferOutput<typeof Guide> = {
+    days: 2,
+    loop: false,
+    tags: ["hut", "summit"],
+    note: 'Say "hi"',
+    legs: [{ leg: [text("Hut to "), strong("pass")], km: 4 }],
+    steps: ["Walk to the hut", "Summit"],
+  };
+  const written = m.write(Guide, data);
+
+  expect(written.split("\n")[0]).toBe(
+    `::guide{:days="2" :loop="false" :tags='["hut","summit"]' note='Say "hi"'}`,
+  );
+  expect(m.safeParse(Guide, first(await comark().read(written)))).toEqual({
+    success: true,
+    output: data,
+    issues: [],
+    pending: [],
+  });
+});
+
+test("a tag inside a heading or a cell stays in its inline value", () => {
+  const Legs = m.block("legs", {
+    fragments: { title: m.heading(m.inline()), legs: m.table({ leg: m.inline(), km: m.number() }) },
+  });
+  const source = [
+    "## Marmot<sup>2</sup>",
+    "",
+    "| leg | km |",
+    "| --- | --- |",
+    "| Hut<br>pass | 4 |",
+  ];
+  const result = m.safeParse(Legs, first(markdown({ name: "legs" }).read(source.join("\n"))));
+
+  expect(unlined(result)).toEqual({
+    success: true,
+    output: {
+      title: [text("Marmot"), html("<sup>"), text("2"), html("</sup>")],
+      legs: [{ leg: [text("Hut"), html("<br>"), text("pass")], km: 4 }],
+    },
+    issues: [],
+    pending: [],
+  });
+});

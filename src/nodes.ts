@@ -1,4 +1,5 @@
 // Helpers over the neutral node model.
+import { isRecord } from "./attrs.ts";
 import type { Node } from "./types.ts";
 
 const BLOCK_TYPES = new Set([
@@ -30,11 +31,15 @@ export function plainText(nodes: readonly Node[]): string {
 }
 
 /**
- * The inline content of a heading, a paragraph, an item or a cell. An adapter may put an item's
- * text straight in the item or inside a paragraph, so both read the same.
+ * The inline content of a heading, a paragraph, an item or a cell. An item holds block nodes, so
+ * its text is what its paragraphs hold, and a nested list or fence is not part of it; an item built
+ * by hand may hold the text itself. The others hold inline nodes, where `html` and `block` are a
+ * tag and a component inside the sentence.
  */
 export function inlineOf(node: Node): Node[] {
-  return (node.children ?? []).flatMap((child) =>
+  const children = node.children ?? [];
+  if (node.type !== "item") return children;
+  return children.flatMap((child) =>
     child.type === "paragraph"
       ? (child.children ?? [])
       : BLOCK_TYPES.has(child.type)
@@ -63,10 +68,6 @@ export function tidyInline(nodes: readonly Node[]): Node[] {
 
 export function countWords(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The nodes in a value of unknown shape, each with fields of the right type. */
