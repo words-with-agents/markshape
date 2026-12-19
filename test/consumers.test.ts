@@ -947,6 +947,17 @@ test("the three schemas write the instructions their packages keep by hand", () 
       "A change to one file: the old lines in the first code block and the new lines in the second, both in the file's language.",
       "Props: `file` (optional text), `line` (optional whole number of at least 1), `label` (optional text).",
       "Fragments, in this order: code block (`before`), code block (`after`).",
+      "````md",
+      "::diff",
+      "```",
+      "code",
+      "```",
+      "",
+      "```",
+      "code",
+      "```",
+      "::",
+      "````",
     ].join("\n"),
   );
 });
