@@ -5,7 +5,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parse, stringify as stringifyYaml } from "yaml";
 import { defined, isRecord } from "./attrs.ts";
-import { childrenOf } from "./nodes.ts";
+import { childrenOf, withoutNotes } from "./nodes.ts";
 import { richProps, type BlockSchema } from "./model.ts";
 import { stringifyPlain } from "./stringify.ts";
 import type { Adapter, Block, Element, Node } from "./types.ts";
@@ -80,13 +80,6 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
 
 const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\n|$)/i;
 const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
-
-/** The same node without the `$` notes `fromMdast` adds, for a value that is data and not a position. */
-function withoutNotes(node: Node): Node {
-  if (typeof node === "string") return node;
-  const [tag, { $: _notes, ...attrs }, ...children] = node;
-  return [tag, attrs, ...children.map(withoutNotes)] as Node;
-}
 
 interface Context {
   defs: Map<string, Definition>;
