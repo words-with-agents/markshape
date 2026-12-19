@@ -43,8 +43,7 @@ function gfmLikeComark(): ReturnType<typeof gfm> {
   const extension = gfm({ singleTilde: false });
   const text = extension.text ?? {};
   for (const code of [87, 119]) {
-    const constructs = [text[code]].flat().filter((construct) => construct?.name !== "wwwAutolink");
-    text[code] = constructs;
+    text[code] = [text[code] ?? []].flat().filter((construct) => construct.name !== "wwwAutolink");
   }
   return extension;
 }
