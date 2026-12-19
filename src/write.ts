@@ -116,12 +116,9 @@ function tableNode(rows: Node[][][]): Node {
     {},
     ...cells.map((children): Node => [cell, {}, ...children]),
   ];
-  return [
-    "table",
-    {},
-    ["thead", {}, row(header, "th")],
-    ...(body.length > 0 ? [["tbody", {}, ...body.map((cells) => row(cells, "td"))] as Node] : []),
-  ];
+  const tbody: Node[] =
+    body.length > 0 ? [["tbody", {}, ...body.map((cells) => row(cells, "td"))]] : [];
+  return ["table", {}, ["thead", {}, row(header, "th")], ...tbody];
 }
 
 /** A table whose columns come from `headers`: each is a named column, or a key of the row's `rest`. */

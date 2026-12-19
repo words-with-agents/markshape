@@ -3,35 +3,37 @@
 import { isRecord } from "./attrs.ts";
 import type { Block, Comment, Element, Node, NodeType } from "./types.ts";
 
-const HTML_KINDS: Record<string, NodeType> = {
-  h1: "heading",
-  h2: "heading",
-  h3: "heading",
-  h4: "heading",
-  h5: "heading",
-  h6: "heading",
-  p: "paragraph",
-  ul: "list",
-  ol: "list",
-  li: "item",
-  table: "table",
-  thead: "table",
-  tbody: "table",
-  tfoot: "table",
-  tr: "row",
-  th: "cell",
-  td: "cell",
-  pre: "code",
-  blockquote: "quote",
-  hr: "rule",
-  strong: "strong",
-  em: "emphasis",
-  del: "delete",
-  code: "inlineCode",
-  br: "break",
-  a: "link",
-  img: "image",
-};
+const HTML_KINDS = new Map<string, NodeType>(
+  Object.entries({
+    h1: "heading",
+    h2: "heading",
+    h3: "heading",
+    h4: "heading",
+    h5: "heading",
+    h6: "heading",
+    p: "paragraph",
+    ul: "list",
+    ol: "list",
+    li: "item",
+    table: "table",
+    thead: "table",
+    tbody: "table",
+    tfoot: "table",
+    tr: "row",
+    th: "cell",
+    td: "cell",
+    pre: "code",
+    blockquote: "quote",
+    hr: "rule",
+    strong: "strong",
+    em: "emphasis",
+    del: "delete",
+    code: "inlineCode",
+    br: "break",
+    a: "link",
+    img: "image",
+  } satisfies Record<string, NodeType>),
+);
 
 // Tags that sit inside a sentence. An unknown tag is a component, which is a block unless it stands
 // in a paragraph.
@@ -42,10 +44,6 @@ const SLOT_NAME = /^[\w-]+$/;
 
 export function isElement(node: Node): node is Element {
   return typeof node !== "string" && node[0] !== null;
-}
-
-export function isComment(node: Node): node is Comment {
-  return typeof node !== "string" && node[0] === null;
 }
 
 export function childrenOf(node: Node): readonly Node[] {
@@ -62,8 +60,7 @@ export function typeOf(node: Node): NodeType {
   if (typeof node === "string") return "text";
   if (node[0] === null || node[1].$?.html) return "html";
   if (node[0] === "blockquote" && node[1].as !== undefined) return "block";
-  // A component named `constructor` is not the one every object has.
-  return Object.hasOwn(HTML_KINDS, node[0]) ? HTML_KINDS[node[0]]! : "block";
+  return HTML_KINDS.get(node[0]) ?? "block";
 }
 
 // A node that sits inside a sentence: text, a comment, a mark, a link, or HTML that is not a block.
@@ -204,8 +201,12 @@ export function tidyInline(nodes: readonly Node[]): Node[] {
 /** The same node without the `$` notes a reader adds, for a value that is data and not a position. */
 export function withoutNotes(node: Node): Node {
   if (typeof node === "string") return node;
+  if (!isElement(node)) {
+    const [, { $: _notes, ...attrs }, text] = node;
+    return [null, attrs, text];
+  }
   const [tag, { $: _notes, ...attrs }, ...children] = node;
-  return [tag, attrs, ...children.map(withoutNotes)] as Node;
+  return [tag, attrs, ...children.map(withoutNotes)];
 }
 
 export function countWords(text: string): number {
@@ -243,10 +244,11 @@ function soundNode(item: unknown): Node | undefined {
   const children = soundNodes(rest);
   // An element with nothing to drop stays the reader's own array, so what the reader keyed by it,
   // as the block registry does, is still found from the output.
-  // SAFETY: the tag is a string, the attributes a record and the children sound.
   if (children.length === rest.length && children.every((child, i) => child === rest[i])) {
+    // SAFETY: the tag is a string, the attributes a record and the children sound.
     return item as Element;
   }
+  // SAFETY: `attrs` passed `isRecord` above.
   return [tag, attrs as Element[1], ...children];
 }
 

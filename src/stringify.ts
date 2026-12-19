@@ -103,6 +103,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "row":
       return table([node], scope);
     case "code": {
+      // SAFETY: `typeOf` gives `code` to an element only, never to a string or a comment.
       const { lang, meta, value } = codeOf(node as Element);
       const fence = "`".repeat(Math.max(3, longestRun(value, "`") + 1));
       const info = [lang, meta].filter(Boolean).join(" ");
@@ -116,6 +117,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
       // Not `---`: at the top of a fence or of a file that opens YAML props.
       return "***";
     case "block":
+      // SAFETY: `typeOf` gives `block` to an element only.
       return component(node as Element, scope);
     case "cell":
       return cellText(node, scope);
@@ -265,6 +267,7 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
     case "block": {
       if (alertOf(node) !== undefined) return block(node, scope, "-");
       const content = inline(children, scope, false, node);
+      // SAFETY: `typeOf` gives `block` to an element only.
       return `:${node[0]}${content && `[${content}]`}${attributes(node as Element, false)[0]}`;
     }
     default:
