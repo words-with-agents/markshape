@@ -290,6 +290,23 @@ test("an empty cell of an optional column reads as a column left out, in both ad
   ).toEqual({ gear: [{ item: "Stove" }] });
 });
 
+test("the label of an inline component is read as a paragraph, and written inline", async () => {
+  const Badge = m.block("badge", {
+    props: { color: m.optional(m.string()) },
+    fragments: { label: m.pipe(m.paragraph(m.text()), m.maxLength(12)) },
+  });
+  const source = 'The `sync` prop :badge[New]{color="green"} keeps every group on one tab.';
+  const badge = (await comark().read(source)).find((block) => block.name === "badge")!;
+
+  expect(m.safeParse(Badge, badge)).toMatchObject({
+    success: true,
+    output: { color: "green", label: "New" },
+  });
+  expect(m.write(Badge, { color: "green", label: "New" }, { adapter: comark() })).toBe(
+    '::badge{color="green"}\nNew\n::',
+  );
+});
+
 test("a tag inside a heading or a cell stays in its inline value", () => {
   const Legs = m.block("legs", {
     fragments: {
