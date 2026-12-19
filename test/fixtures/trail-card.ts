@@ -45,7 +45,7 @@ export function list(...items: (m.Node[] | string)[]): m.Node {
   return [
     "ul",
     {},
-    ...items.map((item) => ["li", {}, ...(typeof item === "string" ? [text(item)] : item)]),
+    ...items.map((item): m.Node => ["li", {}, ...(typeof item === "string" ? [text(item)] : item)]),
   ];
 }
 

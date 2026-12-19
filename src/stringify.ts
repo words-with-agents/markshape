@@ -276,7 +276,7 @@ const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr
 
 // Raw HTML as it was written: a source kept whole, or an element put back as its tag. A comment
 // that is no HTML source is `<!-- … -->`.
-function rawHtml(node: Node): string {
+export function rawHtml(node: Node): string {
   if (typeof node === "string") return node;
   if (node[0] === null) return node[1].$?.html ? node[2] : `<!--${node[2]}-->`;
   const attrs = Object.entries(node[1])

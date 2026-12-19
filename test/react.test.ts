@@ -2,6 +2,7 @@ import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vite-plus/test";
+import { createMarkdownParser } from "comark";
 import { Nodes } from "../src/react.ts";
 import { nodes, plain } from "./fixtures/nodes.ts";
 
@@ -25,3 +26,14 @@ for (const [name, { of, html }] of Object.entries(nodes)) {
     error.mockRestore();
   });
 }
+
+test("shows raw HTML from a parsed page as text", async () => {
+  const { nodes: of } = await createMarkdownParser()(
+    "<div>raw</div>\n\n<!-- hidden -->\n\nHi <b>there</b>",
+  );
+  const html = render(of);
+
+  expect(html).toContain("&lt;div>raw&lt;/div>");
+  expect(html).toContain("&lt;b>there&lt;/b>");
+  expect(html).not.toMatch(/<(div|b)>|hidden/);
+});
