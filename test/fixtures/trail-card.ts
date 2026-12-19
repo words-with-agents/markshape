@@ -26,34 +26,31 @@ export const TrailCard = m.block("trail-card", {
 });
 
 export function text(value: string): m.Node {
-  return { type: "text", value };
+  return value;
 }
 
 export function strong(value: string): m.Node {
-  return { type: "strong", children: [text(value)] };
+  return ["strong", {}, text(value)];
 }
 
 export function heading(value: string, depth = 2): m.Node {
-  return { type: "heading", attrs: { depth }, children: [text(value)] };
+  return [`h${depth}`, {}, text(value)];
 }
 
 export function paragraph(...children: (m.Node | string)[]): m.Node {
-  return { type: "paragraph", children: children.map(inlineNode) };
+  return ["p", {}, ...children.map(inlineNode)];
 }
 
 export function list(...items: (m.Node[] | string)[]): m.Node {
-  return {
-    type: "list",
-    attrs: { ordered: false },
-    children: items.map((item) => ({
-      type: "item",
-      children: typeof item === "string" ? [text(item)] : item,
-    })),
-  };
+  return [
+    "ul",
+    {},
+    ...items.map((item) => ["li", {}, ...(typeof item === "string" ? [text(item)] : item)]),
+  ];
 }
 
 export function link(label: string, href: string): m.Node {
-  return { type: "link", attrs: { href }, children: [text(label)] };
+  return ["a", { href }, text(label)];
 }
 
 export function block(

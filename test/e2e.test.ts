@@ -46,7 +46,7 @@ function fixture(name: string): string {
 }
 
 function html(value: string): m.Node {
-  return { type: "html", value };
+  return [null, { $: { html: 1 } }, value];
 }
 
 /** The first block of a source; a test that has none fails on the name. */
@@ -512,14 +512,7 @@ test("a block with no fragments gives its Markdown as the body, in both adapters
     tone: "warn",
     body: [
       paragraph("Bring ", strong("two"), " litres."),
-      {
-        type: "list",
-        attrs: { ordered: false },
-        children: ["One", "Two"].map((item): m.Node => ({
-          type: "item",
-          children: [paragraph(item)],
-        })),
-      },
+      ["ul", {}, ...["One", "Two"].map((item): m.Node => ["li", {}, paragraph(item)])],
     ],
   };
 

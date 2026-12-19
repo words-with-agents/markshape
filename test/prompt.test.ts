@@ -338,7 +338,7 @@ test("says what each item of a list of a block schema holds", () => {
   });
   const Checklist = m.block("checklist", {
     fragments: { tasks: m.pipe(m.list(Task), m.minLength(1)) },
-    example: { tasks: [{ checked: true, text: [{ type: "text", value: "Tag the release" }] }] },
+    example: { tasks: [{ checked: true, text: ["Tag the release"] }] },
   });
 
   expect(m.prompt([Checklist])).toBe(

@@ -43,7 +43,7 @@ async function page(name: string, schema: m.BlockSchema): Promise<m.Block> {
   return read ?? { name: "", props: {}, children: [] };
 }
 
-const inlineCode = (value: string): m.Node => ({ type: "inlineCode", value });
+const inlineCode = (value: string): m.Node => ["code", {}, value];
 
 // ViteHub docs
 

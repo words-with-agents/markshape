@@ -131,10 +131,7 @@ test("an issue names the check that raised it, at any depth", () => {
     m.check((stop) => stop.code !== "XXX", "Name a real stop.", { id: "real", path: ["code"] }),
   );
   const Route = m.block("route", { fragments: { stops: m.array(Stop) } });
-  const stop = (code: string, km: number): m.Node => ({
-    type: "block",
-    attrs: { name: "stop", props: { code, km } },
-  });
+  const stop = (code: string, km: number): m.Node => ["stop", { code, km }];
   const { issues } = m.safeParse(
     Route,
     block("route", {}, stop("abc", 0), stop("XXX", 2), list("Loose")),
@@ -166,8 +163,9 @@ test.each([
         null,
         7,
         { type: 1 },
+        // TODO(tuples)
         { type: "heading", children: "x", attrs: "y" },
-        { type: "list", children: [{ type: "item", children: [{ type: "text", value: 5 }] }] },
+        ["ul", {}, ["li", {}, ["p", {}, 5]]],
       ],
     },
   ],
@@ -268,7 +266,11 @@ test("says what a missing fragment is and where it goes", () => {
     "guide, map: the image is missing. Add an image after the paragraph.",
   ]);
   expect(
-    messages(heading("Marmot Ridge"), { type: "code", attrs: { lang: "ts" }, value: "" }),
+    messages(heading("Marmot Ridge"), [
+      "pre",
+      { language: "ts" },
+      ["code", { class: "language-ts" }, ""],
+    ]),
   ).toEqual([
     'guide "Marmot Ridge", intro: the paragraph is missing. Add a paragraph after the heading.',
     'guide "Marmot Ridge", steps: the list is missing. Add a numbered list after the heading.',

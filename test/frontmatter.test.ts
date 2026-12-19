@@ -98,7 +98,7 @@ test("a rich text key is one line of Markdown, parsed when the adapter is given 
   const Post = m.frontmatter({ title: m.richText(), summary: m.optional(m.richText()) });
   const file =
     "---\ntitle: Marmot **Ridge** at dawn\nsummary: '# Not one line'\n---\n\nBring water.\n";
-  const strong: m.Node = { type: "strong", children: [text("Ridge")] };
+  const strong: m.Node = ["strong", {}, text("Ridge")];
 
   // Without the schema the adapter leaves the string, and the core reads it as one text node.
   expect(m.safeParse(Post, adapter.read(file)[0]!).output).toEqual({

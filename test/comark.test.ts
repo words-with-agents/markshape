@@ -26,25 +26,18 @@ test("reads every fence, nested ones included, with attributes as props and no l
     // A quoted attribute is a string, a bare one is `true`, and a `:` one holds JSON.
     props: { variant: "outline", href: "/routes/marmot-ridge", featured: true, stars: 4 },
     children: [
-      { type: "heading", attrs: { depth: 2 }, children: [text("Marmot Ridge")] },
+      ["h2", {}, text("Marmot Ridge")],
       paragraph(
         text("Download "),
-        { type: "link", attrs: { href: "/maps/marmot.pdf" }, children: [text("the map")] },
+        ["a", { href: "/maps/marmot.pdf" }, text("the map")],
         text(" before you lose signal."),
       ),
-      {
-        type: "list",
-        attrs: { ordered: false },
-        children: [
-          {
-            type: "item",
-            children: [
-              paragraph(text("Distance: "), { type: "strong", children: [text("8")] }, text(" km")),
-            ],
-          },
-          { type: "item", children: [paragraph(text("Climb: 320 m"))] },
-        ],
-      },
+      [
+        "ul",
+        {},
+        ["li", {}, paragraph(text("Distance: "), ["strong", {}, text("8")], text(" km"))],
+        ["li", {}, paragraph(text("Climb: 320 m"))],
+      ],
     ],
   });
   expect(blocks[3]?.props).toEqual({ href: "/routes/heron-lake" });
@@ -60,16 +53,18 @@ test("a nested fence is a block node in its parent's children", async () => {
 
   expect(tabs?.children.map((node) => node.attrs?.name)).toEqual(["tabs-item", "tabs-item"]);
   expect(tabs?.children[0]?.children).toBe(item?.children);
-  expect(item?.children).toEqual([
-    { type: "block", attrs: { name: "trail-card", props: card?.props }, children: card?.children },
-  ]);
+  expect(item?.children).toEqual([["trail-card", { ...card?.props }, ...card?.children]]);
 });
 
 test("a fence inside a code block is code, not a block", async () => {
   const blocks = await adapter.read(source);
 
   expect(blocks[4]?.children).toEqual([
-    { type: "code", attrs: { lang: "md" }, value: "::trail-card\n## Heron Lake\n::" },
+    [
+      "pre",
+      { language: "md" },
+      ["code", { class: "language-md" }, "::trail-card\n## Heron Lake\n::"],
+    ],
   ]);
 });
 
@@ -85,7 +80,7 @@ test("an unclosed fence read with `partial` is open", async () => {
   ]);
   // Comark's auto-close ends the bold a model has not finished.
   expect(blocks[1]?.children.at(-1)).toEqual(
-    paragraph(text("Distance: "), { type: "strong", children: [text("3")] }),
+    paragraph(text("Distance: "), ["strong", {}, text("3")]),
   );
 });
 
@@ -197,70 +192,80 @@ test("maps the rest of Comark's tree to neutral nodes", async () => {
   );
 
   expect(block?.children).toEqual([
-    {
-      type: "list",
-      attrs: { ordered: false },
-      children: [
-        {
-          type: "item",
-          attrs: { checked: true },
-          children: [paragraph(text("Pack "), { type: "emphasis", children: [text("light")] })],
-        },
-        {
-          type: "item",
-          attrs: { checked: false },
-          children: [
-            paragraph(text("Check "), { type: "delete", children: [text("snow")] }, text(" "), {
-              type: "inlineCode",
-              value: "ice",
-            }),
+    [
+      "ul",
+      {},
+      [
+        "li",
+        { class: "task-list-item" },
+        [
+          "p",
+          {},
+          [
+            "input",
+            {
+              class: "task-list-item-checkbox",
+              type: "checkbox",
+              ":disabled": "true",
+              ":checked": "true",
+            },
           ],
-        },
+          " ",
+          paragraph(text("Pack "), ["em", {}, text("light")]),
+        ],
       ],
-    },
-    {
-      type: "list",
-      attrs: { ordered: true },
-      children: [{ type: "item", children: [paragraph(text("Start"))] }],
-    },
-    { type: "quote", children: [paragraph(text("Stay on the path."))] },
-    {
-      type: "table",
-      children: [
-        {
-          type: "row",
-          children: [
-            { type: "cell", attrs: { align: "left" }, children: [text("Stat")] },
-            { type: "cell", attrs: { align: "right" }, children: [text("Value")] },
-          ],
-        },
-        {
-          type: "row",
-          children: [
-            { type: "cell", attrs: { align: "left" }, children: [text("Climb")] },
-            { type: "cell", attrs: { align: "right" }, children: [text("320 m")] },
-          ],
-        },
+      [
+        "li",
+        { class: "task-list-item" },
+        [
+          "p",
+          {},
+          ["input", { class: "task-list-item-checkbox", type: "checkbox", ":disabled": "true" }],
+          " ",
+          paragraph(text("Check "), ["del", {}, text("snow")], text(" "), ["code", {}, "ice"]),
+        ],
       ],
-    },
-    {
-      type: "code",
-      attrs: { lang: "ts", meta: "[trail.ts] {1,3-4} twoslash" },
-      value: "const km = 8;",
-    },
-    { type: "rule" },
+    ],
+    ["ol", {}, ["li", {}, paragraph(text("Start"))]],
+    ["blockquote", {}, paragraph(text("Stay on the path."))],
+    [
+      "table",
+      {},
+      [
+        "thead",
+        {},
+        [
+          "tr",
+          {},
+          ["th", { style: "text-align:left" }, text("Stat")],
+          ["th", { style: "text-align:right" }, text("Value")],
+        ],
+      ],
+      [
+        "tbody",
+        {},
+        [
+          "tr",
+          {},
+          ["td", { style: "text-align:left" }, text("Climb")],
+          ["td", { style: "text-align:right" }, text("320 m")],
+        ],
+      ],
+    ],
+    [
+      "pre",
+      { language: "ts", meta: "[trail.ts] {1,3-4} twoslash" },
+      ["code", { class: "language-ts" }, "const km = 8;"],
+    ],
+    ["hr", {}],
     paragraph(
-      { type: "image", attrs: { src: "/ridge.png", alt: "Ridge", title: "At dawn" } },
+      ["img", { src: "/ridge.png", alt: "Ridge", title: "At dawn" }],
       text(" and a "),
-      {
-        type: "block",
-        attrs: { name: "badge", props: { color: "green" } },
-        children: [text("New")],
-      },
-      { type: "break" },
+      ["badge", { color: "green" }, text("New")],
+      ["br", {}],
       text("next line"),
     ),
-    { type: "html", value: '<div class="note">Raw <b>HTML</b></div>' },
+    [null, { $: { html: 1 } }, '<div class="note">Raw <b>HTML</b></div>'],
   ]);
   expect(await adapter.read(adapter.write(block!))).toContainEqual(block);
 });
@@ -285,11 +290,11 @@ test("reads the source of a code block a highlighter already processed", () => {
   const block = adapter.from(highlighted);
   const [code] = block.children;
 
-  expect(code).toEqual({
-    type: "code",
-    value: "const a = 1;\nexport {};",
-    attrs: { lang: "ts", meta: "[src/a.ts] {2}" },
-  });
+  expect(code).toEqual([
+    "pre",
+    { language: "ts", meta: "[src/a.ts] {2}" },
+    ["code", { class: "language-ts" }, "const a = 1;\nexport {};"],
+  ]);
   expect(safeParse(m.block("diff", { fragments: { before: m.code() } }), block).output).toEqual({
     before: {
       lang: "ts",
@@ -643,12 +648,8 @@ test("`write` puts a list or an object prop in the block's YAML props, and reads
       stars: 4,
     },
     children: [
-      { type: "paragraph", children: [{ type: "text", value: "Body." }] },
-      {
-        type: "block",
-        attrs: { name: inner.name, props: inner.props },
-        children: inner.children,
-      },
+      ["p", {}, "Body."],
+      [inner.name, { ...inner.props }, ...inner.children],
     ],
   };
   const written = adapter.write(block);
@@ -789,15 +790,11 @@ test("`whole` gives the file first, as one block with the front matter as props"
     line: 1,
     props: {
       title: "Trails",
-      lead: [text("Pick a "), { type: "strong", children: [text("short")] }, text(" one.")],
+      lead: [text("Pick a "), ["strong", {}, text("short")], text(" one.")],
     },
     children: [
-      { type: "heading", attrs: { depth: 1 }, children: [text("Trails")] },
-      {
-        type: "block",
-        attrs: { name: "trail-card", props: {} },
-        children: [{ type: "heading", attrs: { depth: 2 }, children: [text("Heron Lake")] }],
-      },
+      ["h1", {}, text("Trails")],
+      ["trail-card", {}, ["h2", {}, text("Heron Lake")]],
     ],
   });
   // The fence follows, and holds the children of its node in the page.
