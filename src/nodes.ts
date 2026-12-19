@@ -324,12 +324,15 @@ export function codeOf(pre: Element): CodeRead {
   const highlights = Array.isArray(attrs.highlights)
     ? attrs.highlights.filter((line) => typeof line === "number")
     : undefined;
-  const filename = typeof attrs.filename === "string" ? attrs.filename : undefined;
+  const rest = typeof attrs.meta === "string" ? attrs.meta : undefined;
+  const written = typeof attrs.filename === "string" ? attrs.filename : undefined;
+  // Comark takes the outer brackets of React's `[[1, 4, "x"]]` steps for a file name.
+  const filename = written?.startsWith("[") ? undefined : (written ?? fileIn(rest));
   // Comark splits the info string into a filename, highlighted lines and the rest.
   const meta = [
-    filename !== undefined && `[${filename}]`,
+    written !== undefined && `[${written}]`,
     highlights?.length && `{${ranges(highlights)}}`,
-    typeof attrs.meta === "string" && attrs.meta,
+    rest,
   ]
     .filter(Boolean)
     .join(" ");
@@ -341,6 +344,17 @@ export function codeOf(pre: Element): CodeRead {
     value: deepText(childrenOf(pre)),
   };
 }
+
+// A file named after a word of the info string, as `pm [src/a.ts]`, or by `title="a.ts"` as Fumadocs
+// writes it. `[[1, 4, "x"]]` marks steps in React's docs and names no file.
+function fileIn(rest: string | undefined): string | undefined {
+  if (rest === undefined) return undefined;
+  return CODE_FILENAME.exec(rest.replace(CODE_STEPS, ""))?.[1] ?? CODE_TITLE.exec(rest)?.[2];
+}
+
+const CODE_FILENAME = /\[([^[\]]+)\]/;
+const CODE_STEPS = /\[\[.*\]\]/;
+const CODE_TITLE = /(?:^|\s)(?:title|filename)=(["'])(.*?)\1/;
 
 // `[1, 3, 4]` back to `1,3-4`.
 function ranges(lines: readonly number[]): string {

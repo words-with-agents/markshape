@@ -13,6 +13,7 @@ import { comark } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import { jsonRender, toCatalog } from "../src/json-render.ts";
 import { markdown } from "../src/markdown.ts";
+import { checkedOf, codeOf, childrenOf, typeOf } from "../src/nodes.ts";
 import { openui } from "../src/openui.ts";
 import { TrailCard, strong, text } from "./fixtures/trail-card.ts";
 
@@ -197,7 +198,9 @@ test("nuxt code group: today the files are raw nodes behind a closed rest", asyn
   const result = m.safeParse(CodeGroup, await fence("nuxt-code-group.md", "code-group"));
 
   expect(result.issues).toEqual([]);
-  expect(result.output.files?.map((node) => [node.type, node.attrs?.meta])).toEqual([
+  expect(
+    result.output.files?.map((node) => [typeOf(node), codeOf(node as m.Element).meta]),
+  ).toEqual([
     ["code", "[pnpm]"],
     ["code", "[yarn]"],
     ["code", "[npm]"],
@@ -500,10 +503,10 @@ test("landing logos: today each logo is the nodes of its item", async () => {
   const result = m.safeParse(WorksWith, await fence("landing-logos.md", "works-with"));
 
   expect(result.issues).toEqual([]);
-  expect(result.output.logos?.map(([image]) => image?.attrs)).toEqual([
-    { src: "/media/calendar.svg", alt: "Calendar" },
-    { src: "/media/sheets.svg", alt: "Sheets" },
-    { src: "/media/chat.svg", alt: "Chat" },
+  expect(result.output.logos?.map(([image]) => image)).toEqual([
+    ["img", { src: "/media/calendar.svg", alt: "Calendar" }],
+    ["img", { src: "/media/sheets.svg", alt: "Sheets" }],
+    ["img", { src: "/media/chat.svg", alt: "Chat" }],
   ]);
 });
 
@@ -703,7 +706,9 @@ test("mintlify steps: one nested block per step, with its title and its code", a
   const result = m.safeParse(Steps, await fence("mintlify-steps.md", "steps"));
 
   expect(result.issues).toEqual([]);
-  expect(result.output.steps?.map((step) => [step.title, step.body?.[0]?.type])).toEqual([
+  expect(
+    result.output.steps?.map((step) => [step.title, step.body?.[0] && typeOf(step.body[0])]),
+  ).toEqual([
     ["Install the CLI", "code"],
     ["Preview the docs", "paragraph"],
   ]);
@@ -910,7 +915,7 @@ test("task list: the text of each task, and its box through the nodes", () => {
     "Tag the release",
     "Publish the package",
   ]);
-  expect(list?.children?.map((item) => item.attrs?.checked)).toEqual([true, true, false]);
+  expect(list && childrenOf(list).map(checkedOf)).toEqual([true, true, false]);
 });
 
 test("task list: whether a task is ticked is in the output", () => {
@@ -971,7 +976,7 @@ test("vue docs: a title, a paragraph and a code block with its meta", () => {
   const result = m.safeParse(Guide, file("vue-docs-heading-id.md", "guide"));
 
   expect(result.issues).toEqual([]);
-  expect(result.output.code).toMatchObject({ lang: "js", meta: "{1} [main.js]" });
+  expect(result.output.code).toMatchObject({ lang: "js", meta: "[main.js] {1}" });
 });
 
 test("fix 7 vue docs: the {#id} of a heading is not part of its text (U3)", () => {
