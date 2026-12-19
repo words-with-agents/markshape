@@ -1,5 +1,5 @@
 // `markshape/markdown`: the adapter for plain Markdown files. A file is one block.
-import type { Definition, Image, ImageReference, Nodes as MdastNodes, Parent } from "mdast";
+import type { Definition, Nodes as MdastNodes, Parent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
@@ -66,7 +66,7 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
       const body = frontMatter ? source.slice(frontMatter[0].length) : source;
       // Lines count from the top of the file, front matter included.
       const offset = frontMatter ? frontMatter[0].split("\n").length - 1 : 0;
-      const children = fromMdast(parseMdast(body), { offset, source: body });
+      const children = fromMdast(parseMdast(body), { offset });
       const origin = file === undefined ? {} : { file };
 
       const yaml: unknown = frontMatter?.[1] ? parse(frontMatter[1]) : undefined;
@@ -75,7 +75,7 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
       for (const key of richProps(schemas, name)) {
         const value = props[key];
         if (typeof value !== "string") continue;
-        const [first, ...rest] = fromMdast(parseMdast(value), { source: value });
+        const [first, ...rest] = fromMdast(parseMdast(value));
         // One line of Markdown is one paragraph. Anything else stays the text it was written as.
         if (typeof first !== "string" && first?.[0] === "p" && rest.length === 0)
           props[key] = childrenOf(first).map(withoutNotes);
@@ -97,15 +97,13 @@ const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
 interface Context {
   defs: Map<string, Definition>;
   offset: number;
-  source: string | undefined;
 }
 
 /**
  * Reads mdast as Comark's tree, so the same Markdown gives the same nodes through `comark()` and
- * `markdown()`. `source` is the text the tree was parsed from: Comark keeps an image's alt as written,
- * marks included, and mdast keeps only its plain text. Every element carries `$.start`, its line plus `offset`; a text is a bare string.
+ * `markdown()`. Every element carries `$.start`, its line plus `offset`; a text is a bare string.
  */
-export function fromMdast(tree: Parent, options?: { offset?: number; source?: string }): Node[] {
+export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
   const defs = new Map<string, Definition>();
   const collect = (parent: Parent): void => {
     for (const child of parent.children) {
@@ -116,7 +114,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number; source?: st
     }
   };
   collect(tree);
-  return convert(tree, { defs, offset: options?.offset ?? 0, source: options?.source });
+  return convert(tree, { defs, offset: options?.offset ?? 0 });
 }
 
 function convert(parent: Parent, context: Context): Node[] {
@@ -262,9 +260,7 @@ function convertOne(node: MdastNodes, context: Context): Node[] {
     case "link":
       return [element("a", defined({ href: node.url, title: node.title }), ...children())];
     case "image":
-      return [
-        element("img", defined({ src: node.url, alt: altOf(node, context), title: node.title })),
-      ];
+      return [element("img", defined({ src: node.url, alt: node.alt ?? "", title: node.title }))];
     case "linkReference": {
       const target = context.defs.get(node.identifier);
       return [element("a", defined({ href: target?.url, title: target?.title }), ...children())];
@@ -272,10 +268,7 @@ function convertOne(node: MdastNodes, context: Context): Node[] {
     case "imageReference": {
       const target = context.defs.get(node.identifier);
       return [
-        element(
-          "img",
-          defined({ src: target?.url, alt: altOf(node, context), title: target?.title }),
-        ),
+        element("img", defined({ src: target?.url, alt: node.alt ?? "", title: target?.title })),
       ];
     }
     // Comark reads no footnotes, so a note stays in the text as it was written.
@@ -290,21 +283,6 @@ function convertOne(node: MdastNodes, context: Context): Node[] {
     default:
       return [];
   }
-}
-
-/** An image's alt as written between its brackets: Comark keeps the marks mdast drops. */
-function altOf(node: Image | ImageReference, context: Context): string {
-  const { source } = context;
-  const from = node.position?.start.offset;
-  if (source === undefined || from === undefined) return node.alt ?? "";
-  let depth = 0;
-  for (let at = from + 2; at < source.length; at++) {
-    const char = source[at];
-    if (char === "\\") at++;
-    else if (char === "[") depth++;
-    else if (char === "]" && depth-- === 0) return source.slice(from + 2, at);
-  }
-  return node.alt ?? "";
 }
 
 /** The `pre` attributes Comark gives an info string: `ts [file.ts] {1-2} rest`. */

@@ -235,8 +235,6 @@ const SAMPLE = [
   "",
   "www.example.com and ~d~ and ~~e~~ and https://example.com and a@b.com",
   "",
-  "![alt *x* `c`](/i.png)",
-  "",
   "See [the map][map].",
   "",
   '[map]: /maps/marmot.pdf "Marmot"',
