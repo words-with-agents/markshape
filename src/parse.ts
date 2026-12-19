@@ -36,6 +36,7 @@ import {
 } from "./model.ts";
 import { entriesOf, isRecord, UNREADABLE } from "./attrs.ts";
 import {
+  alertOf,
   besideText,
   blockChildren,
   componentOf,
@@ -1240,7 +1241,15 @@ export function readAsNested(node: Node): boolean {
 function blockInput(node: Element, name: string): Block {
   const block = componentOf(node);
   const line = lineOf(node) ?? block.line;
-  return { ...block, name, children: [...childrenOf(node)], ...(line !== undefined && { line }) };
+  // Comark puts an empty paragraph before the list or code an alert opens with: it is no content.
+  const children = childrenOf(node).filter(
+    (child) => alertOf(node) === undefined || !isEmptyParagraph(child),
+  );
+  return { ...block, name, children, ...(line !== undefined && { line }) };
+}
+
+function isEmptyParagraph(node: Node): boolean {
+  return typeOf(node) === "paragraph" && childrenOf(node).length === 0;
 }
 
 /** One nested block per node, read by its own schema. Its issues are told from the parent. */
