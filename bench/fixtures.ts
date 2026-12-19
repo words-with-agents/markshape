@@ -6,56 +6,57 @@ import type { Block, Node } from "../src/types.ts";
 // --- Node helpers (modelled on test/fixtures/trail-card.ts) ---
 
 function text(value: string): Node {
-  return { type: "text", value };
+  return value;
 }
 
 function strong(value: string): Node {
-  return { type: "strong", children: [text(value)] };
+  return ["strong", {}, value];
 }
 
 function heading(value: string, depth = 2): Node {
-  return { type: "heading", attrs: { depth }, children: [text(value)] };
+  return [`h${depth}`, {}, value];
 }
 
-function paragraph(...children: (Node | string)[]): Node {
-  return {
-    type: "paragraph",
-    children: children.map((child) => (typeof child === "string" ? text(child) : child)),
-  };
+function paragraph(...children: Node[]): Node {
+  return ["p", {}, ...children];
 }
 
 function link(label: string, href: string): Node {
-  return { type: "link", attrs: { href }, children: [text(label)] };
+  return ["a", { href }, label];
 }
 
 function list(...items: (Node[] | string)[]): Node {
-  return {
-    type: "list",
-    attrs: { ordered: false },
-    children: items.map((item) => ({
-      type: "item",
-      children: [{ type: "paragraph", children: typeof item === "string" ? [text(item)] : item }],
-    })),
-  };
+  return [
+    "ul",
+    {},
+    ...items.map((item): Node => [
+      "li",
+      {},
+      ["p", {}, ...(typeof item === "string" ? [item] : item)],
+    ]),
+  ];
 }
 
 function tableNode(headers: readonly string[], rows: readonly (readonly string[])[]): Node {
-  const row = (cells: readonly string[]): Node => ({
-    type: "row",
-    children: cells.map((cell) => ({ type: "cell", children: [text(cell)] })),
-  });
-  return {
-    type: "table",
-    children: [row(headers), ...rows.map(row)],
-  };
+  const row = (tag: "th" | "td", cells: readonly string[]): Node => [
+    "tr",
+    {},
+    ...cells.map((cell): Node => [tag, {}, cell]),
+  ];
+  return [
+    "table",
+    {},
+    ["thead", {}, row("th", headers)],
+    ["tbody", {}, ...rows.map((cells) => row("td", cells))],
+  ];
 }
 
 function codeNode(value: string, lang = "ts", meta?: string): Node {
-  return {
-    type: "code",
-    value,
-    attrs: meta === undefined ? { lang } : { lang, meta },
-  };
+  return [
+    "pre",
+    { language: lang, ...(meta === undefined ? {} : { meta }) },
+    ["code", { class: `language-${lang}` }, value],
+  ];
 }
 
 // --- Schemas (modelled on test/fixtures/ and test/consumers.test.ts) ---
@@ -334,27 +335,23 @@ export function makeTrailCard(size: "small" | "medium" | "large"): Block {
 export function makeTabs(size: "small" | "medium" | "large"): Block {
   const routeCount = size === "small" ? 2 : size === "medium" ? 12 : 50;
   const parasPerRoute = size === "small" ? 1 : size === "medium" ? 2 : 4;
-  const routes: Node[] = Array.from({ length: routeCount }, (_, i) => ({
-    type: "block",
-    attrs: { name: "route", props: { label: `Route ${i + 1}` } },
-    children: Array.from({ length: parasPerRoute }, (_, p) =>
+  const routes: Node[] = Array.from({ length: routeCount }, (_, i) => [
+    "route",
+    { label: `Route ${i + 1}` },
+    ...Array.from({ length: parasPerRoute }, (_, p) =>
       paragraph(
         `Leg ${p + 1} of route ${i + 1}: `,
         strong(`${i + p + 2} hours`),
         " across the pass.",
       ),
     ),
-  }));
+  ]);
   return {
     name: "tabs",
     props: {},
     children: [
       heading("Routes"),
-      {
-        type: "block",
-        attrs: { name: "tab", props: { label: "Start here" } },
-        children: [paragraph("Park at the hut.")],
-      },
+      ["tab", { label: "Start here" }, paragraph("Park at the hut.")],
       ...routes,
     ],
   };
@@ -386,14 +383,11 @@ export function makeChart(size: "small" | "medium" | "large"): Block {
     String(120 + i * 9),
     String(80 + i * 5),
   ]);
-  const marks: Node[] = Array.from({ length: markCount }, (_, i) => ({
-    type: "block",
-    attrs: {
-      name: "annotation",
-      props: { at: `Q${i * Math.floor(rowCount / markCount) + 1}`, mark: "highlight" },
-    },
-    children: [paragraph(`Peak at milestone ${i + 1}.`)],
-  }));
+  const marks: Node[] = Array.from({ length: markCount }, (_, i) => [
+    "annotation",
+    { at: `Q${i * Math.floor(rowCount / markCount) + 1}`, mark: "highlight" },
+    paragraph(`Peak at milestone ${i + 1}.`),
+  ]);
   return {
     name: "chart",
     props: {

@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
 import { comark } from "../src/comark.ts";
 import * as m from "../src/index.ts";
+import { lineOf, typeOf } from "../src/nodes.ts";
 import { markdown } from "../src/markdown.ts";
 import { TrailCard, link, paragraph, strong, text } from "./fixtures/trail-card.ts";
 
@@ -54,10 +55,14 @@ function first(blocks: m.Block[]): m.Block {
   return blocks[0] ?? { name: "", props: {}, children: [] };
 }
 
-/** Line numbers are where a node was, not what it says, so a comparison of content drops them. */
+/** Start lines are where a node was, not what it says, so a comparison of content drops them. */
 function unlined(value: unknown): unknown {
   return JSON.parse(
-    JSON.stringify(value, (key, inner: unknown) => (key === "line" ? undefined : inner)),
+    JSON.stringify(value, (key, inner: unknown) => {
+      if (key !== "$" || typeof inner !== "object" || inner === null) return inner;
+      const { start: _start, ...notes } = inner as Record<string, unknown>;
+      return Object.keys(notes).length > 0 ? notes : undefined;
+    }),
   );
 }
 
@@ -140,9 +145,10 @@ test("reads each `##` section of a file with `sections`", () => {
     "Do I need a map?",
     "How long is the ridge?",
   ]);
-  expect(
-    result.output.questions?.map((question) => question.answer?.map((node) => node.type)),
-  ).toEqual([["paragraph"], ["list", "heading", "paragraph"]]);
+  expect(result.output.questions?.map((question) => question.answer?.map(typeOf))).toEqual([
+    ["paragraph"],
+    ["list", "heading", "paragraph"],
+  ]);
 
   const empty = markdown({ name: "faq" }).read("# Questions\n\nNone.\n\n## Do I need a map?\n", {
     file: "faq.md",
@@ -1010,7 +1016,7 @@ test("sections: a heading of the declared depth starts a block, at every level, 
   const file = m.safeParse(Changelog, first(plain.read(changelog.join("\n"))));
 
   expect(file).toMatchObject({ success: true, output: changes });
-  expect(m.nodesOf(file.output, "versions").map((node) => [node.type, node.line])).toEqual([
+  expect(m.nodesOf(file.output, "versions").map((node) => [typeOf(node), lineOf(node)])).toEqual([
     ["heading", 5],
     ["paragraph", 7],
     ["heading", 9],
@@ -1095,12 +1101,7 @@ test("sections: one section is found by its heading wherever it is, and the othe
   expect(read.issues).toEqual([]);
   expect(read.output.outcome).toMatchObject({ title: "Decision", choice: "SQLite." });
   expect(read.output.outcome?.more).toHaveLength(2);
-  expect(read.output.body?.map((node) => node.type)).toEqual([
-    "heading",
-    "paragraph",
-    "heading",
-    "paragraph",
-  ]);
+  expect(read.output.body?.map(typeOf)).toEqual(["heading", "paragraph", "heading", "paragraph"]);
   // The section is written after the rest, since it runs to the next heading of its depth.
   const written = m.write(Record, read.output as m.InferInput<typeof Record>, { adapter: plain });
   expect(written.split("\n").filter((line) => line.startsWith("#"))).toEqual([
@@ -1111,8 +1112,6 @@ test("sections: one section is found by its heading wherever it is, and the othe
     "### Consequences",
   ]);
   // The sections moved, so their lines did.
-  const unlined = (value: unknown): unknown =>
-    JSON.parse(JSON.stringify(value, (k, v) => (k === "line" ? undefined : v)));
   expect(unlined(m.safeParse(Record, first(plain.read(written))).output)).toEqual(
     unlined(read.output),
   );
@@ -1192,7 +1191,7 @@ test("slots: a fragment the shape lists in `slots` reads its `#key`, in any orde
     },
   });
   expect(read.output.description).toHaveLength(2);
-  expect(m.nodesOf(read.output, "title").map((node) => node.type)).toEqual(["paragraph"]);
+  expect(m.nodesOf(read.output, "title").map(typeOf)).toEqual(["paragraph"]);
   expect(m.write(Hero, read.output as m.InferInput<typeof Hero>)).toBe(hero.join("\n"));
 
   const moved = [hero[0], hero[1], "", ...hero.slice(11, 19), "", ...hero.slice(3, 10), "::"].join(

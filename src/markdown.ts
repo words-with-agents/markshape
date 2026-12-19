@@ -282,7 +282,7 @@ function codeAttrs(lang: string | null | undefined, meta: string | null | undefi
   let rest = (meta ?? "").trim();
   for (;;) {
     const lines = /^\{([\d,\s-]+)\}/.exec(rest);
-    const file = /^\[([^\]]*)\]/.exec(rest);
+    const file = /^\[([^[\]]*)\]/.exec(rest);
     if (lines) attrs.highlights = lineNumbers(lines[1] ?? "");
     else if (file) attrs.filename = file[1];
     else break;

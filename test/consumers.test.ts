@@ -3,7 +3,7 @@
 // docs to the data the reader takes from it, and names two mistakes its authors make.
 import { expect, test } from "vite-plus/test";
 import { createMarkdownParser } from "comark";
-import { comark, sourceOf, sourcesOf, type ComarkNode } from "../src/comark.ts";
+import { comark } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import { paragraph, strong, text } from "./fixtures/trail-card.ts";
 
@@ -153,7 +153,9 @@ test("diff: leads from a code block to its Comark element, and names the node th
   );
 
   // The `pre` holds the highlighter's lines, which the renderer draws.
-  expect(m.nodesOf(output, "before").map((node) => sourceOf(node)?.[0])).toEqual(["pre"]);
+  expect(
+    m.nodesOf(output, "before").map((node) => (typeof node === "string" ? node : node[0])),
+  ).toEqual(["pre"]);
   expect(m.nodesOf(output, "after")).toHaveLength(1);
   expect(m.write(Diff, { ...output, before: output.before!, after: output.after! })).toContain(
     "```ts [packages/zoom/src/client.ts]",
@@ -756,14 +758,11 @@ test("annotate: a note is the children Comark holds, and an unsafe bound link is
       ].join("\n"),
     )
   ).nodes;
-  const read = m.safeParse(Screenshot, adapter.from(node as ComarkNode));
+  const read = m.safeParse(Screenshot, adapter.from(node as m.Element));
   const [mark] = read.output.annotations ?? [];
 
   expect(read.issues).toEqual([]);
-  expect(sourcesOf(mark?.note ?? [])).toEqual([
-    ["strong", {}, "Apply"],
-    " lines up with the chips.",
-  ]);
+  expect(mark?.note).toEqual([["strong", {}, "Apply"], " lines up with the chips."]);
 
   const linked = await parse(
     Screenshot,
