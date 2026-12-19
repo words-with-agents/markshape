@@ -57,7 +57,10 @@ export { stringify } from "./stringify.ts";
 export { write } from "./write.ts";
 export type {
   Adapter,
+  Attrs,
   Block,
+  Comment,
+  Element,
   Issue,
   IssueCode,
   Node,
