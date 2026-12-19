@@ -159,7 +159,7 @@ image(): Atom<"inline", { src: string, alt: string, title?: string }> // a fragm
 link(): Atom<"inline", { href: string, text: string, title?: string }> // a fragment and a part, as `image()` is
 quote(): Fragment<Nodes>
 
-optional<S>(schema: S): /* S with output */ InferOutput<S> | undefined // of a Standard Schema, a Standard Schema that takes undefined (scenario 64); of a block schema, the fragment that claims one nested block of its name when there is one
+optional<S>(schema: S): /* S with output */ InferOutput<S> | undefined // of a Standard Schema, a Standard Schema that takes undefined (scenario 63); of a block schema, the fragment that claims one nested block of its name when there is one
 optional<S>(schema: S, fallback: InferOutput<S>): S
 pipe<S>(schema: S, ...actions: Action<InferOutput<S>>[]): S // on a block the actions see the whole output; see Block checks below
 pipe<S extends Shape>(shape: S, ...actions: Action</* the output of this shape */>[]): S // the checks of one shape of a variant, run when it is the shape read and before the block's
