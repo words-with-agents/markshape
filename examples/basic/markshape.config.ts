@@ -23,10 +23,7 @@ export const TrailCard = m.block("trail-card", {
     stats: [
       {
         label: "Distance",
-        value: [
-          ["strong", {}, "8"],
-          " km",
-        ],
+        value: [["strong", {}, "8"], " km"],
       },
     ],
     body: [],
