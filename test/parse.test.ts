@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { comark } from "../src/comark.ts";
 import * as m from "../src/index.ts";
+import { childrenOf } from "../src/nodes.ts";
 import {
   TrailCard,
   heading,
@@ -265,7 +266,7 @@ test("gives the nodes each fragment of an output claimed", () => {
   expect(output.notes?.[1]).toBe(children[4]);
   // A nested block is an output too.
   const second = output.tabs?.[1];
-  expect(second && m.nodesOf(second, "label")[0]).toBe(children[3]?.children?.[0]);
+  expect(second && m.nodesOf(second, "label")[0]).toBe(childrenOf(children[3] ?? "")[0]);
   // A prop, a fragment with no node and a copy of the output have none.
   expect(m.nodesOf(output, "tone")).toEqual([]);
   expect(m.nodesOf(output, "code")).toEqual([]);
@@ -275,13 +276,9 @@ test("gives the nodes each fragment of an output claimed", () => {
   expect(JSON.parse(JSON.stringify(output))).toEqual(output);
 
   // A node with a field of the wrong type is read as a copy without it, and that copy is the node.
-  // TODO(tuples)
-  const loose = { type: "heading", line: "3", children: ["Loose"] };
+  const loose = ["h2", {}, "Loose", 3];
   const read = m.safeParse(Tabs, { name: "tabs", props: {}, children: [loose as never] });
-  expect(m.nodesOf(read.output, "title")).toEqual([
-    // TODO(tuples)
-    { type: "heading", children: ["Loose"] },
-  ]);
+  expect(m.nodesOf(read.output, "title")).toEqual([["h2", {}, "Loose"]]);
 });
 
 test("a block with checks is still a schema every tool reads", () => {
@@ -383,7 +380,7 @@ test("rich text that names its blocks refuses any other, and keeps it out of the
       problem: "the other block is not one this block takes.",
       fix: "Remove it, or use the note block.",
       received: "other",
-      node: { type: "block" },
+      node: { type: "block", tag: "other" },
     },
     expect.objectContaining({ code: "block-unknown", received: "tip" }),
   ]);
@@ -491,7 +488,10 @@ test("a block with no fragments takes any Markdown as its body", () => {
     expect.objectContaining({
       output: { label: "A" },
       issues: [
-        expect.objectContaining({ code: "content-unexpected", node: { type: "heading" } }),
+        expect.objectContaining({
+          code: "content-unexpected",
+          node: { type: "heading", tag: "h2" },
+        }),
         expect.objectContaining({
           code: "content-unexpected",
           message: 'divider "Water": the paragraph "Bring water." fits no fragment. Remove it.',
@@ -597,7 +597,7 @@ test("a rich text prop is one line of Markdown, read as nodes", () => {
   // An adapter that was given the schemas hands over the nodes.
   expect(read({ title, note: "" }).output).toEqual({ title, note: [] });
   expect(
-    [{}, { title: 8 }, { title: ["Marmot", "Ridge"] }, { title: true }].map((props) =>
+    [{}, { title: 8 }, { title: [8] }, { title: true }].map((props) =>
       read(props).issues.map((issue) => issue.message),
     ),
   ).toEqual([

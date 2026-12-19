@@ -135,10 +135,11 @@ test("describes the free columns, and gives Vue an object", () => {
 });
 
 test("a rule on a cell or an item gives one issue per bad one, with its row and column", () => {
-  // TODO(tuples)
-  const cell = (value: string): m.Node => ({ type: "cell", children: [value] });
-  // TODO(tuples)
-  const row = (...cells: string[]): m.Node => ({ type: "row", children: cells.map(cell) });
+  const row = (...cells: string[]): m.Node => [
+    "tr",
+    {},
+    ...cells.map((cell): m.Node => ["td", {}, cell]),
+  ];
   const Data = m.block("data", {
     fragments: {
       data: m.table({ day: m.text() }, { rest: m.number() }),
@@ -147,8 +148,7 @@ test("a rule on a cell or an item gives one issue per bad one, with its row and 
   });
   const item = (value: string): m.Node => ["li", {}, ["p", {}, value]];
   const steps: m.Node = ["ul", {}, item("one"), item("three"), item("eleven")];
-  // TODO(tuples)
-  const table = (...rows: m.Node[]): m.Node => ({ type: "table", children: rows });
+  const table = (...rows: m.Node[]): m.Node => ["table", {}, ["tbody", {}, ...rows]];
   const read = (...children: m.Node[]): m.Result<m.InferOutput<typeof Data>> =>
     m.safeParse(Data, { name: "data", props: {}, children });
 

@@ -29,16 +29,18 @@ function prop(scalar: m.Scalar<unknown>, raw: unknown) {
 }
 
 function table(...rows: string[][]): m.Node {
-  // TODO(tuples)
-  return {
-    type: "table",
-    // TODO(tuples)
-    children: rows.map((cells) => ({
-      type: "row",
-      // TODO(tuples)
-      children: cells.map((cell) => ({ type: "cell", children: [text(cell)] })),
-    })),
-  };
+  const [head = [], ...body] = rows;
+  const row = (tag: string, cells: string[]): m.Node => [
+    "tr",
+    {},
+    ...cells.map((cell): m.Node => [tag, {}, cell]),
+  ];
+  return [
+    "table",
+    {},
+    ["thead", {}, row("th", head)],
+    ["tbody", {}, ...body.map((r) => row("td", r))],
+  ];
 }
 
 const image: m.Node = ["img", { src: "/ridge.jpg", alt: "The ridge at dawn" }];
@@ -97,8 +99,7 @@ test("a missing prop is an issue unless it is optional", () => {
 });
 
 test("text drops the marks and inline keeps them", () => {
-  const title = heading("Marmot Ridge");
-  title.children = [text("Marmot "), strong("Ridge")];
+  const title: m.Node = ["h2", {}, text("Marmot "), strong("Ridge")];
 
   expect(read(m.heading(), title).value).toBe("Marmot Ridge");
   expect(read(m.heading(m.richText()), title).value).toEqual([text("Marmot "), strong("Ridge")]);
@@ -106,8 +107,7 @@ test("text drops the marks and inline keeps them", () => {
 
 test("text drops an HTML tag and keeps the text inside it", () => {
   const html = (value: string): m.Node => [null, { $: { html: 1 } }, value];
-  const title = heading("");
-  title.children = [
+  const inline = [
     html("<small>"),
     text("8.4"),
     html("</small>"),
@@ -116,9 +116,10 @@ test("text drops an HTML tag and keeps the text inside it", () => {
     html("<kbd>Ridge</kbd>"),
     html("<!-- draft -->"),
   ];
+  const title: m.Node = ["h2", {}, ...inline];
 
   expect(read(m.heading(), title).value).toBe("8.4 Marmot Ridge");
-  expect(read(m.heading(m.richText()), title).value).toEqual(title.children);
+  expect(read(m.heading(m.richText()), title).value).toEqual(inline);
 });
 
 test("a scalar reads the text of a fragment", () => {
@@ -153,9 +154,8 @@ test("paragraph gives nodes, or what its part reads", () => {
 });
 
 test("list reads items written tight or loose, and can ask for numbers", () => {
-  const loose = list("Water");
-  loose.children = [["li", {}, paragraph("Water")]];
-  const numbered = { ...list("Water"), attrs: { ordered: true } };
+  const loose: m.Node = ["ul", {}, ["li", {}, paragraph("Water")]];
+  const numbered: m.Node = ["ol", {}, ["li", {}, paragraph("Water")]];
 
   expect(read(m.list(m.text()), list("Water", "Map")).value).toEqual(["Water", "Map"]);
   expect(read(m.list(m.text()), loose).value).toEqual(["Water"]);
@@ -179,9 +179,9 @@ test("an item that holds more than its paragraph is an issue for each node it wo
       path: ["value", 0],
       message:
         "demo, value item 1: the code block is inside the item, which takes one paragraph. Move it out of the list.",
-      node: { type: "code" },
+      node: { type: "code", tag: "pre" },
     },
-    { code: "content-unexpected", path: ["value", 1], node: { type: "list" } },
+    { code: "content-unexpected", path: ["value", 1], node: { type: "list", tag: "ul" } },
   ]);
   expect(read(m.list(), packed).codes).toEqual(["content-unexpected", "content-unexpected"]);
   expect(read(m.list(m.text()), twice)).toMatchObject({
@@ -272,19 +272,25 @@ test("code gives its language, meta and source, and can ask for a language", () 
   });
 });
 
-test("code finds the file name in brackets anywhere, or as a title or a filename", () => {
-  const named = (meta: string): unknown => {
-    const value = read(m.code(), ["pre", { meta: meta }, ["code", {}, ""]]).value;
-    return (value as { filename?: string }).filename;
-  };
+test("code gives the file name and highlighted lines Comark split from the info string", () => {
+  // Splitting the info string is the reader's of each parser: `fromMdast` does it for remark.
+  const pre = (attrs: Record<string, unknown>): m.Node => [
+    "pre",
+    attrs,
+    ["code", {}, "const a = 1"],
+  ];
 
-  expect(named("[src/a.ts] {2}")).toBe("src/a.ts");
-  expect(named("{2} [src/a.ts]")).toBe("src/a.ts");
-  expect(named('title="src/a.ts" {2}')).toBe("src/a.ts");
-  expect(named("showLineNumbers filename='src/a.ts'")).toBe("src/a.ts");
-  expect(named('[[1, 4, "a"], [2, 3, "b"], [3, 1, "c"]]')).toBeUndefined();
-  expect(named('[[1, 4, "a"]] [src/a.ts]')).toBe("src/a.ts");
-  expect(named("subtitle=a.ts")).toBeUndefined();
+  expect(
+    read(m.code(), pre({ language: "ts", filename: "src/a.ts", highlights: [2, 3, 5], meta: "x" }))
+      .value,
+  ).toEqual({
+    lang: "ts",
+    meta: "[src/a.ts] {2-3,5} x",
+    filename: "src/a.ts",
+    highlights: [2, 3, 5],
+    value: "const a = 1",
+  });
+  expect(read(m.code(), pre({})).value).toEqual({ value: "const a = 1" });
 });
 
 test("image and link read a paragraph that holds only one", () => {
@@ -707,21 +713,22 @@ test("image and link read a list item, a table cell and an entry's piece", () =>
     ).value,
   ).toEqual([{ label: "Map", to: map }]);
 
-  // TODO(tuples)
-  const cells = (...all: m.Node[][]): m.Node => ({
-    type: "row",
-    // TODO(tuples)
-    children: all.map((children) => ({ type: "cell", children })),
-  });
-  // TODO(tuples)
-  const grid: m.Node = {
-    type: "table",
-    children: [
-      cells([text("Photo")], [text("Route")]),
-      cells([image], [link("the map", map.href)]),
-      cells([["img", { src: "/hut.jpg" }]], [link("the map", map.href)]),
+  const cells = (tag: string, ...all: m.Node[][]): m.Node => [
+    "tr",
+    {},
+    ...all.map((children): m.Node => [tag, {}, ...children]),
+  ];
+  const grid: m.Node = [
+    "table",
+    {},
+    ["thead", {}, cells("th", [text("Photo")], [text("Route")])],
+    [
+      "tbody",
+      {},
+      cells("td", [image], [link("the map", map.href)]),
+      cells("td", [["img", { src: "/hut.jpg" }]], [link("the map", map.href)]),
     ],
-  };
+  ];
   expect(read(m.table({ photo: m.optional(m.image()), route: m.link() }), grid).value).toEqual([
     { photo: ridge, route: map },
     { photo: { src: "/hut.jpg", alt: "" }, route: map },

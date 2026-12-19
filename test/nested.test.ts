@@ -348,12 +348,9 @@ test("array of several schemas reads every block of their names in order, each t
   const result = await readPage(page);
 
   expect(result).toMatchObject({ success: true, output: sections, issues: [] });
-  expect(m.nodesOf(result.output, "sections").map((node) => node.attrs?.name)).toEqual([
-    "hero",
-    "logos",
-    "hero",
-    "cta",
-  ]);
+  expect(
+    m.nodesOf(result.output, "sections").map((node) => typeof node !== "string" && node[0]),
+  ).toEqual(["hero", "logos", "hero", "cta"]);
   expect(m.write(Page, sections)).toBe(page);
   expect((await readPage(m.write(Page, sections))).output).toEqual(sections);
 });
@@ -527,4 +524,18 @@ test("recursion: toJsonSchema ends", () => {
 
   expect(Object.keys(m.toJsonSchema(Entry).$defs ?? {})).toEqual([]);
   expect(Object.keys(m.toJsonSchema(Outer).$defs ?? {})).toEqual(["entry"]);
+});
+
+test("a nested block built by hand reads its attributes as written, and its line from `$.start`", () => {
+  const Step = m.block("step", { props: { n: m.number(), label: m.string() }, fragments: {} });
+  const Steps = m.block("steps", { fragments: { steps: m.array(Step) } });
+  const read = (...steps: m.Node[]) =>
+    m.safeParse(Steps, { name: "steps", props: {}, children: steps });
+
+  expect(read(["step", { ":n": "2", label: "A", $: { start: 4 } }]).output).toEqual({
+    steps: [{ n: 2, label: "A" }],
+  });
+  expect(
+    read(["step", { ":n": "frontmatter.n", label: "A", $: { start: 4 } }]).issues,
+  ).toMatchObject([{ code: "prop-unbound", path: ["steps", 0, "n"], line: 4 }]);
 });

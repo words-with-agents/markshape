@@ -1,6 +1,6 @@
 // Builds every message: the block the way a reader finds it, where in it, what is wrong, the fix.
 import { isRecord } from "./attrs.ts";
-import { plainText, tagOf } from "./nodes.ts";
+import { alertOf, blockOf, childrenOf, lineOf, plainText, typeOf } from "./nodes.ts";
 import type { Issue, IssueCode, Node } from "./types.ts";
 
 /** What one `safeParse` call knows about the block it reads. */
@@ -22,13 +22,23 @@ export interface Place {
   readonly line?: number | undefined;
 }
 
+/** The line a node starts on: its own note, else the line of the fence an adapter read it from. */
+function lineAt(node: Node | undefined): number | undefined {
+  return node === undefined ? undefined : (lineOf(node) ?? blockOf(node)?.line);
+}
+
+/** The name a block is written with: the tag of a component, or the kind of an alert. */
+export function blockName(node: Node): string | undefined {
+  return alertOf(node) ?? (typeof node === "string" ? undefined : (node[0] ?? undefined));
+}
+
 /** `inner` is the item or row the key names: its line is closer to the mistake than the fragment's. */
 export function at(place: Place, key: string | number, words: string, inner?: Node): Place {
   return {
     path: [...place.path, key],
     words,
     node: place.node,
-    line: inner?.line ?? place.line,
+    line: lineAt(inner) ?? place.line,
   };
 }
 
@@ -43,7 +53,7 @@ export function issue(
 ): Issue {
   const label = context.label === undefined ? "" : ` ${quoted(context.label)}`;
   const where = place.words === "" ? "" : `, ${place.words}`;
-  const line = place.line ?? place.node?.line ?? context.line;
+  const line = place.line ?? lineAt(place.node) ?? context.line;
   const said = [problem, fix].filter(Boolean).join(" ");
   return {
     code,
@@ -63,8 +73,8 @@ export function issue(
 }
 
 export function labelOf(children: readonly Node[], title: unknown): string | undefined {
-  const heading = children.find((node) => node.type === "heading");
-  if (heading) return plainText(heading.children ?? []).trim();
+  const heading = children.find((node) => typeOf(node) === "heading");
+  if (heading) return plainText(childrenOf(heading)).trim();
   return typeof title === "string" ? title : undefined;
 }
 
@@ -166,19 +176,21 @@ const NODE_NAMES = new Map([
   ["block", "block"],
 ]);
 
-/** What an issue keeps of a node, so a consumer names it in its own words. */
+/**
+ * What an issue keeps of a node, so a consumer names it in its own words. A text has the tag
+ * `#text` and a comment `#comment`, as no element has.
+ */
 export function nodePart(node: Node): NonNullable<Issue["node"]> {
-  const tag = tagOf(node);
-  return { type: node.type, ...(tag === undefined ? {} : { tag }) };
+  const tag = typeof node === "string" ? "#text" : (node[0] ?? "#comment");
+  return { type: typeOf(node), tag };
 }
 
 /** `the paragraph "Download the map before…"`, short enough to find in the file. */
 export function describeNode(node: Node): string {
-  const name = NODE_NAMES.get(node.type) ?? "text";
-  if (node.type === "block" && typeof node.attrs?.name === "string") {
-    return `the ${node.attrs.name} block`;
-  }
-  if (node.type !== "heading" && node.type !== "paragraph") return `the ${name}`;
-  const text = plainText(node.children ?? []).trim();
+  const type = typeOf(node);
+  const name = NODE_NAMES.get(type) ?? "text";
+  if (type === "block") return `the ${blockName(node) ?? ""} block`;
+  if (type !== "heading" && type !== "paragraph") return `the ${name}`;
+  const text = plainText(childrenOf(node)).trim();
   return `the ${name} ${quoted(text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text)}`;
 }
