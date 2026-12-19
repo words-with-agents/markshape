@@ -525,3 +525,46 @@ test("the sample reads back as the same tree after stringify", async () => {
 
   expect(again.nodes).toEqual(nodes);
 });
+
+// What Comark reads, written and read again, is the same tree.
+test.each([
+  ["a styled span alone on a line", "[docs]{.hint}"],
+  ["a span with text around it", "See [docs]{.hint} first."],
+  ["raw HTML with a quote in an attribute", '<div title="a&quot;b">x</div>'],
+  ["raw HTML with escaped markup in its text", "<div>&lt;script&gt;alert(1)&lt;/script&gt;</div>"],
+  ["raw HTML with an ampersand", '<div title="a&amp;b">x &amp; y</div>'],
+  ["a heading with an id and a class", "## H {#id .big}"],
+  ["marks with attributes", '**b**{.x} *e*{#q} ~~d~~{.z} `c`{.k} and **f**{key="v"}'],
+  ["a link with a target", '[l](/u "T"){target="_blank"}'],
+  ["an image with a width", '![a](/b.png){width="3"}'],
+  ["an inline component alone", ":badge[x]"],
+  ["an inline component with props alone", ':badge[x]{color="green"}'],
+  ["an inline component in a fence", "::card\n:badge[x]\n::"],
+  ["a bar in inline code in a cell", "| a |\n| --- |\n| `a\\|b` |"],
+])("%s reads back as the same tree", async (_, source) => {
+  const options = { autoUnwrap: false, headingIds: false };
+  const { nodes } = await parseMarkdown(source, options);
+  const written = stringify(nodes);
+  const again = await parseMarkdown(written, options);
+
+  expect(again.nodes).toEqual(nodes);
+});
+
+test("raw HTML text and attributes are written escaped", async () => {
+  const written = stringify([["div", { $: { html: 1, block: 1 }, title: 'a"b' }, "<script>"]]);
+
+  expect(written).toBe('<div title="a&quot;b">&lt;script&gt;</div>');
+});
+
+test("a bar in inline code in a cell is escaped", () => {
+  const written = stringify([
+    [
+      "table",
+      {},
+      ["thead", {}, ["tr", {}, ["th", {}, "a"]]],
+      ["tbody", {}, ["tr", {}, ["td", {}, ["code", {}, "a|b"]]]],
+    ],
+  ]);
+
+  expect(written).toContain("`a\\|b`");
+});
