@@ -64,6 +64,8 @@ function flow(nodes: Nodes, scope: Scope): string {
 // kind and drops it from the text, so only a plain file keeps it unescaped.
 const ALERT = /^\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\](?=\n|$)/i;
 
+const ALERT_KINDS = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
+
 function marker(node: Node, previous: string): string {
   if (node.attrs?.ordered === true) return previous === "." ? ")" : ".";
   return previous === "-" ? "*" : "-";
@@ -105,6 +107,14 @@ function block(node: Node, scope: Scope, bullet: string): string {
       // Not `---`: at the top of a fence or of a file that opens YAML props.
       return "***";
     case "block": {
+      const kind = string(node.attrs?.name).toUpperCase();
+      if (scope.plain && ALERT_KINDS.has(kind)) {
+        return `[!${kind}]\n${flow(children, scope)}`
+          .trimEnd()
+          .split("\n")
+          .map((line) => (line ? `> ${line}` : ">"))
+          .join("\n");
+      }
       const colons = ":".repeat(scope.depth + 2);
       const within = { ...scope, depth: scope.depth + 1 };
       // Comark reads `#name` up to the next one or the end of the fence, so only the slots that
