@@ -37,6 +37,20 @@ const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 // The syntax extension already links the bare ones, and `stringify` relies on the escape.
 const mdastExtensions = gfmFromMarkdown().map((extension) => ({ ...extension, transforms: [] }));
 
+// Comark's parser links no `www.` text and strikes `~~x~~` only, so the syntax extensions leave out
+// the first and the single-tilde form. `http://`, `ftp://` and email addresses stay linked, as there.
+function gfmLikeComark(): ReturnType<typeof gfm> {
+  const extension = gfm({ singleTilde: false });
+  const text = extension.text ?? {};
+  for (const code of [87, 119]) {
+    text[code] = [text[code] ?? []].flat().filter((construct) => construct.name !== "wwwAutolink");
+  }
+  return extension;
+}
+
+const parseMdast = (source: string) =>
+  fromMarkdown(source, { extensions: [gfmLikeComark()], mdastExtensions });
+
 /** Reads a Markdown file as one block, with its front matter as props. */
 export function markdown(options: MarkdownOptions): MarkdownAdapter {
   const { name: given } = options;
@@ -52,8 +66,7 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
       const body = frontMatter ? source.slice(frontMatter[0].length) : source;
       // Lines count from the top of the file, front matter included.
       const offset = frontMatter ? frontMatter[0].split("\n").length - 1 : 0;
-      const root = fromMarkdown(body, { extensions: [gfm()], mdastExtensions });
-      const children = fromMdast(root, { offset });
+      const children = fromMdast(parseMdast(body), { offset });
       const origin = file === undefined ? {} : { file };
 
       const yaml: unknown = frontMatter?.[1] ? parse(frontMatter[1]) : undefined;
@@ -62,8 +75,7 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
       for (const key of richProps(schemas, name)) {
         const value = props[key];
         if (typeof value !== "string") continue;
-        const line = fromMarkdown(value, { extensions: [gfm()], mdastExtensions });
-        const [first, ...rest] = fromMdast(line);
+        const [first, ...rest] = fromMdast(parseMdast(value));
         // One line of Markdown is one paragraph. Anything else stays the text it was written as.
         if (typeof first !== "string" && first?.[0] === "p" && rest.length === 0)
           props[key] = childrenOf(first).map(withoutNotes);
@@ -78,7 +90,8 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
   };
 }
 
-const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\n|$)/i;
+// Text after the marker on its own line is the first line of the alert, as in Comark.
+const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\n?/i;
 const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
 
 interface Context {
@@ -197,14 +210,18 @@ function convertOne(node: MdastNodes, context: Context): Node[] {
         ),
       ];
     }
-    case "code":
+    case "code": {
+      // mdast splits the info string at the first space; Comark also ends the language at a `{`.
+      const [, lang, brace = ""] = /^([^{]*)(\{.*)?$/s.exec(node.lang ?? "") ?? [];
+      const meta = [brace, node.meta].filter(Boolean).join(" ");
       return [
         element(
           "pre",
-          codeAttrs(node.lang, node.meta),
-          element("code", node.lang ? { class: `language-${node.lang}` } : {}, node.value),
+          codeAttrs(lang, meta),
+          element("code", lang ? { class: `language-${lang}` } : {}, node.value),
         ),
       ];
+    }
     case "blockquote": {
       // `> [!NOTE]` opens a GitHub alert: the quote is named by its kind, without the marker line.
       const blocks = children();

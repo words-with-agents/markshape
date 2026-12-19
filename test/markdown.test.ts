@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs";
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmFromMarkdown } from "mdast-util-gfm";
-import { gfm } from "micromark-extension-gfm";
 import { expect, test } from "vite-plus/test";
 import { parseMarkdown } from "comark";
 import { comark } from "../src/comark.ts";
 import { block, string } from "../src/index.ts";
-import { fromMdast, markdown, typeOf } from "../src/markdown.ts";
+import { markdown, typeOf } from "../src/markdown.ts";
 import { childrenOf, lineOf } from "../src/nodes.ts";
 import { everyLine, text, withoutLines } from "./nodes.ts";
 
@@ -215,6 +212,9 @@ const SAMPLE = [
   "> [!NOTE]",
   "> alert",
   "",
+  "> [!TIP] Remember",
+  "> the second line",
+  "",
   "***",
   "",
   "| A | B | C |",
@@ -229,6 +229,12 @@ const SAMPLE = [
   "plain",
   "```",
   "",
+  "```ts{1,3}",
+  "const b = 2",
+  "```",
+  "",
+  "www.example.com and ~d~ and ~~e~~ and https://example.com and a@b.com",
+  "",
   "See [the map][map].",
   "",
   '[map]: /maps/marmot.pdf "Marmot"',
@@ -238,13 +244,11 @@ const SAMPLE = [
 const withoutNotes = (nodes: readonly unknown[]): unknown[] =>
   JSON.parse(JSON.stringify(nodes, (key, value: unknown) => (key === "$" ? undefined : value)));
 
-test("`fromMdast` gives the tree Comark gives for the same Markdown", async () => {
-  const tree = fromMarkdown(SAMPLE, {
-    extensions: [gfm()],
-    mdastExtensions: gfmFromMarkdown().map((extension) => ({ ...extension, transforms: [] })),
-  });
+test("the Markdown adapter gives the tree Comark gives for the same Markdown", async () => {
   const { nodes } = await parseMarkdown(SAMPLE, { autoUnwrap: false, headingIds: false });
+  const children = markdown({ name: "page" }).read(SAMPLE)[0]!.children;
+  const shifted = markdown({ name: "page" }).read(`---\n---\n${SAMPLE}`)[0]!.children;
 
-  expect(withoutNotes(fromMdast(tree))).toEqual(withoutNotes(nodes));
-  expect(fromMdast(tree, { offset: 4 }).map(lineOf)[0]).toBe(5);
+  expect(withoutNotes(children)).toEqual(withoutNotes(nodes));
+  expect(lineOf(shifted[0]!)).toBe(3);
 });
