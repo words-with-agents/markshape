@@ -119,6 +119,7 @@ Each scenario names the test file that proves it. Fixtures are in `test/fixtures
 58. **A block that holds itself.** `list("entry")` and `array("field")` read each item or nested block by the nearest enclosing block of that name, the block being read included: a file tree is `entry` with `children: optional(list("entry"))`, and a field that holds fields is `expandable` with `fields: array("response-field")`. Issues are at any depth, as `fields, 0, fields, 0, name`, in words `field 1, field 1, name`. A name that no enclosing block has throws a `TypeError` where it is read, written or described, and `prompt` checks every name at any depth before it prints. `prompt` says `each a \`entry\``and describes a block once, so it ends;`toJsonSchema`lists each nested block under`$defs`once, so it ends. TypeScript cannot infer the output of a block that names itself, so the type of one item is written down:`list<Entry>("entry")`with`interface Entry { label: Nodes; children?: Entry[] }`. `test/nested.test.ts`, `test/corpus.test.ts`, `test/types.test-d.ts`
 59. **A description.** `toDescription(schema)` from `markshape/description` gives the props, fragments, shapes, slots, sections, labels, limits and nested blocks of a block schema as JSON, marked `markshape: 0`, a draft with no promise of stability; a `check` is named by its `id` and `fix` and the document is `partial`. `fromDescription` rebuilds a schema that reads Markdown as the original does, but for its `check` functions. `test/description.test.ts`
 60. **The spec.** `spec/block-description.md` and `spec/block-description.schema.json` ship in the package, and every description validates against the JSON Schema. `test/description.test.ts`
+61. **An optional Standard Schema prop.** `optional(z.string())` or `optional(v.string())` around a Zod or Valibot prop is a prop that may be absent: absent is left out of the output with no issue, and a value that is there is checked by the validator. `prompt`, `toJsonSchema` and `toDescription` list it as optional, as they do a validator that takes `undefined` itself, such as `z.string().optional()`, and `InferOutput` and the `Props<T>` of Vue, React and Svelte give the key as optional. `test/standard.test.ts`, `test/types.test-d.ts`, `test/props.test-d.ts`
 
 ## Shape
 
@@ -156,7 +157,7 @@ image(): Atom<"inline", { src: string, alt: string, title?: string }> // a fragm
 link(): Atom<"inline", { href: string, text: string, title?: string }> // a fragment and a part, as `image()` is
 quote(): Fragment<Nodes>
 
-optional<S>(schema: S): /* S with output */ InferOutput<S> | undefined // of a block schema, the fragment that claims one nested block of its name when there is one
+optional<S>(schema: S): /* S with output */ InferOutput<S> | undefined // of a Standard Schema, a Standard Schema that takes undefined (scenario 64); of a block schema, the fragment that claims one nested block of its name when there is one
 optional<S>(schema: S, fallback: InferOutput<S>): S
 pipe<S>(schema: S, ...actions: Action<InferOutput<S>>[]): S // on a block the actions see the whole output; see Block checks below
 pipe<S extends Shape>(shape: S, ...actions: Action</* the output of this shape */>[]): S // the checks of one shape of a variant, run when it is the shape read and before the block's
