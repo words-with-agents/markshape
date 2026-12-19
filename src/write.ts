@@ -12,10 +12,10 @@ import {
   type InferInput,
 } from "./model.ts";
 import { isRecord } from "./attrs.ts";
-import { slotNode, soundNodes, tidyInline } from "./nodes.ts";
+import { childrenOf, slotNode, soundNodes, tidyInline, typeOf } from "./nodes.ts";
 import { isStandardSchema } from "./standard.ts";
 import { stringify } from "./stringify.ts";
-import type { Adapter, Block, Node } from "./types.ts";
+import type { Adapter, Block, Element, Node } from "./types.ts";
 
 /** Without an adapter it writes a Comark fence. */
 export function write<S extends BlockSchema>(
@@ -28,7 +28,7 @@ export function write<S extends BlockSchema>(
 
 /**
  * The fence is printed here and not by `markshape/comark`, whose module loads Comark's parser.
- * `stringify` writes a `block` node as a fence, which is all that adapter's `write` does too.
+ * `stringify` writes a component as a fence, which is all that adapter's `write` does too.
  */
 export function printBlock(block: Block, adapter: Adapter | undefined): string {
   if (adapter) return adapter.write(block);
@@ -88,7 +88,7 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
     const nodes = within(schema, () => fragmentNodes(atom, value));
     if (where === "slot") children.push(slotNode(name, nodes));
     // A section has no fence: it is the nodes of its block, which start with its heading.
-    else if (where === "section") children.push(...nodes.flatMap((node) => node.children ?? []));
+    else if (where === "section") children.push(...nodes.flatMap(childrenOf));
     else children.push(...nodes);
   }
   return bound
@@ -96,16 +96,32 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
     : { name: schema.name, props, children };
 }
 
-export function blockNode(block: Block): Node {
-  return {
-    type: "block",
-    attrs: { name: block.name, props: block.props, ...(block.bound && { bound: block.bound }) },
-    children: block.children,
-  };
+/** The element a block is written as: a bound prop is the attribute `:name` holding its path. */
+export function blockNode(block: Block): Element {
+  const attrs: Record<string, unknown> = {};
+  for (const name in block.props) {
+    if (!Object.hasOwn(block.props, name)) continue;
+    const path = block.bound && Object.hasOwn(block.bound, name) ? block.bound[name] : undefined;
+    if (path === undefined) attrs[name] = block.props[name];
+    else attrs[`:${name}`] = path;
+  }
+  return [block.name, attrs, ...block.children];
 }
 
-function tableRow(cells: Node[][]): Node {
-  return { type: "row", children: cells.map((children) => ({ type: "cell", children })) };
+/** A table: the first row of `rows` is its header. */
+function tableNode(rows: Node[][][]): Node {
+  const [header = [], ...body] = rows;
+  const row = (cells: Node[][], cell: string): Node => [
+    "tr",
+    {},
+    ...cells.map((children): Node => [cell, {}, ...children]),
+  ];
+  return [
+    "table",
+    {},
+    ["thead", {}, row(header, "th")],
+    ...(body.length > 0 ? [["tbody", {}, ...body.map((cells) => row(cells, "td"))] as Node] : []),
+  ];
 }
 
 /** A table whose columns come from `headers`: each is a named column, or a key of the row's `rest`. */
@@ -121,7 +137,7 @@ function freeTable(atom: AtomView, free: AtomView, value: unknown): Node {
   }
   const headers = items(propOf(data, "headers")).map(String);
   const resolved = headers.map((header) => [header, columns.get(header.toLowerCase())] as const);
-  const rows: Node[] = [tableRow(headers.map((header) => [textNode(header)]))];
+  const rows: Node[][][] = [headers.map((header) => [textNode(header)])];
   for (const row of items(propOf(data, "rows"))) {
     const rowRecord = isRecord(row) ? row : undefined;
     const restVal = propOf(rowRecord, "rest");
@@ -131,9 +147,9 @@ function freeTable(atom: AtomView, free: AtomView, value: unknown): Node {
       const cell = named ? propOf(rowRecord, named[0]) : propOf(restRecord, header);
       cells.push(cell === undefined ? [] : partNodes(named ? named[1] : free, cell));
     }
-    rows.push(tableRow(cells));
+    rows.push(cells);
   }
-  return { type: "table", children: rows };
+  return tableNode(rows);
 }
 
 export function propOf<T>(
@@ -152,7 +168,7 @@ function items(value: unknown): readonly unknown[] {
 }
 
 function textNode(value: unknown): Node {
-  return { type: "text", value: String(value) };
+  return String(value);
 }
 
 function partNodes(atom: AtomView, value: unknown): Node[] {
@@ -178,34 +194,28 @@ function partNodes(atom: AtomView, value: unknown): Node[] {
 export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   const part = atom.part && view(atom.part);
   if (atom.type === "richText") return soundNodes(value);
-  if (atom.type === "quote") return [{ type: "quote", children: soundNodes(value) }];
+  if (atom.type === "quote") return [["blockquote", {}, ...soundNodes(value)]];
   if (atom.type === "heading" && part) {
-    return [
-      { type: "heading", attrs: { depth: atom.depth ?? 2 }, children: partNodes(part, value) },
-    ];
+    return [[`h${atom.depth ?? 2}`, {}, ...partNodes(part, value)]];
   }
-  if (atom.type === "paragraph" && part) {
-    return [{ type: "paragraph", children: partNodes(part, value) }];
-  }
+  if (atom.type === "paragraph" && part) return [["p", {}, ...partNodes(part, value)]];
   const itemSchema = part && schemaOf(part);
   if (atom.type === "list" && itemSchema) {
     const children = items(value).map((item): Node => {
       const checked = propOf(isRecord(item) ? item : undefined, "checked");
-      return {
-        type: "item",
-        ...(typeof checked === "boolean" && { attrs: { checked } }),
-        children: toBlock(itemSchema, item).children,
-      };
+      const blocks = toBlock(itemSchema, item).children;
+      return typeof checked === "boolean" ? taskItem(checked, blocks) : ["li", {}, ...blocks];
     });
-    return [{ type: "list", attrs: { ordered: atom.ordered === true }, children }];
+    return [[listTag(atom.ordered), {}, ...children]];
   }
   if (atom.type === "list" && part) {
-    const children = items(value).map((item): Node => ({
-      type: "item",
-      // An item holds block nodes, as it does when an adapter reads it.
-      children: [{ type: "paragraph", children: partNodes(part, item) }],
-    }));
-    return [{ type: "list", attrs: { ordered: atom.ordered === true }, children }];
+    // An item holds block nodes, as it does when an adapter reads it.
+    const children = items(value).map((item): Node => [
+      "li",
+      {},
+      ["p", {}, ...partNodes(part, item)],
+    ]);
+    return [[listTag(atom.ordered), {}, ...children]];
   }
   if (atom.type === "array" && atom.item) {
     const item = view(atom.item);
@@ -237,7 +247,7 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
         if (column) columns.push([key, view(column)]);
       }
     }
-    const rows: Node[] = [tableRow(columns.map(([key]) => [textNode(key)]))];
+    const rows: Node[][][] = [columns.map(([key]) => [textNode(key)])];
     for (const record of items(value)) {
       const rec = isRecord(record) ? record : undefined;
       const cells: Node[][] = [];
@@ -245,25 +255,55 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
         const cell = propOf(rec, key);
         cells.push(cell === undefined ? [] : partNodes(column, cell));
       }
-      rows.push(tableRow(cells));
+      rows.push(cells);
     }
-    return [{ type: "table", children: rows }];
+    return [tableNode(rows)];
   }
   if (atom.type === "code") {
     const record = isRecord(value) ? value : undefined;
-    return [{ type: "code", value: String(propOf(record, "value")), attrs: attrsOf(record) }];
+    const lang = propOf(record, "lang");
+    const meta = propOf(record, "meta");
+    // A code block's `filename` and `highlights` are read from `meta`, which is what gets written.
+    const attrs = {
+      ...(typeof lang === "string" && lang !== "" && { language: lang }),
+      ...(typeof meta === "string" && meta !== "" && { meta }),
+    };
+    return [["pre", attrs, ["code", {}, String(propOf(record, "value"))]]];
   }
-  return [{ type: "paragraph", children: [figureNode(atom.type, value)] }];
+  return [["p", {}, figureNode(atom.type, value)]];
 }
 
-/** The fields of a code block, an image or a link that are attributes of its node. */
+function listTag(ordered: boolean | undefined): string {
+  return ordered === true ? "ol" : "ul";
+}
+
+// Comark's task item: the checkbox opens the paragraph, and the text keeps its leading space.
+function taskItem(checked: boolean, blocks: Node[]): Node {
+  const box: Node = [
+    "input",
+    {
+      class: "task-list-item-checkbox",
+      type: "checkbox",
+      ":disabled": "true",
+      ...(checked && { ":checked": "true" }),
+    },
+  ];
+  const [first, ...rest] = blocks;
+  if (first === undefined || typeOf(first) !== "paragraph") {
+    return ["li", { class: "task-list-item" }, ["p", {}, box], ...blocks];
+  }
+  const [text = "", ...inline] = childrenOf(first);
+  const label = typeof text === "string" ? [` ${text}`, ...inline] : [" ", text, ...inline];
+  return ["li", { class: "task-list-item" }, ["p", {}, box, ...label], ...rest];
+}
+
+/** The fields of an image or a link that are attributes of its node. */
 function attrsOf(record: Record<string, unknown> | undefined): Record<string, unknown> {
   const attrs: Record<string, unknown> = {};
   if (record) {
     for (const key in record) {
       if (!Object.hasOwn(record, key)) continue;
-      // A code block's `filename` and `highlights` are read from `meta`, which is what gets written.
-      if (key === "value" || key === "text" || key === "filename" || key === "highlights") continue;
+      if (key === "text") continue;
       attrs[key] = record[key];
     }
   }
@@ -274,7 +314,5 @@ function attrsOf(record: Record<string, unknown> | undefined): Record<string, un
 function figureNode(type: string, value: unknown): Node {
   const record = isRecord(value) ? value : undefined;
   const attrs = attrsOf(record);
-  return type === "image"
-    ? { type: "image", attrs }
-    : { type: "link", attrs, children: [textNode(propOf(record, "text"))] };
+  return type === "image" ? ["img", attrs] : ["a", attrs, textNode(propOf(record, "text"))];
 }

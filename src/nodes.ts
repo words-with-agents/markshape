@@ -66,7 +66,7 @@ export function typeOf(node: Node): NodeType {
 }
 
 // A node that sits inside a sentence: text, a comment, a mark, a link, or HTML that is not a block.
-function isInline(node: Node): boolean {
+export function isInline(node: Node): boolean {
   if (typeof node === "string" || node[0] === null) return true;
   return node[1].$?.html ? !node[1].$.block : PHRASING.has(node[0]);
 }
