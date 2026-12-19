@@ -749,20 +749,6 @@ const VersionTitle = m.heading(
   { depth: 2 },
 );
 
-test("keep a changelog: today each ## section is a version, and its groups are free content", () => {
-  const Version = m.block("version", { fragments: { title: VersionTitle, body: m.richText() } });
-  const versions = markdown({ name: "version", split: "h2" })
-    .read(sample("keep-a-changelog.md"))
-    .map((block) => m.safeParse(Version, block));
-
-  expect(versions.map((result) => result.issues)).toEqual([[], [], []]);
-  expect(versions.map((result) => result.output.title)).toEqual([
-    { version: "Unreleased" },
-    { version: "1.1.0", date: "2019-02-15" },
-    { version: "1.0.0", date: "2017-06-20" },
-  ]);
-});
-
 test("G5 keep a changelog: versions that hold their groups of changes (U10)", () => {
   const Group = m.block("changes", {
     fragments: {

@@ -117,33 +117,38 @@ test("an issue in a plain Markdown file carries the file and the line", () => {
   ]);
 });
 
-test("reads each `##` section of a file as one block", () => {
+test("reads each `##` section of a file with `sections`", () => {
   const Question = m.block("question", {
     fragments: {
       title: m.heading(m.text(), { depth: 2 }),
       answer: m.pipe(m.richText(), m.minLength(1)),
     },
   });
-  const blocks = markdown({ name: "question", split: "h2" }).read(fixture("faq.md"), {
-    file: "faq.md",
+  const Faq = m.block("faq", {
+    sections: ["questions"],
+    fragments: {
+      title: m.heading(m.text(), { depth: 1 }),
+      intro: m.paragraph(m.text()),
+      questions: m.array(Question),
+    },
   });
-  const results = blocks.map((block) => m.safeParse(Question, block));
+  const page = first(markdown({ name: "faq" }).read(fixture("faq.md"), { file: "faq.md" }));
+  const result = m.safeParse(Faq, page);
 
-  expect(results.map((result) => result.success)).toEqual([true, true]);
-  expect(results.map((result) => result.output.title)).toEqual([
+  expect(result.issues).toEqual([]);
+  expect(result.output.questions?.map((question) => question.title)).toEqual([
     "Do I need a map?",
     "How long is the ridge?",
   ]);
-  expect(results.map((result) => result.output.answer?.map((node) => node.type))).toEqual([
-    ["paragraph"],
-    ["list", "heading", "paragraph"],
-  ]);
+  expect(
+    result.output.questions?.map((question) => question.answer?.map((node) => node.type)),
+  ).toEqual([["paragraph"], ["list", "heading", "paragraph"]]);
 
-  const [empty] = markdown({ name: "question", split: "h2" }).read("## Do I need a map?\n", {
+  const empty = markdown({ name: "faq" }).read("# Questions\n\nNone.\n\n## Do I need a map?\n", {
     file: "faq.md",
   });
-  expect(m.safeParse(Question, first(empty ? [empty] : [])).issues).toMatchObject([
-    { code: "too-short", path: ["answer"], file: "faq.md", line: 1 },
+  expect(m.safeParse(Faq, first(empty)).issues).toMatchObject([
+    { code: "too-short", path: ["questions", 0, "answer"], file: "faq.md", line: 5 },
   ]);
 });
 

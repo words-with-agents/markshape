@@ -1,5 +1,4 @@
-// `markshape/markdown`: the adapter for plain Markdown files. A file is one block, or one block
-// per `##` section.
+// `markshape/markdown`: the adapter for plain Markdown files. A file is one block.
 import type { Definition, Nodes as MdastNodes, Parent, Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
@@ -16,8 +15,6 @@ export type { Adapter, Block } from "./types.ts";
 export interface MarkdownOptions {
   /** The name every block gets: a plain file has no place to write one. */
   name: string;
-  /** `"h2"` reads each `##` section as one block. Without it the file is one block. */
-  split?: "h2";
 }
 
 /** What `markdown()` returns: an `Adapter` whose `read` answers at once. */
@@ -39,9 +36,9 @@ const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 // The syntax extension already links the bare ones, and `stringify` relies on the escape.
 const mdastExtensions = gfmFromMarkdown().map((extension) => ({ ...extension, transforms: [] }));
 
-/** Reads a Markdown file as one block, with its front matter as props, or as one block per `##` section. */
+/** Reads a Markdown file as one block, with its front matter as props. */
 export function markdown(options: MarkdownOptions): MarkdownAdapter {
-  const { name: given, split } = options;
+  const { name: given } = options;
   return {
     name: "markdown",
     read(source, options) {
@@ -58,17 +55,6 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
       const children = convert(root, definitions(root), offset);
       const origin = file === undefined ? {} : { file };
 
-      if (split) {
-        const blocks: Block[] = [];
-        for (const node of children) {
-          if (node.type === "heading" && node.attrs?.depth === 2) {
-            blocks.push({ name, props: {}, children: [], ...origin, line: node.line });
-          }
-          // Text before the first `##` belongs to no section.
-          blocks.at(-1)?.children.push(node);
-        }
-        return blocks;
-      }
       const yaml: unknown = frontMatter?.[1] ? parse(frontMatter[1]) : undefined;
       // Front matter that is a list or one value names no prop.
       const props = isRecord(yaml) ? yaml : {};
@@ -85,7 +71,7 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
     },
     write(block) {
       const body = `${stringifyPlain(block.children)}\n`;
-      if (split || Object.keys(block.props).length === 0) return body;
+      if (Object.keys(block.props).length === 0) return body;
       return `---\n${stringifyYaml(block.props)}---\n\n${body}`;
     },
   };

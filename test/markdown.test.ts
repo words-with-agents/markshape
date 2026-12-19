@@ -57,34 +57,6 @@ test("a file without front matter has empty props and lines from 1", () => {
   });
 });
 
-test("with `split`, each `##` section is one block and text before the first is skipped", () => {
-  const blocks = markdown({ name: "question", split: "h2" }).read(fixture("faq.md"), {
-    file: "faq.md",
-  });
-
-  expect(blocks.map((block) => ({ ...block, children: [] }))).toEqual([
-    { name: "question", props: {}, children: [], file: "faq.md", line: 9 },
-    { name: "question", props: {}, children: [], file: "faq.md", line: 13 },
-  ]);
-  expect(blocks.map((block) => block.children.map((node) => node.type))).toEqual([
-    ["heading", "paragraph"],
-    ["heading", "list", "heading", "paragraph"],
-  ]);
-  expect(blocks[0]?.children[0]).toEqual({
-    type: "heading",
-    attrs: { depth: 2 },
-    line: 9,
-    children: [{ type: "text", value: "Do I need a map?", line: 9 }],
-  });
-  expect(blocks.every((block) => everyLine(block.children))).toBe(true);
-});
-
-test("with `split`, a file without a `##` has no block", () => {
-  expect(markdown({ name: "question", split: "h2" }).read("# Questions\n\nNone yet.\n")).toEqual(
-    [],
-  );
-});
-
 test("`write` gives a file that reads back as the same block", () => {
   const adapter = markdown({ name: "trail-card" });
   const [block] = adapter.read(fixture("marmot-ridge.md"), { file: "trails/marmot-ridge.md" });
@@ -116,16 +88,6 @@ test("`write` gives a file that reads back as the same block", () => {
     ...block,
     children: withoutLines(block!.children),
   });
-});
-
-test("`write` gives each section back as it was read", () => {
-  const adapter = markdown({ name: "question", split: "h2" });
-  const blocks = adapter.read(fixture("faq.md"));
-  const written = blocks.map((block) => adapter.write(block)).join("\n");
-
-  expect(adapter.read(written).map((block) => withoutLines(block.children))).toEqual(
-    blocks.map((block) => withoutLines(block.children)),
-  );
 });
 
 test("reference links, images and footnotes become nodes the model has", () => {

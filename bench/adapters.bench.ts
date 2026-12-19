@@ -29,7 +29,7 @@ const mdBlocksLarge = preParseMarkdown(mdLarge);
 
 const comarkAdapter = comark();
 await comarkAdapter.read(comarkSmall);
-const mdAdapter = markdown({ name: "trail-card", split: "h2" });
+const mdAdapter = markdown({ name: "trail-card" });
 
 const OPTS = { time: 400, warmupTime: 80 };
 

@@ -16,7 +16,6 @@ const CONFIG_FILE = "markshape.config.ts";
 interface FileRule {
   glob: string;
   schema: BlockSchema;
-  split?: "h2";
   adapter?: Adapter;
 }
 
@@ -110,13 +109,12 @@ export function readConfig(config: unknown, path: string): Loaded {
   const rules = Object.entries(files).map(([glob, rule]): FileRule => {
     if (isBlockSchema(rule)) return { glob, schema: rule };
     if (isRecord(rule) && isBlockSchema(rule.schema)) {
-      if (rule.split === "h2") return { glob, schema: rule.schema, split: "h2" };
       if (isAdapter(rule.adapter)) return { glob, schema: rule.schema, adapter: rule.adapter };
     }
     throw cannotRun(
       "config",
       `\`files["${glob}"]\` in ${path} is not a schema.`,
-      'Give it a schema, `{ schema, split: "h2" }` for one block per section, or `{ schema, adapter }` for another adapter.',
+      "Give it a schema or `{ schema, adapter }` for another adapter. `split` was removed: read sections with `sections` on the schema.",
     );
   });
   if (blocks.length === 0 && rules.length === 0) {
@@ -242,10 +240,10 @@ export async function check(
     };
     // The fences of the file, once a whole-file read by the adapter of `blocks` has given them.
     let inside: Block[] | undefined;
-    for (const { glob, schema, split, adapter = config.adapter } of config.files) {
+    for (const { glob, schema, adapter = config.adapter } of config.files) {
       if (!matchesGlob(file, glob)) continue;
-      if (!adapter || split) {
-        const plain = markdown({ name: schema.name, ...(split && { split }) });
+      if (!adapter) {
+        const plain = markdown({ name: schema.name });
         for (const block of plain.read(source, { file, blocks: [schema] })) parse(schema, block);
         continue;
       }
