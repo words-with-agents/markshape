@@ -290,7 +290,7 @@ test("an empty cell of an optional column reads as a column left out, in both ad
   ).toEqual({ gear: [{ item: "Stove" }] });
 });
 
-test("the label of an inline component is read as a paragraph, and written inline", async () => {
+test("the label of an inline component is read as a paragraph, and written back as a fence", async () => {
   const Badge = m.block("badge", {
     props: { color: m.optional(m.string()) },
     fragments: { label: m.pipe(m.paragraph(m.text()), m.maxLength(12)) },
