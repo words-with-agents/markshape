@@ -262,6 +262,13 @@ export function array(
   // `Array.isArray` does not narrow a readonly list out of the union.
   if (isList(item)) {
     for (const schema of item) {
+    const names = item.map(({ name }) => name);
+    const twice = names.find((name, at) => names.indexOf(name) !== at);
+    if (twice !== undefined) {
+      throw new TypeError(
+        `Two blocks of the list are named ${twice}, and \`array([…])\` tells its blocks apart by name. Rename one.`,
+      );
+    }
       for (const { props, fragments } of shapesOf(schema)) {
         const taken = Object.hasOwn(props ?? {}, "block")
           ? "prop"
