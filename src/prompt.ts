@@ -19,6 +19,7 @@ import {
   type Shape,
 } from "./model.ts";
 import { safeParse } from "./parse.ts";
+import { placeholderOf } from "./placeholder.ts";
 import { isRequired, isStandardSchema, jsonSchemaOf } from "./standard.ts";
 import type { Adapter } from "./types.ts";
 import { printBlock, toBlock } from "./write.ts";
@@ -95,8 +96,9 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
         lines.push(`Inside each \`${item.name}\` item:`, ...itemLines(inner));
       }
     }
-    if (shape.example === undefined) continue;
-    const example = printBlock(toBlock(schema, shape.example), adapter);
+    const printed = printBlock(toBlock(schema, placeholderOf(schema, shape)), adapter);
+    // A file with no body ends in blank lines, which only a placeholder has.
+    const example = shape.example === undefined ? printed.trimEnd() : printed;
     const ticks = example.includes("```") ? "````" : "```";
     lines.push(`${ticks}md`, example, ticks);
   }

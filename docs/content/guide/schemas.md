@@ -458,14 +458,19 @@ console.log(m.toJsonSchema(Stage).properties);
 
 `m.meta` takes `title`, `description`, `placeholder`, `examples`, `icon`, `group`, `widget` and any key of your own. It checks nothing: `m.safeParse` reads the same block with and without it. In the [JSON Schema](/guide/standard-schema#json-schema), `title`, `description` and `examples` are the keywords of those names and every other key is under `x-meta`. The [agent instructions](/guide/prompt) print the title of the block and one line per labelled prop or fragment:
 
-```md
+````md
 ### `::stage` (Stage)
 One day of a route.
 Props: `day` (whole number).
 Fragments: heading (`title`).
 `day` (Day): The day of the route, counted from 1. For example `3`.
 `title` (Name)
+```md
+::stage{:day="1"}
+## Title
+::
 ```
+````
 
 A schema is data, so an editor also reads the labels from it: `Stage.title`, `Stage.description`, and the action `{ kind: "action", type: "meta", meta }` in the `pipe` of an atom. A fragment has no JSON form, so that is where its labels are.
 

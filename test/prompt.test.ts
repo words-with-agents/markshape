@@ -48,6 +48,19 @@ test("puts every limit in words", () => {
       "One short paragraph for the top of a route page.",
       "Props: `days` (number), `loop` (optional `true` or `false`), `code` (text of up to 4 characters, matching `/^[A-Z]+$/`).",
       "Fragments, in this order: optional level 3 heading of up to 60 characters (`title`), paragraph of up to 40 words (`text`), table with the columns `leg`, `km` and at least 1 row (`legs`), up to 5 numbered items (`steps`), optional `xml` code block (`track`), body (`notes`).",
+      "```md",
+      '::summary{:days="1" code="text"}',
+      "Text",
+      "",
+      "| leg | km |",
+      "| --- | --- |",
+      "| Leg | 1 |",
+      "",
+      "1. Text",
+      "",
+      "Text",
+      "::",
+      "```",
     ].join("\n"),
   );
 });
@@ -67,6 +80,10 @@ test("prints the JSON Schema of a Zod or Valibot prop, and says when it is optio
       "### `::page`",
       'Props: `links` (value with the JSON Schema `{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"}},"required":["label"]}}`), `tags` (optional value with the JSON Schema `{"type":"array","items":{"type":"string"}}`), `note` (optional value), `size` (value).',
       "Fragments: optional body (`body`).",
+      "```md",
+      "::page",
+      "::",
+      "```",
     ].join("\n"),
   );
 });
@@ -98,6 +115,40 @@ test("throws when an example does not parse", () => {
 
   expect(() => m.prompt([Broken])).toThrow(
     "The example of broken does not parse. broken, stats: it has 1 item and needs at least 2. Add 1 more.",
+  );
+});
+
+test("prints a placeholder example from the atoms when a block has none", () => {
+  const Stop = m.block("stop", {
+    props: {
+      kind: m.picklist(["hut", "pass"]),
+      name: m.pipe(m.string(), m.meta({ placeholder: "Marmot hut" })),
+      beds: m.number(),
+      open: m.boolean(),
+      note: m.optional(m.string()),
+      colour: m.optional(m.string(), "red"),
+    },
+    fragments: {
+      title: m.heading(),
+      stats: m.list(m.entry({ label: m.text(), value: m.text() })),
+      legs: m.table({ leg: m.text(), km: m.number() }),
+      remark: m.optional(m.paragraph()),
+    },
+  });
+
+  expect(m.prompt([Stop]).split("```md\n")[1]).toBe(
+    [
+      '::stop{kind="hut" name="Marmot hut" :beds="1" open}',
+      "## Title",
+      "",
+      "- Label: Value",
+      "",
+      "| leg | km |",
+      "| --- | --- |",
+      "| Leg | 1 |",
+      "::",
+      "```",
+    ].join("\n"),
   );
 });
 
@@ -177,6 +228,15 @@ test("says how many of a fragment an array takes", () => {
     [
       "### `::install`",
       "Fragments, in this order: `sh` code block, at least 2 of them (`files`), link, any number of them (`actions`).",
+      "````md",
+      "::install",
+      "```sh",
+      "code",
+      "```",
+      "",
+      "[Link](/)",
+      "::",
+      "````",
     ].join("\n"),
   );
 });
@@ -233,6 +293,12 @@ test("prints the title of a block and what `meta` says about a prop or a fragmen
       "Inside it, each `::tab` (Tab):",
       "Props: `label` (text).",
       "Fragments: optional body (`body`).",
+      "```md",
+      "::tabs",
+      ':::tab{label="text"}',
+      ":::",
+      "::",
+      "```",
     ].join("\n"),
   );
 });
@@ -251,8 +317,16 @@ test("prints the title of each shape of a variant", () => {
       "### `::callout`",
       'When `type` is `"tip"` (Tip):',
       'Props: `type` (`"tip"`).',
+      "```md",
+      '::callout{type="tip"}',
+      "::",
+      "```",
       'When `type` is `"warn"`:',
       'Props: `type` (`"warn"`).',
+      "```md",
+      '::callout{type="warn"}',
+      "::",
+      "```",
     ].join("\n"),
   );
 });

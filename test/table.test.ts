@@ -114,11 +114,20 @@ test("describes the free columns, and gives Vue an object", () => {
       "### `::chart`",
       "Props: `title` (optional text).",
       "Fragments: table with the columns `day`, `note` and any other columns as a number (`data`).",
+      "```md",
+      "::chart",
+      "| day | note |",
+      "| --- | --- |",
+      "| Day | Note |",
+      "::",
+      "```",
     ].join("\n"),
   );
   expect(
     m.prompt([m.block("grid", { fragments: { cells: m.table({}, { rest: m.text() }) } })]),
-  ).toBe("### `::grid`\nFragments: table with any columns (`cells`).");
+  ).toBe(
+    "### `::grid`\nFragments: table with any columns (`cells`).\n```md\n::grid\n| Column |\n| --- |\n| Text |\n::\n```",
+  );
   expect(propsOf(Chart).data).toEqual({ type: Object, required: true });
   expect(() => m.table({ rest: m.text() }, { rest: m.number() })).toThrow(
     'A table with free columns keeps them under "rest". Rename the column "rest".',

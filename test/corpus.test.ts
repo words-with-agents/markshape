@@ -1125,3 +1125,45 @@ test("G3 openui program: the program reads as the block, and the fence prints fr
   expect(result.issues).toEqual([]);
   expect(result.success && m.write(TrailCard, result.output)).toBe(trailFence);
 });
+
+// G25: the placeholder `prompt` prints for a block with no `example` reads back with no issue.
+test("a placeholder example reads back for the corpus blocks that have no check", async () => {
+  const blocks = {
+    Details,
+    TutorialStep,
+    HeadingStep,
+    HeadingSteps,
+    SlotHero,
+    UButton,
+    ComponentCode,
+    Operate,
+    ImpactCard,
+    Impact,
+    Hero,
+    Logos,
+    ProblemCard,
+    Problem,
+    Cta,
+    Benefits,
+    Feature,
+    ListStep,
+    ListSteps,
+    Callout,
+    Checklist,
+    Release,
+    Guide,
+    Note,
+    TabsItem,
+    Tabs,
+    TrailCard,
+  };
+  for (const [name, schema] of Object.entries(blocks)) {
+    const fence = /```+md\n([\s\S]*?)\n```+$/.exec(m.prompt([schema]))?.[1] ?? "";
+    const [block] = await comark().read(fence);
+    const result = m.safeParse(schema, block ?? { name: "", props: {}, children: [] });
+    expect(
+      result.issues.map((issue) => issue.message),
+      name,
+    ).toEqual([]);
+  }
+});
