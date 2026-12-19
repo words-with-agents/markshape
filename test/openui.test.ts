@@ -33,13 +33,7 @@ test("a program reads as the block its Markdown would give, and writes back as t
       props: { href: "/routes/marmot-ridge", variant: "outline" },
       children: [
         heading("Marmot Ridge"),
-        {
-          type: "list",
-          attrs: { ordered: false },
-          children: [
-            { type: "item", children: [paragraph("Distance: ", strong("8"), text(" km"))] },
-          ],
-        },
+        ["ul", {}, ["li", {}, paragraph("Distance: ", strong("8"), text(" km"))]],
         paragraph("Bring water."),
       ],
     },
@@ -173,7 +167,7 @@ test("statements are blocks of their own, nested where their reference is, and e
     routes: [
       {
         label: "North",
-        note: [text("Open in "), { type: "emphasis", children: [text("July")] }],
+        note: [text("Open in "), ["em", {}, text("July")]],
         grade: 4.5,
         steps: ["Start at the hut", "Follow the cairns"],
         source: { lang: "gpx", value: "<gpx />" },

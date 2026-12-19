@@ -254,11 +254,7 @@ test("gives the nodes each fragment of an output claimed", () => {
       notes: m.richText(),
     },
   });
-  const tab = (label: string): m.Node => ({
-    type: "block",
-    attrs: { name: "tab", props: {} },
-    children: [heading(label), paragraph("Body.")],
-  });
+  const tab = (label: string): m.Node => ["tab", {}, heading(label), paragraph("Body.")];
   const children = [paragraph("First."), tab("One"), heading("Routes"), tab("Two"), list("Last")];
   const { output } = m.safeParse(Tabs, { name: "tabs", props: {}, children });
 
@@ -279,10 +275,12 @@ test("gives the nodes each fragment of an output claimed", () => {
   expect(JSON.parse(JSON.stringify(output))).toEqual(output);
 
   // A node with a field of the wrong type is read as a copy without it, and that copy is the node.
-  const loose = { type: "heading", line: "3", children: [{ type: "text", value: "Loose" }] };
+  // TODO(tuples)
+  const loose = { type: "heading", line: "3", children: ["Loose"] };
   const read = m.safeParse(Tabs, { name: "tabs", props: {}, children: [loose as never] });
   expect(m.nodesOf(read.output, "title")).toEqual([
-    { type: "heading", children: [{ type: "text", value: "Loose" }] },
+    // TODO(tuples)
+    { type: "heading", children: ["Loose"] },
   ]);
 });
 
@@ -346,11 +344,7 @@ test("two fragments of one atom bind the first and the second node, in source or
 
 test("rich text that names its blocks refuses any other, and keeps it out of the output", () => {
   const Note = m.block("note", { fragments: { body: m.richText() } });
-  const nested = (name: string): m.Node => ({
-    type: "block",
-    attrs: { name, props: {} },
-    children: [paragraph("Inside.")],
-  });
+  const nested = (name: string): m.Node => [name, {}, paragraph("Inside.")];
   const Card = (blocks?: readonly string[]) =>
     m.block("card", {
       fragments: {
@@ -699,11 +693,7 @@ test("a fragment keeps its side of the fragments declared around it", async () =
   const Tips = m.block("tips", {
     fragments: { ...fragments, tips: m.array(Tip), note: m.optional(m.paragraph(m.text())) },
   });
-  const tip = (value: string): m.Node => ({
-    type: "block",
-    attrs: { name: "tip" },
-    children: [paragraph(value)],
-  });
+  const tip = (value: string): m.Node => ["tip", {}, paragraph(value)];
   expect(
     (await twice(Tips, title, tip("Wool socks."), tip("A spare lamp."), paragraph("Weigh it.")))
       .output,
@@ -736,7 +726,7 @@ test("a link or an image claims its paragraph before a paragraph fragment does",
     expect((await twice(Cta, paragraph("Two days, one hut."), action)).output).toEqual(output);
   }
 
-  const photo: m.Node = { type: "image", attrs: { src: "/hut.jpg", alt: "The hut at dusk" } };
+  const photo: m.Node = ["img", { src: "/hut.jpg", alt: "The hut at dusk" }];
   const Shot = m.block("shot", { fragments: { caption: m.optional(text), photo: m.image() } });
   expect((await twice(Shot, paragraph(photo))).output).toEqual({
     photo: { src: "/hut.jpg", alt: "The hut at dusk" },
@@ -756,7 +746,7 @@ test("a check gets the file of the block, on a prop and in a nested block too", 
     m.check(note, ""),
   );
   const Guide = m.pipe(m.block("guide", { fragments: { step: Step } }), m.check(note, ""));
-  const step: m.Node = { type: "block", attrs: { name: "step", props: { id: "a" } }, children: [] };
+  const step: m.Node = ["step", { id: "a" }];
 
   m.safeParse(Guide, { name: "guide", props: {}, children: [step], file: "guides/a.md" });
   expect(seen).toEqual(["guides/a.md", "guides/a.md", "guides/a.md"]);

@@ -8,44 +8,41 @@ import { paragraph, text, withoutLines } from "./nodes.ts";
 const file = markdown({ name: "doc" });
 const fences = comark();
 
-const strong = (...children: Node[]): Node => ({ type: "strong", children });
-const emphasis = (...children: Node[]): Node => ({ type: "emphasis", children });
-const item = (...children: Node[]): Node => ({ type: "item", children });
-const list = (ordered: boolean, ...children: Node[]): Node => ({
-  type: "list",
-  attrs: { ordered },
-  children,
-});
+const strong = (...children: Node[]): Node => ["strong", {}, ...children];
+const emphasis = (...children: Node[]): Node => ["em", {}, ...children];
+const item = (...children: Node[]): Node => ["li", {}, ...children];
+const list = (ordered: boolean, ...children: Node[]): Node => [
+  ordered ? "ol" : "ul",
+  {},
+  ...children,
+];
+// TODO(tuples)
 const cell = (value: string, align?: string): Node => ({
   type: "cell",
   ...(align && { attrs: { align } }),
   children: [text(value)],
 });
-const block = (name: string, props: Record<string, unknown>, ...children: Node[]): Node => ({
-  type: "block",
-  attrs: { name, props },
-  children,
-});
+const block = (name: string, props: Record<string, unknown>, ...children: Node[]): Node => [
+  name,
+  { ...props },
+  ...children,
+];
 
 // One document that holds every node type, with the Markdown `stringify` gives for it.
 const everyType: Node[] = [
-  { type: "heading", attrs: { depth: 2 }, children: [text("Marmot Ridge")] },
+  ["h2", {}, text("Marmot Ridge")],
   paragraph(
     text("Download "),
-    {
-      type: "link",
-      attrs: { href: "/maps/marmot.pdf", title: "The map" },
-      children: [text("the "), strong(text("map"))],
-    },
+    ["a", { href: "/maps/marmot.pdf", title: "The map" }, text("the "), strong(text("map"))],
     text(", "),
     emphasis(text("then")),
     text(" "),
-    { type: "delete", children: [text("run")] },
+    ["del", {}, text("run")],
     text(" walk to "),
-    { type: "inlineCode", value: "N 46.5" },
+    ["code", {}, "N 46.5"],
     text("."),
-    { type: "break" },
-    { type: "image", attrs: { src: "/ridge.png", alt: "The ridge" } },
+    ["br", {}],
+    ["img", { src: "/ridge.png", alt: "The ridge" }],
   ),
   list(
     false,
@@ -59,28 +56,55 @@ const everyType: Node[] = [
   ),
   list(
     false,
-    { type: "item", attrs: { checked: true }, children: [paragraph(text("Map"))] },
-    {
-      type: "item",
-      attrs: { checked: false },
-      children: [paragraph(text("Water"))],
-    },
+    [
+      "li",
+      { class: "task-list-item" },
+      [
+        "p",
+        {},
+        [
+          "input",
+          {
+            class: "task-list-item-checkbox",
+            type: "checkbox",
+            ":disabled": "true",
+            ":checked": "true",
+          },
+        ],
+        " ",
+        paragraph(text("Map")),
+      ],
+    ],
+    [
+      "li",
+      { class: "task-list-item" },
+      [
+        "p",
+        {},
+        ["input", { class: "task-list-item-checkbox", type: "checkbox", ":disabled": "true" }],
+        " ",
+        paragraph(text("Water")),
+      ],
+    ],
   ),
+  // TODO(tuples)
   {
     type: "table",
     children: [
+      // TODO(tuples)
       { type: "row", children: [cell("Stat", "left"), cell("Value", "right")] },
+      // TODO(tuples)
       { type: "row", children: [cell("Climb", "left"), cell("320 m", "right")] },
     ],
   },
-  {
-    type: "code",
-    attrs: { lang: "ts", meta: "[trail.ts]" },
-    value: "const km = 8;\n\nexport default km;",
-  },
-  { type: "quote", children: [paragraph(text("Stay on the path.")), paragraph(text("Always."))] },
-  { type: "rule" },
-  { type: "html", value: '<div class="note">Raw</div>' },
+  [
+    "pre",
+    { language: "ts", meta: "[trail.ts]" },
+    ["code", { class: "language-ts" }, "const km = 8;\n\nexport default km;"],
+  ],
+  ["blockquote", {}, paragraph(text("Stay on the path.")), paragraph(text("Always."))],
+  ["hr", {}],
+  [null, { $: { html: 1 } }, '<div class="note">Raw</div>'],
 ];
 
 const everyTypeMarkdown = `## Marmot Ridge
@@ -196,9 +220,9 @@ test("inline nodes side by side are one paragraph", () => {
   expect(
     stringify([
       text("Press "),
-      { type: "html", value: "<kbd>" },
+      [null, { $: { html: 1 } }, "<kbd>"],
       text("M"),
-      { type: "html", value: "</kbd>" },
+      [null, { $: { html: 1 } }, "</kbd>"],
     ]),
   ).toBe("Press <kbd>M</kbd>");
   expect(stringify([])).toBe("");
@@ -206,6 +230,7 @@ test("inline nodes side by side are one paragraph", () => {
 
 test("an item, a row or a cell on its own is written as its list, table or text", () => {
   expect(stringify([item(paragraph(text("Climb: 320 m")))])).toBe("- Climb: 320 m");
+  // TODO(tuples)
   expect(stringify([{ type: "row", children: [cell("Stat"), cell("Value")] }])).toBe(
     "| Stat | Value |\n| --- | --- |",
   );
@@ -253,21 +278,20 @@ test.each(literal.filter(([, value]) => !value.includes("\n")))(
   "escapes %s in a heading, an item and a cell",
   async (_, value) => {
     const nodes: Node[] = [
-      { type: "heading", attrs: { depth: 3 }, children: [text(value)] },
+      ["h3", {}, text(value)],
       list(false, item(paragraph(text(value)))),
+      // TODO(tuples)
       {
         type: "table",
         children: [
+          // TODO(tuples)
           { type: "row", children: [cell(value), cell("b")] },
+          // TODO(tuples)
           { type: "row", children: [cell("c"), cell(value)] },
         ],
       },
-      { type: "quote", children: [paragraph(text(value))] },
-      paragraph(strong(text(value)), text(" "), {
-        type: "link",
-        attrs: { href: "/x" },
-        children: [text(value)],
-      }),
+      ["blockquote", {}, paragraph(text(value))],
+      paragraph(strong(text(value)), text(" "), ["a", { href: "/x" }, text(value)]),
     ];
 
     expect(throughMarkdown(nodes)).toEqual(nodes);
@@ -286,26 +310,18 @@ const shapes: [name: string, nodes: Node[]][] = [
     "strong around emphasis",
     [paragraph(strong(emphasis(text("x"))), text(" and "), emphasis(strong(text("y"))))],
   ],
-  [
-    "code with backticks",
-    [
-      paragraph({ type: "inlineCode", value: "a `` b" }, text(" "), {
-        type: "inlineCode",
-        value: "`tick`",
-      }),
-    ],
-  ],
+  ["code with backticks", [paragraph(["code", {}, "a `` b"], text(" "), ["code", {}, "`tick`"])]],
   [
     "a code block that holds a fence",
     [
-      {
-        type: "code",
-        attrs: { lang: "md" },
-        value: "```ts\nconst a = 1;\n```\n\n::trail-card\n::",
-      },
+      [
+        "pre",
+        { language: "md" },
+        ["code", { class: "language-md" }, "```ts\nconst a = 1;\n```\n\n::trail-card\n::"],
+      ],
     ],
   ],
-  ["a code block with no language", [{ type: "code", attrs: {}, value: "plain" }]],
+  ["a code block with no language", [["pre", {}, ["code", {}, "plain"]]]],
   [
     "two lists in a row",
     [
@@ -323,54 +339,37 @@ const shapes: [name: string, nodes: Node[]][] = [
     [
       list(
         true,
-        item(paragraph(text("one")), paragraph(text("more")), {
-          type: "code",
-          attrs: { lang: "sh" },
-          value: "ls\n\n  -a",
-        }),
-        item({
-          type: "quote",
-          children: [paragraph(text("quoted")), list(false, item(paragraph(text("deep"))))],
-        }),
+        item(paragraph(text("one")), paragraph(text("more")), [
+          "pre",
+          { language: "sh" },
+          ["code", { class: "language-sh" }, "ls\n\n  -a"],
+        ]),
+        item([
+          "blockquote",
+          {},
+          paragraph(text("quoted")),
+          list(false, item(paragraph(text("deep")))),
+        ]),
       ),
     ],
   ],
   [
     "a link with a title that has quotes",
-    [
-      paragraph({
-        type: "link",
-        attrs: { href: "/a(b)", title: 'the "map"' },
-        children: [text("map")],
-      }),
-    ],
+    [paragraph(["a", { href: "/a(b)", title: 'the "map"' }, text("map")])],
   ],
   [
     "an image with a title",
-    [paragraph({ type: "image", attrs: { src: "/a.png", alt: "The ridge at dawn", title: "t" } })],
+    [paragraph(["img", { src: "/a.png", alt: "The ridge at dawn", title: "t" }])],
   ],
   [
     "a table cell with marks",
-    [
-      {
-        type: "table",
-        children: [
-          {
-            type: "row",
-            children: [{ type: "cell", children: [strong(text("a")), text(" | b")] }],
-          },
-        ],
-      },
-    ],
+    [["table", {}, ["thead", {}, ["tr", {}, ["th", {}, strong(text("a")), text(" | b")]]]]],
   ],
   [
     "every heading depth",
-    [1, 2, 3, 4, 5, 6].map(
-      (depth) =>
-        ({ type: "heading", attrs: { depth }, children: [text(`Depth ${depth}`)] }) as Node,
-    ),
+    [1, 2, 3, 4, 5, 6].map((depth) => [`h${depth}`, {}, text(`Depth ${depth}`)] as Node),
   ],
-  ["a rule first", [{ type: "rule" }, paragraph(text("after"))]],
+  ["a rule first", [["hr", {}], paragraph(text("after"))]],
 ];
 
 test.each(shapes)("round-trips %s", async (_, nodes) => {
@@ -385,9 +384,7 @@ test("spaces at the edge of a mark move outside it, where the mark still reads",
 });
 
 test("an image's text is escaped for CommonMark", () => {
-  const nodes = [
-    paragraph({ type: "image", attrs: { src: "/a.png", alt: "a [b] *c* snake_case" } }),
-  ];
+  const nodes = [paragraph(["img", { src: "/a.png", alt: "a [b] *c* snake_case" }])];
 
   expect(stringify(nodes)).toBe("![a \\[b\\] \\*c\\* snake_case](/a.png)");
   expect(throughMarkdown(nodes)).toEqual(nodes);
@@ -395,10 +392,7 @@ test("an image's text is escaped for CommonMark", () => {
 
 test("inline code gets the shortest run of backticks its value does not hold", () => {
   const nodes = [
-    paragraph(text("Run "), { type: "inlineCode", value: "a ` b `` c" }, text(" or "), {
-      type: "inlineCode",
-      value: "``",
-    }),
+    paragraph(text("Run "), ["code", {}, "a ` b `` c"], text(" or "), ["code", {}, "``"]),
   ];
 
   expect(stringify(nodes)).toBe("Run ```a ` b `` c``` or ` `` `");
@@ -406,9 +400,7 @@ test("inline code gets the shortest run of backticks its value does not hold", (
 });
 
 test("a link target with a space is wrapped in angle brackets", () => {
-  const nodes = [
-    paragraph({ type: "link", attrs: { href: "/my maps/a.pdf" }, children: [text("map")] }),
-  ];
+  const nodes = [paragraph(["a", { href: "/my maps/a.pdf" }, text("map")])];
 
   expect(stringify(nodes)).toBe("[map](</my maps/a.pdf>)");
   expect(throughMarkdown(nodes)).toEqual(nodes);
@@ -419,10 +411,12 @@ test("a block with a fence inside a quote and an item reads back", async () => {
     block(
       "guide",
       {},
-      {
-        type: "quote",
-        children: [paragraph(text("q")), block("tip", { tone: "calm" }, paragraph(text("hi")))],
-      },
+      [
+        "blockquote",
+        {},
+        paragraph(text("q")),
+        block("tip", { tone: "calm" }, paragraph(text("hi"))),
+      ],
       list(false, item(paragraph(text("item")), block("tip", {}, paragraph(text("yo"))))),
     ),
   ];
@@ -433,7 +427,7 @@ test("a block with a fence inside a quote and an item reads back", async () => {
 test("for Comark it escapes an alert's marker, a footnote and a `{`, which Comark reads as its own syntax", async () => {
   const nodes: Node[] = [
     paragraph(text("Set {{ config }} first.[^1]")),
-    { type: "quote", children: [paragraph(text("[!NOTE]\nThe default is 3000."))] },
+    ["blockquote", {}, paragraph(text("[!NOTE]\nThe default is 3000."))],
     paragraph(text("[^1]: Or pass a flag.")),
   ];
 
@@ -449,9 +443,5 @@ test("for Comark it escapes an alert's marker, a footnote and a `{`, which Comar
   );
   expect(await throughComark(nodes)).toEqual(nodes);
   // Plain Markdown reads the same quote as an alert, a block named `note`.
-  expect(throughMarkdown(nodes)[1]).toEqual({
-    type: "block",
-    attrs: { name: "note" },
-    children: [paragraph(text("The default is 3000."))],
-  });
+  expect(throughMarkdown(nodes)[1]).toEqual(["note", {}, paragraph(text("The default is 3000."))]);
 });

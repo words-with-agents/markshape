@@ -237,11 +237,7 @@ test("svelte draws the body of each nested block with `Nodes`", () => {
 
 test("keeps a nested block that has an issue, and a parent check reads the keys that are sound", () => {
   const Mark = m.block("mark", { props: { at: m.string() }, fragments: { note: m.richText() } });
-  const mark = (props: Record<string, unknown>): m.Node => ({
-    type: "block",
-    attrs: { name: "mark", props },
-    children: [],
-  });
+  const mark = (props: Record<string, unknown>): m.Node => ["mark", { ...props }];
   const read = (schema: m.BlockSchema, ...children: m.Node[]): m.Result<unknown> =>
     m.safeParse(schema, { name: schema.name, props: {}, children });
   const Many = m.pipe(
@@ -473,13 +469,13 @@ const Entry = m.block("entry", {
   fragments: { label: m.paragraph(), children: m.optional(m.list<Entry>("entry")) },
 });
 const tree: Entry = {
-  label: [{ type: "text", value: "src" }],
+  label: ["src"],
   children: [
     {
-      label: [{ type: "text", value: "components" }],
-      children: [{ label: [{ type: "text", value: "Header.astro" }] }],
+      label: ["components"],
+      children: [{ label: ["Header.astro"] }],
     },
-    { label: [{ type: "text", value: "pages" }] },
+    { label: ["pages"] },
   ],
 };
 
@@ -499,11 +495,11 @@ test("recursion: an issue three levels down has the whole path and its place in 
     props: { name: m.string() },
     fragments: { fields: m.array("field") },
   });
-  const field = (name?: string, ...children: m.Node[]): m.Node => ({
-    type: "block",
-    attrs: { name: "field", props: name === undefined ? {} : { name } },
-    children,
-  });
+  const field = (name?: string, ...children: m.Node[]): m.Node => [
+    "field",
+    { ...(name === undefined ? {} : { name }) },
+    ...children,
+  ];
   const top = field("a", field("b", field()));
   const { issues } = m.safeParse(Field, { name: "field", props: { name: "r" }, children: [top] });
 

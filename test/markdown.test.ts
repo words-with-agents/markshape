@@ -27,12 +27,12 @@ test("a file is one block: front matter as props, the body as children, a line o
     ["list", 10],
   ]);
   expect(block?.children[2]?.children?.map((item) => item.line)).toEqual([10, 11]);
-  expect(block?.children[1]?.children?.[1]).toEqual({
-    type: "link",
-    attrs: { href: "/maps/marmot.pdf" },
-    line: 8,
-    children: [{ type: "text", value: "the map", line: 8 }],
-  });
+  // TODO(tuples)
+  expect(block?.children[1]?.children?.[1]).toEqual([
+    "a",
+    { href: "/maps/marmot.pdf", $: { start: 8 } },
+    { type: "text", value: "the map", line: 8 },
+  ]);
   expect(everyLine(block?.children ?? [])).toBe(true);
 });
 
@@ -51,8 +51,9 @@ test("a file without front matter has empty props and lines from 1", () => {
     props: {},
     line: 1,
     children: [
-      { type: "paragraph", line: 1, children: [{ type: "text", value: "Bring water.", line: 1 }] },
-      { type: "rule", line: 3 },
+      // TODO(tuples)
+      ["p", { $: { start: 1 } }, { type: "text", value: "Bring water.", line: 1 }],
+      ["hr", { $: { start: 3 } }],
     ],
   });
 });
@@ -102,28 +103,17 @@ test("reference links, images and footnotes become nodes the model has", () => {
   );
 
   expect(withoutLines(block?.children ?? [])).toEqual([
-    {
-      type: "paragraph",
-      children: [
-        { type: "text", value: "See " },
-        {
-          type: "link",
-          attrs: { href: "/maps/marmot.pdf", title: "Marmot" },
-          children: [{ type: "text", value: "the map" }],
-        },
-        { type: "text", value: " and " },
-        { type: "image", attrs: { src: "/ridge.png", alt: "the ridge" } },
-        { type: "text", value: "." },
-        { type: "text", value: "[^1]" },
-      ],
-    },
-    {
-      type: "paragraph",
-      children: [
-        { type: "text", value: "[^1]: " },
-        { type: "text", value: "Closed in winter." },
-      ],
-    },
+    [
+      "p",
+      {},
+      "See ",
+      ["a", { href: "/maps/marmot.pdf", title: "Marmot" }, "the map"],
+      " and ",
+      ["img", { src: "/ridge.png", alt: "the ridge" }],
+      ".",
+      "[^1]",
+    ],
+    ["p", {}, "[^1]: ", "Closed in winter."],
   ]);
 });
 
@@ -153,16 +143,9 @@ test("an alert is a block named by its kind, and a plain quote stays a quote", (
   const nodes = withoutLines(adapter.read(source)[0]?.children ?? []);
 
   expect(nodes).toEqual([
-    {
-      type: "block",
-      attrs: { name: "warning" },
-      children: [
-        { type: "paragraph", children: [text("Back up first.")] },
-        { type: "list", attrs: { ordered: false }, children: [expect.anything()] },
-      ],
-    },
-    { type: "block", attrs: { name: "tip" }, children: [] },
-    { type: "quote", children: [{ type: "paragraph", children: [text("Just a quote.")] }] },
+    ["warning", {}, ["p", {}, text("Back up first.")], ["ul", {}, expect.anything()]],
+    ["tip", {}],
+    ["blockquote", {}, ["p", {}, text("Just a quote.")]],
   ]);
   expect(adapter.write(adapter.read(source)[0]!)).toBe(source);
 });
@@ -171,19 +154,9 @@ test("a heading's ` {#id}` is its `id`, not its text", () => {
   const read = (source: string): unknown =>
     withoutLines(markdown({ name: "page" }).read(source)[0]?.children ?? []);
 
-  expect(read("## Setup {#setup}")).toEqual([
-    { type: "heading", attrs: { depth: 2, id: "setup" }, children: [text("Setup")] },
-  ]);
-  expect(read("## `port` {#the-port}")).toEqual([
-    {
-      type: "heading",
-      attrs: { depth: 2, id: "the-port" },
-      children: [{ type: "inlineCode", value: "port" }],
-    },
-  ]);
-  expect(read("## Use {#each} blocks")).toEqual([
-    { type: "heading", attrs: { depth: 2 }, children: [text("Use {#each} blocks")] },
-  ]);
+  expect(read("## Setup {#setup}")).toEqual([["h2", { id: "setup" }, text("Setup")]]);
+  expect(read("## `port` {#the-port}")).toEqual([["h2", { id: "the-port" }, ["code", {}, "port"]]]);
+  expect(read("## Use {#each} blocks")).toEqual([["h2", {}, text("Use {#each} blocks")]]);
 });
 
 test("a `[^1]` before a `(` and an alert marker inside a sentence stay text", () => {

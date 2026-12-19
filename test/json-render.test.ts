@@ -49,13 +49,7 @@ test("a spec reads as the block its Markdown would give", () => {
       props: { id: "card", href: "/routes/marmot-ridge", variant: "outline" },
       children: [
         heading("Marmot Ridge"),
-        {
-          type: "list",
-          attrs: { ordered: false },
-          children: [
-            { type: "item", children: [paragraph("Distance: ", strong("8"), text(" km"))] },
-          ],
-        },
+        ["ul", {}, ["li", {}, paragraph("Distance: ", strong("8"), text(" km"))]],
         paragraph("Bring water."),
       ],
     },
@@ -235,7 +229,7 @@ test("nested blocks are named slots, the body is children, and every block is re
     routes: [
       {
         label: "North",
-        note: [text("Open in "), { type: "emphasis", children: [text("July")] }],
+        note: [text("Open in "), ["em", {}, text("July")]],
         owner: "Ada",
         steps: ["Start at the hut", "Follow the cairns"],
         source: { lang: "gpx", value: "<gpx />" },

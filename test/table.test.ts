@@ -88,7 +88,7 @@ test("writes the columns in the order of `headers` and reads the same data back"
   const data: m.InferInput<typeof Chart>["data"] = {
     headers: ["Day", "before", "Note", "after"],
     rows: [
-      { day: "Mon", note: [{ type: "text", value: "Fog" }], rest: { before: 3, after: 4 } },
+      { day: "Mon", note: ["Fog"], rest: { before: 3, after: 4 } },
       { day: "Tue", rest: { after: 5 } },
     ],
   };
@@ -135,7 +135,9 @@ test("describes the free columns, and gives Vue an object", () => {
 });
 
 test("a rule on a cell or an item gives one issue per bad one, with its row and column", () => {
-  const cell = (value: string): m.Node => ({ type: "cell", children: [{ type: "text", value }] });
+  // TODO(tuples)
+  const cell = (value: string): m.Node => ({ type: "cell", children: [value] });
+  // TODO(tuples)
   const row = (...cells: string[]): m.Node => ({ type: "row", children: cells.map(cell) });
   const Data = m.block("data", {
     fragments: {
@@ -143,12 +145,9 @@ test("a rule on a cell or an item gives one issue per bad one, with its row and 
       steps: m.list(m.pipe(m.text(), m.maxLength(4))),
     },
   });
-  const item = (value: string): m.Node => ({ type: "item", children: [{ type: "text", value }] });
-  const steps: m.Node = {
-    type: "list",
-    attrs: { ordered: false },
-    children: [item("one"), item("three"), item("eleven")],
-  };
+  const item = (value: string): m.Node => ["li", {}, ["p", {}, value]];
+  const steps: m.Node = ["ul", {}, item("one"), item("three"), item("eleven")];
+  // TODO(tuples)
   const table = (...rows: m.Node[]): m.Node => ({ type: "table", children: rows });
   const read = (...children: m.Node[]): m.Result<m.InferOutput<typeof Data>> =>
     m.safeParse(Data, { name: "data", props: {}, children });
