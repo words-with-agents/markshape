@@ -6,6 +6,7 @@ import {
   blockOf,
   checkedOf,
   codeOf,
+  componentOf,
   inlineOf,
   lineOf,
   plainText,
@@ -349,5 +350,40 @@ describe("no mutation", () => {
     codeOf(pre);
     expect(soundNodes(tree)).toBe(tree);
     expect(tree).toEqual(copy);
+  });
+});
+
+describe("componentOf", () => {
+  test("gives the block a reader registered", () => {
+    const element: Element = ["card", { ":n": "2" }];
+    const block: Block = { name: "card", props: { n: 9 }, children: [] };
+    registerBlock(element, block);
+
+    expect(componentOf(element)).toBe(block);
+  });
+
+  test("reads the attributes of an unregistered element as written", () => {
+    const element: Element = [
+      "card",
+      {
+        $: { line: 3 },
+        title: "Hut",
+        ":n": "2",
+        ":tags": ["a"],
+        ":path": "page.title",
+        ":on": true,
+      },
+    ];
+
+    expect(componentOf(element)).toEqual({
+      name: "card",
+      props: { title: "Hut", n: 2, tags: ["a"], on: true },
+      children: [],
+      unbound: { path: "page.title" },
+    });
+  });
+
+  test("leaves an alert's `as` out of the props", () => {
+    expect(componentOf(["blockquote", { as: "note" }]).props).toEqual({});
   });
 });

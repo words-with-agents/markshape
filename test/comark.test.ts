@@ -740,11 +740,15 @@ test("`write` puts a list or an object prop in the block's YAML props, and reads
       "::",
     ].join("\n"),
   );
-  expect(bare(await adapter.read(written))).toEqual([block, inner]);
-  expect(bare(await adapter.read(adapter.write((await adapter.read(written))[0]!)))).toEqual([
-    block,
-    inner,
-  ]);
+  // A nested component keeps Comark's raw attributes: a bare flag is `:collapse="true"`, a list is a `:` binding.
+  const raw: Element = [inner.name, { ":collapse": "true", ":ignore": ["items", "ui.content"] }];
+  const again = await adapter.read(adapter.write((await adapter.read(written))[0]!));
+  for (const [read] of [await adapter.read(written), again]) {
+    const nested = bare(read!.children[1]!) as Element;
+    expect(bare(read!.children[0])).toEqual(["p", {}, "Body."]);
+    expect(nested).toEqual(raw);
+    expect(adapter.from(nested).props).toEqual(inner.props);
+  }
 });
 
 test("an inline component keeps a list prop in its attributes", async () => {
