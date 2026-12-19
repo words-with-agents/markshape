@@ -1,9 +1,8 @@
+import { childrenOf } from "../src/nodes.ts";
 import type { Node, Nodes } from "../src/types.ts";
 
 /** The `$.start` line of a tuple, if it has one. */
 const startOf = (node: Node): unknown => (typeof node === "string" ? undefined : node[1].$?.start);
-
-const childrenOf = (node: Node): Nodes => (typeof node === "string" ? [] : node.slice(2));
 
 /** The nodes without their lines, to compare what two adapters read. */
 export function withoutLines(nodes: Nodes): Node[] {
@@ -15,7 +14,7 @@ export function withoutLines(nodes: Nodes): Node[] {
       tag,
       Object.keys(rest).length ? { ...attrs, $: rest } : attrs,
       ...withoutLines(children),
-    ];
+    ] as Node;
   });
 }
 

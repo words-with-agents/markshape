@@ -1,8 +1,13 @@
 import { readFileSync } from "node:fs";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
 import { expect, test } from "vite-plus/test";
+import { parseMarkdown } from "comark";
 import { comark } from "../src/comark.ts";
 import { block, string } from "../src/index.ts";
-import { markdown } from "../src/markdown.ts";
+import { fromMdast, markdown, typeOf } from "../src/markdown.ts";
+import { childrenOf, lineOf } from "../src/nodes.ts";
 import { everyLine, text, withoutLines } from "./nodes.ts";
 
 const fixture = (name: string): string =>
@@ -21,17 +26,16 @@ test("a file is one block: front matter as props, the body as children, a line o
     line: 1,
     props: { variant: "outline", href: "/routes/marmot-ridge", stars: 4 },
   });
-  expect(block?.children.map((node) => [node.type, node.line])).toEqual([
+  expect(block?.children.map((node) => [typeOf(node), lineOf(node)])).toEqual([
     ["heading", 6],
     ["paragraph", 8],
     ["list", 10],
   ]);
-  expect(block?.children[2]?.children?.map((item) => item.line)).toEqual([10, 11]);
-  // TODO(tuples)
-  expect(block?.children[1]?.children?.[1]).toEqual([
+  expect(childrenOf(block!.children[2]!).map(lineOf)).toEqual([10, 11]);
+  expect(block?.children[1]?.[3]).toEqual([
     "a",
     { href: "/maps/marmot.pdf", $: { start: 8 } },
-    { type: "text", value: "the map", line: 8 },
+    "the map",
   ]);
   expect(everyLine(block?.children ?? [])).toBe(true);
 });
@@ -51,8 +55,7 @@ test("a file without front matter has empty props and lines from 1", () => {
     props: {},
     line: 1,
     children: [
-      // TODO(tuples)
-      ["p", { $: { start: 1 } }, { type: "text", value: "Bring water.", line: 1 }],
+      ["p", { $: { start: 1 } }, "Bring water."],
       ["hr", { $: { start: 3 } }],
     ],
   });
@@ -143,8 +146,13 @@ test("an alert is a block named by its kind, and a plain quote stays a quote", (
   const nodes = withoutLines(adapter.read(source)[0]?.children ?? []);
 
   expect(nodes).toEqual([
-    ["warning", {}, ["p", {}, text("Back up first.")], ["ul", {}, expect.anything()]],
-    ["tip", {}],
+    [
+      "blockquote",
+      { as: "warning" },
+      ["p", {}, text("Back up first.")],
+      ["ul", {}, expect.anything()],
+    ],
+    ["blockquote", { as: "tip" }],
     ["blockquote", {}, ["p", {}, text("Just a quote.")]],
   ]);
   expect(adapter.write(adapter.read(source)[0]!)).toBe(source);
@@ -181,4 +189,62 @@ test("`whole` names the block after the schema of the file", () => {
   });
 
   expect(read).toMatchObject({ name: "guide", props: { region: "North" }, line: 1 });
+});
+
+const SAMPLE = [
+  "## Title **bold** *em* ~~del~~ `code`",
+  "",
+  'Text with [link](/to "T") and ![alt](/i.png "IT")  ',
+  "after break.",
+  "",
+  "- a",
+  "- [x] done",
+  "- [ ] todo **now**",
+  "",
+  "3. one",
+  "4. two",
+  "",
+  "- loose",
+  "",
+  "- items",
+  "",
+  "  more",
+  "",
+  "> quote",
+  "",
+  "> [!NOTE]",
+  "> alert",
+  "",
+  "***",
+  "",
+  "| A | B | C |",
+  "| :- | -: | - |",
+  "| 1 | 2 | 3 |",
+  "",
+  "```ts [file.ts] {1-2} meta",
+  "const a = 1",
+  "```",
+  "",
+  "```",
+  "plain",
+  "```",
+  "",
+  "See [the map][map].",
+  "",
+  '[map]: /maps/marmot.pdf "Marmot"',
+  "",
+].join("\n");
+
+const withoutNotes = (nodes: readonly unknown[]): unknown[] =>
+  JSON.parse(JSON.stringify(nodes, (key, value: unknown) => (key === "$" ? undefined : value)));
+
+test("`fromMdast` gives the tree Comark gives for the same Markdown", async () => {
+  const tree = fromMarkdown(SAMPLE, {
+    extensions: [gfm()],
+    mdastExtensions: gfmFromMarkdown().map((extension) => ({ ...extension, transforms: [] })),
+  });
+  const { nodes } = await parseMarkdown(SAMPLE, { autoUnwrap: false, headingIds: false });
+
+  expect(withoutNotes(fromMdast(tree))).toEqual(withoutNotes(nodes));
+  expect(fromMdast(tree, { offset: 4 }).map(lineOf)[0]).toBe(5);
 });
