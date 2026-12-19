@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import type { Component, Snippet } from "svelte";
 import { expectTypeOf, test } from "vite-plus/test";
 import { defineComponent, h } from "vue";
+import * as v from "valibot";
+import { z } from "zod";
 import * as m from "../src/index.ts";
 import { Nodes as ReactNodes } from "../src/react.ts";
 import type { Props as ReactProps } from "../src/react.ts";
@@ -29,6 +31,21 @@ test("vue leaves the rich text to the default slot", () => {
   const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
   expectTypeOf<VueProps<m.InferOutput<typeof Note>>>().toEqualTypeOf<{ tone: "info" | "warn" }>();
   expectTypeOf(propsOf(Note)).not.toHaveProperty("body");
+});
+
+test("an optional validator prop is an optional key in each renderer's props", () => {
+  const Hut = m.block("hut", { props: { beds: m.optional(z.number()), name: v.string() } });
+  type Hut = m.InferOutput<typeof Hut>;
+
+  expectTypeOf<VueProps<Hut>>().toEqualTypeOf<{ beds?: number; name: string }>();
+  expectTypeOf<Pick<ReactProps<Hut>, "beds" | "name">>().toEqualTypeOf<{
+    beds?: number;
+    name: string;
+  }>();
+  expectTypeOf<Pick<SvelteProps<Hut>, "beds" | "name">>().toEqualTypeOf<{
+    beds?: number;
+    name: string;
+  }>();
 });
 
 test("propsOf types the props a Vue component declares", () => {

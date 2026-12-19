@@ -162,6 +162,17 @@ test("a Valibot or a Zod prop infers its output", () => {
   expectTypeOf<m.InferOutput<typeof day>>().toEqualTypeOf<number>();
 });
 
+test("optional around a validator makes the key optional", () => {
+  const Hut = m.block("hut", { props: { beds: m.optional(z.number()), name: v.string() } });
+
+  expectTypeOf<m.InferOutput<typeof Hut>>().toEqualTypeOf<{
+    beds?: number;
+    name: string;
+    body: m.RichText;
+  }>();
+  expectTypeOf<m.InferFailed<typeof Hut>>().toEqualTypeOf<Partial<m.InferOutput<typeof Hut>>>();
+});
+
 test("a variant infers one object per shape", () => {
   const Notice = m.block(
     "notice",
