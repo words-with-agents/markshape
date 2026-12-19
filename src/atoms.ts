@@ -357,16 +357,16 @@ export function richText(options?: { blocks?: readonly string[] }): Atom<"richTe
 /** The kind of an optional atom: a block schema becomes the fragment that claims one nested block. */
 type Wrapped<K extends Kind> = K extends "block" ? "fragment" : K;
 
-/**
- * Without a fallback the output may be `undefined`; with one it never is. A block schema is the
- * optional nested block of its name.
- */
 /** A Standard Schema prop: absent is `undefined` and raises no issue, and the validator reads what is written. */
 export function optional<S extends StandardSchemaV1>(
   schema: S extends Atom<Kind, unknown> ? never : S,
 ): S extends StandardSchemaV1<infer I, infer O>
   ? StandardSchemaV1<I | undefined, O | undefined>
   : never;
+/**
+ * Without a fallback the output may be `undefined`; with one it never is. A block schema is the
+ * optional nested block of its name.
+ */
 export function optional<K extends Kind, O, F = O>(
   schema: Atom<K, O, F>,
 ): Atom<Wrapped<K>, O | undefined, F | undefined>;
