@@ -288,10 +288,11 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
     case "block": {
       if (alertOf(node) !== undefined) return block(node, scope, "-");
       const content = inline(children, scope, false, node);
-      // Comark's span is `[text]{attrs}`; `:span[text]` reads back as a block of its own.
-      if (node[0] === "span") return `[${content}]${attributes(node as Element, false)[0] || "{}"}`;
       // SAFETY: `typeOf` gives `block` to an element only.
-      return `:${node[0]}${content && `[${content}]`}${attributes(node as Element, false)[0]}`;
+      const props = attributes(node as Element, false)[0];
+      // Comark's span is `[text]{attrs}`; `:span[text]` reads back as a block of its own.
+      if (node[0] === "span") return `[${content}]${props || "{}"}`;
+      return `:${node[0]}${content && `[${content}]`}${props}`;
     }
     default:
       return block(node, scope, "-");
