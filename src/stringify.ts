@@ -34,6 +34,8 @@ interface Scope {
   depth: number;
   /** Set for plain Markdown, where Comark's own syntax is ordinary text. */
   plain: boolean;
+  /** Set inside a table cell, where a `|` ends the cell even in a code span. */
+  cell?: boolean;
 }
 
 function flow(nodes: Nodes, scope: Scope): string {
@@ -42,7 +44,7 @@ function flow(nodes: Nodes, scope: Scope): string {
   let bullet = "";
   const flush = (): void => {
     // `html` is both a block and a tag inside a sentence; next to text it is the second.
-    if (run.every((node) => typeOf(node) === "html")) chunks.push(...run.map(rawHtml));
+    if (run.every((node) => typeOf(node) === "html")) chunks.push(...run.map(htmlSource));
     else chunks.push(inline(run, scope));
     run = [];
   };
@@ -86,8 +88,10 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "heading": {
       // A closing run of `#` is dropped by a parser unless it is escaped.
       const text = inline(children, scope, false).replace(/\n/g, " ").replace(/#+$/, "\\$&");
+      // Comark reads the attributes of a heading; a plain file only knows `{#id}`.
       const id = scope.plain ? string(node[1].id) : "";
-      return `${"#".repeat(Number(node[0]?.slice(1)))} ${text}${id && ` {#${id}}`}`.trimEnd();
+      const attrs = scope.plain ? "" : markAttributes(node, []);
+      return `${"#".repeat(Number(node[0]?.slice(1)))} ${text}${id && ` {#${id}}`}${attrs}`.trimEnd();
     }
     case "paragraph":
       return inline(children, scope);
@@ -116,14 +120,27 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "rule":
       // Not `---`: at the top of a fence or of a file that opens YAML props.
       return "***";
-    case "block":
+    case "block": {
       // SAFETY: `typeOf` gives `block` to an element only.
-      return component(node as Element, scope);
+      const element = node as Element;
+      // `:badge[x]` alone reads as the component with its text; a fence would add a paragraph.
+      const lone = children.length > 0 && children.every(isInline) && !isPlainBlock(element, scope);
+      return lone ? inline([node], scope) : component(element, scope);
+    }
     case "cell":
       return cellText(node, scope);
     default:
       return inline([node], scope);
   }
+}
+
+// A fence the writer must keep: an alert, or a component whose props need the YAML block.
+function isPlainBlock(node: Element, scope: Scope): boolean {
+  return (
+    alertOf(node) !== undefined ||
+    (ALERT_KINDS.has(node[0].toUpperCase()) && scope.plain) ||
+    attributes(node, true)[1] !== ""
+  );
 }
 
 function component(node: Element, scope: Scope): string {
@@ -210,7 +227,7 @@ function cellText(cell: Node, scope: Scope): string {
   const text =
     children.length === 1 && typeof only === "string"
       ? escape(only, false, true, scope.plain)
-      : inline(children, scope, false);
+      : inline(children, { ...scope, cell: true }, false);
   return text.replace(NEWLINE_GLOBAL, " ");
 }
 
@@ -232,7 +249,7 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
   const attrs = node[1];
   switch (typeOf(node)) {
     case "strong":
-      return wrap("**", inline(children, scope, false, node));
+      return wrap("**", inline(children, scope, false, node), mark(node, scope, []));
     case "emphasis": {
       // `***a***` reads back as emphasis around strong, whichever was outside.
       const besideStrong =
@@ -240,12 +257,16 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
         [children[0], children.at(-1)].some(
           (child) => child !== undefined && typeOf(child) === "strong",
         );
-      return wrap(besideStrong ? "_" : "*", inline(children, scope, false, node));
+      return wrap(
+        besideStrong ? "_" : "*",
+        inline(children, scope, false, node),
+        mark(node, scope, []),
+      );
     }
     case "delete":
-      return wrap("~~", inline(children, scope, false, node));
+      return wrap("~~", inline(children, scope, false, node), mark(node, scope, []));
     case "inlineCode": {
-      const value = deepText(children);
+      const value = scope.cell ? deepText(children).replace(/\|/g, "\\|") : deepText(children);
       // The shortest run the value does not hold. Comark takes a line that starts with three
       // backticks for a code block, so one more than the longest run is one too many.
       const runs = new Set(value.match(/`+/g)?.map((run) => run.length));
@@ -254,19 +275,21 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
       const fence = "`".repeat(length);
       // A parser strips one space on each side, which lets a value start or end with a backtick.
       const pad = /^`|`$|^ .* $/s.test(value) && value.trim() !== "" ? " " : "";
-      return `${fence}${pad}${value}${pad}${fence}`;
+      return `${fence}${pad}${value}${pad}${fence}${mark(node, scope, [])}`;
     }
     case "link":
-      return `[${inline(children, scope, false, node)}](${target(attrs.href, attrs.title)})`;
+      return `[${inline(children, scope, false, node)}](${target(attrs.href, attrs.title)})${mark(node, scope, ["href", "title"])}`;
     case "image":
-      return `![${escapeAlt(string(attrs.alt))}](${target(attrs.src, attrs.title)})`;
+      return `![${escapeAlt(string(attrs.alt))}](${target(attrs.src, attrs.title)})${mark(node, scope, ["src", "alt", "title"])}`;
     case "break":
       return "\\\n";
     case "html":
-      return rawHtml(node);
+      return htmlSource(node);
     case "block": {
       if (alertOf(node) !== undefined) return block(node, scope, "-");
       const content = inline(children, scope, false, node);
+      // Comark's span is `[text]{attrs}`; `:span[text]` reads back as a block of its own.
+      if (node[0] === "span") return `[${content}]${attributes(node as Element, false)[0] || "{}"}`;
       // SAFETY: `typeOf` gives `block` to an element only.
       return `:${node[0]}${content && `[${content}]`}${attributes(node as Element, false)[0]}`;
     }
@@ -278,22 +301,56 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
 const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr"]);
 
 // Raw HTML as it was written: a source kept whole, or an element put back as its tag. A comment
-// that is no HTML source is `<!-- … -->`.
+// that is no HTML source is `<!-- … -->`. This is what a page shows; `htmlSource` is what a file gets.
 export function rawHtml(node: Node): string {
+  return html(node, (value) => value);
+}
+
+// The same for a file: the text and the attribute values of an element were unescaped when read,
+// so they are escaped again, and `&lt;script&gt;` does not come back as a live `<script>`.
+function htmlSource(node: Node): string {
+  return html(node, escapeHtml);
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function html(node: Node, escapeValue: (value: string) => string): string {
   if (typeof node === "string") return node;
   if (node[0] === null) return node[1].$?.html ? node[2] : `<!--${node[2]}-->`;
   const attrs = Object.entries(node[1])
     .filter(([key, value]) => key !== "$" && value !== undefined && value !== false)
-    .map(([key, value]) => (value === true ? ` ${key}` : ` ${key}="${string(value)}"`))
+    .map(([key, value]) => (value === true ? ` ${key}` : ` ${key}="${escapeValue(string(value))}"`))
     .join("");
   if (VOID.has(node[0])) return `<${node[0]}${attrs}>`;
-  return `<${node[0]}${attrs}>${childrenOf(node).map(rawHtml).join("")}</${node[0]}>`;
+  const inner = childrenOf(node)
+    .map((child) => (typeof child === "string" ? escapeValue(child) : html(child, escapeValue)))
+    .join("");
+  return `<${node[0]}${attrs}>${inner}</${node[0]}>`;
 }
 
 // `** a**` is not bold, so the spaces move outside the marks.
-function wrap(mark: string, content: string): string {
+function wrap(mark: string, content: string, attrs = ""): string {
   const [, lead = "", core = "", trail = ""] = /^(\s*)(.*?)(\s*)$/s.exec(content) ?? [];
-  return core ? `${lead}${mark}${core}${mark}${trail}` : content;
+  return core ? `${lead}${mark}${core}${mark}${attrs}${trail}` : content;
+}
+
+// Comark's `{#id .class key="value"}` after a heading, a mark, a link or an image. What the syntax
+// of the element itself gives is left out; a plain file has no such syntax.
+function markAttributes(node: Exclude<Node, string>, own: string[]): string {
+  const kept = { ...node[1] };
+  for (const key of own) delete kept[key];
+  const [attrs] = attributes(["mark", kept], false);
+  return attrs && ` ${attrs}`;
+}
+
+function mark(node: Exclude<Node, string>, scope: Scope, own: string[]): string {
+  return scope.plain ? "" : markAttributes(node, own).trimStart();
 }
 
 function target(url: unknown, title: unknown): string {
