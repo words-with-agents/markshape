@@ -201,6 +201,13 @@ export function tidyInline(nodes: readonly Node[]): Node[] {
   return out.filter((node) => node !== "");
 }
 
+/** The same node without the `$` notes a reader adds, for a value that is data and not a position. */
+export function withoutNotes(node: Node): Node {
+  if (typeof node === "string") return node;
+  const [tag, { $: _notes, ...attrs }, ...children] = node;
+  return [tag, attrs, ...children.map(withoutNotes)] as Node;
+}
+
 export function countWords(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }

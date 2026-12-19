@@ -5,7 +5,15 @@ import { isRecord } from "./attrs.ts";
 import { itemLimits, labels, mustBeWritten, propSchema, type JsonSchema } from "./json-schema.ts";
 import { markdown } from "./markdown.ts";
 import { metaOf, nestedOf, richProps, view, type AtomView, type BlockSchema } from "./model.ts";
-import { soundNodes, withoutLines } from "./nodes.ts";
+import {
+  childrenOf,
+  componentOf,
+  isElement,
+  registerBlock,
+  soundNodes,
+  typeOf,
+  withoutNotes,
+} from "./nodes.ts";
 import { nodesOf, safeParse } from "./parse.ts";
 import { isRequired, isStandardSchema } from "./standard.ts";
 import { stringifyPlain } from "./stringify.ts";
@@ -237,11 +245,13 @@ const reader = markdown({ name: "" });
 
 const parse: Rich = (value, inline) => {
   if (typeof value !== "string") return value;
-  const nodes = withoutLines(reader.read(value)[0]?.children ?? []);
+  const nodes = (reader.read(value)[0]?.children ?? []).map(withoutNotes);
   if (!inline) return nodes;
   const [line, ...rest] = nodes;
   // One line of Markdown is one paragraph. Anything else stays the text it was written as.
-  return line?.type === "paragraph" && rest.length === 0 ? (line.children ?? []) : value;
+  return line !== undefined && typeOf(line) === "paragraph" && rest.length === 0
+    ? childrenOf(line)
+    : value;
 };
 
 const print: Rich = (value) => (Array.isArray(value) ? stringifyPlain(soundNodes(value)) : value);
@@ -316,7 +326,8 @@ function convert(atom: AtomView, value: unknown, rich: Rich, inline: boolean): u
 }
 
 // The key of each `Markdown` element, by the first node its content gave, so `write` gives it back.
-const ids = new WeakMap<Node, string>();
+// Parsed Markdown starts with a block element, never with a bare string.
+const ids = new WeakMap<object, string>();
 
 /** The block a tree stands for, then every block nested in it, in document order. */
 export function toBlocks(element: Element, library: Library): Block[] {
@@ -363,11 +374,17 @@ function blockOf(element: Element, library: Library, found: Block[]): Block {
     }
     for (const child of propOf(element.slots, key) ?? []) {
       if (child.type !== MARKDOWN) {
-        children.push(blockNode(blockOf(child, library, found)));
+        const nested = blockOf(child, library, found);
+        const node = blockNode(nested);
+        // `bound` is not in the attributes, so `elementsOf` finds it through the block.
+        registerBlock(node, nested);
+        children.push(node);
         continue;
       }
       const nodes = soundNodes(parse(child.props.content, false));
-      if (nodes[0] && child.id !== undefined) ids.set(nodes[0], child.id);
+      const [first] = nodes;
+      if (first !== undefined && isElement(first) && child.id !== undefined)
+        ids.set(first, child.id);
       children.push(...nodes);
     }
   }
@@ -410,7 +427,7 @@ function elementsOf(nodes: readonly Node[], library: Library): Element[] {
   const flush = (): void => {
     const [first] = run;
     if (!first) return;
-    const id = ids.get(first);
+    const id = isElement(first) ? ids.get(first) : undefined;
     out.push({
       type: MARKDOWN,
       ...(id !== undefined && { id }),
@@ -420,24 +437,15 @@ function elementsOf(nodes: readonly Node[], library: Library): Element[] {
     run = [];
   };
   for (const node of nodes) {
-    const { name, props, bound } = node.attrs ?? {};
-    if (node.type === "block" && typeof name === "string" && library.has(componentName(name))) {
-      flush();
-      out.push(
-        toElement(
-          {
-            name,
-            props: isRecord(props) ? props : {},
-            children: node.children ?? [],
-            // SAFETY: `blockNode` and the adapters set `bound` to the record a `Block` holds.
-            ...(isRecord(bound) && { bound: bound as Record<string, string> }),
-          },
-          library,
-        ),
-      );
-      continue;
+    if (isElement(node) && typeOf(node) === "block") {
+      const block = componentOf(node);
+      if (library.has(componentName(block.name))) {
+        flush();
+        out.push(toElement(block, library));
+        continue;
+      }
     }
-    if (ids.has(node)) flush();
+    if (isElement(node) && ids.has(node)) flush();
     run.push(node);
   }
   flush();
