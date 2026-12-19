@@ -37,6 +37,7 @@ import { entriesOf, isRecord, UNREADABLE } from "./attrs.ts";
 import {
   besideText,
   countWords,
+  blockChildren,
   inlineOf,
   plainText,
   slotOf,
@@ -1584,10 +1585,11 @@ function claim(
 ): void {
   const { fragments, claimers, order, sided, kinds, specific, hasRest, allowed } =
     planOf(shapeFragments);
-  let children = given;
+  // A rest takes inline nodes as they are; the other fragments read them as one paragraph.
+  let children = hasRest ? given : blockChildren(given);
   let owners: Owners | undefined;
   if (shapeFragments && sections && sections.length > 0) {
-    ({ nodes: children, owners } = grouped(shapeFragments, sections, given));
+    ({ nodes: children, owners } = grouped(shapeFragments, sections, children));
   }
   /** The nodes of the source a claimed node stands for: itself, or what its section holds. */
   const behind = (node: Node): readonly Node[] =>
