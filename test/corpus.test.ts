@@ -279,7 +279,7 @@ test("nuxt inline badge: the label is loose text, which only a rest takes", asyn
   expect(result).toMatchObject({ success: true, output: { color: "green", label: [text("New")] } });
 });
 
-test.fails("G15 nuxt inline badge: the label of an inline component as text (U2)", async () => {
+test("G15 nuxt inline badge: the label of an inline component as text (U2)", async () => {
   const Badge = m.block("badge", {
     props: { color: m.optional(m.string()) },
     fragments: { label: m.pipe(m.paragraph(m.text()), m.maxLength(12)) },
@@ -896,7 +896,7 @@ test("fix 3 github docs alert: an alert, a footnote and a Liquid tag are written
   expect(adapter.write(file("github-docs-alert.md", "article"))).toBe(source);
 });
 
-test.fails("G10 github docs alert: an alert is a block named by its kind (U3)", () => {
+test("G10 github docs alert: an alert is a block named by its kind (U3)", () => {
   const Note = m.block("note", { fragments: { body: m.richText() } });
   const Article = m.block("article", {
     fragments: {

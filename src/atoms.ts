@@ -22,6 +22,7 @@ import type {
   TaggedFailed,
 } from "./model.ts";
 import { shapesOf, view } from "./model.ts";
+import { isStandardSchema, type StandardSchemaV1 } from "./standard.ts";
 import type { Nodes } from "./types.ts";
 
 const STRING: Scalar<string> = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "string" });
@@ -261,6 +262,13 @@ export function array(
     return Object.freeze({ kind: "fragment", type: "array", ref: item });
   // `Array.isArray` does not narrow a readonly list out of the union.
   if (isList(item)) {
+    const names = item.map(({ name }) => name);
+    const twice = names.find((name, at) => names.indexOf(name) !== at);
+    if (twice !== undefined) {
+      throw new TypeError(
+        `Two blocks of the list are named ${twice}, and \`array([…])\` tells its blocks apart by name. Rename one.`,
+      );
+    }
     for (const schema of item) {
       for (const { props, fragments } of shapesOf(schema)) {
         const taken = Object.hasOwn(props ?? {}, "block")
@@ -349,6 +357,12 @@ export function richText(options?: { blocks?: readonly string[] }): Atom<"richTe
 /** The kind of an optional atom: a block schema becomes the fragment that claims one nested block. */
 type Wrapped<K extends Kind> = K extends "block" ? "fragment" : K;
 
+/** A Standard Schema prop: absent is `undefined` and raises no issue, and the validator reads what is written. */
+export function optional<S extends StandardSchemaV1>(
+  schema: S extends Atom<Kind, unknown> ? never : S,
+): S extends StandardSchemaV1<infer I, infer O>
+  ? StandardSchemaV1<I | undefined, O | undefined>
+  : never;
 /**
  * Without a fallback the output may be `undefined`; with one it never is. A block schema is the
  * optional nested block of its name.
@@ -360,16 +374,27 @@ export function optional<K extends Kind, O, F = O>(
   schema: Atom<K, O, F>,
   fallback: NoInfer<O>,
 ): Atom<Wrapped<K>, O, F>;
-export function optional<K extends Kind, O, F = O>(
-  schema: Atom<K, O, F>,
-  fallback?: O,
-): Atom<Kind, O | undefined, F | undefined> {
+export function optional(
+  schema: Atom<Kind, unknown> | StandardSchemaV1,
+  fallback?: unknown,
+): unknown {
+  // A block schema is a Standard Schema too, and it is the one with this vendor. Valibot has a `kind` as well.
+  if (isStandardSchema(schema) && schema["~standard"].vendor !== "markshape") {
+    const inner = schema["~standard"];
+    return {
+      "~standard": {
+        ...inner,
+        // Called on `inner`, because Valibot's `validate` reads `this`.
+        validate: (value: unknown) => (value === undefined ? { value } : inner.validate(value)),
+      },
+    };
+  }
   // SAFETY: `view` changes a block schema alone, into the fragment that gives that schema's output.
-  return Object.freeze({ ...view(schema), optional: true as const, fallback }) as Atom<
-    Kind,
-    O | undefined,
-    F | undefined
-  >;
+  return Object.freeze({
+    ...view(schema as Atom<Kind, unknown>),
+    optional: true as const,
+    fallback,
+  });
 }
 
 /** What the actions of a `pipe` see: an atom's or a block's output, or that of one shape of a variant. */

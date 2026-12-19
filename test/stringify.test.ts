@@ -448,5 +448,10 @@ test("for Comark it escapes an alert's marker, a footnote and a `{`, which Comar
     ].join("\n"),
   );
   expect(await throughComark(nodes)).toEqual(nodes);
-  expect(throughMarkdown(nodes)).toEqual(nodes);
+  // Plain Markdown reads the same quote as an alert, a block named `note`.
+  expect(throughMarkdown(nodes)[1]).toEqual({
+    type: "block",
+    attrs: { name: "note" },
+    children: [paragraph(text("The default is 3000."))],
+  });
 });

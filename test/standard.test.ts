@@ -1,6 +1,7 @@
 import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
 import { z } from "zod";
+import { toDescription } from "../src/description.ts";
 import * as m from "../src/index.ts";
 import { TrailCard, block, list, marmotRidge } from "./fixtures/trail-card.ts";
 
@@ -83,4 +84,40 @@ test("an async validator is an invalid prop", () => {
         "slow, slug: its validator is async, and a block is read in one go. Use a validator that is not async.",
     },
   ]);
+});
+
+test("optional around a validator is absent as undefined and checked when present", () => {
+  const Hut = m.block("hut", {
+    props: { beds: m.optional(z.number().int()), note: m.optional(v.string()) },
+  });
+
+  expect(m.safeParse(Hut, block("hut", {}))).toMatchObject({ success: true, output: {} });
+  expect(m.safeParse(Hut, block("hut", { beds: 4, note: "dry" }))).toMatchObject({
+    output: { beds: 4, note: "dry" },
+  });
+  expect(m.safeParse(Hut, block("hut", { beds: 1.5 })).issues).toMatchObject([
+    { code: "prop-invalid" },
+  ]);
+});
+
+test("a validator prop that takes undefined, or sits in optional, is listed as optional", () => {
+  const Hut = m.block("hut", {
+    props: {
+      beds: z.number().int(),
+      wrapped: m.optional(z.string()),
+      own: z.string().optional(),
+      valibot: m.optional(v.string()),
+    },
+  });
+
+  expect(m.toJsonSchema(Hut).required).toEqual(["beds"]);
+  expect(m.prompt([Hut])).toContain("`beds` (value");
+  for (const key of ["wrapped", "own", "valibot"]) {
+    expect(m.prompt([Hut])).toContain(`\`${key}\` (optional `);
+  }
+  expect(toDescription(Hut).props).toMatchObject({
+    beds: { required: true },
+    wrapped: { required: false },
+    own: { required: false },
+  });
 });

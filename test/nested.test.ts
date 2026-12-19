@@ -382,6 +382,16 @@ test("array of several schemas tells an issue by the item's index and the name o
   ]);
 });
 
+test("array of several schemas refuses two schemas with one name", () => {
+  const Other = m.block("hero", { fragments: { title: m.heading() } });
+
+  expect(() => m.array([Hero, Cta, Other])).toThrow(
+    new TypeError(
+      "Two blocks of the list are named hero, and `array([…])` tells its blocks apart by name. Rename one.",
+    ),
+  );
+});
+
 test("array of several schemas refuses a schema that uses the key `block`, and an item of another block", () => {
   expect(() =>
     m.array([Hero, m.block("card", { props: { block: m.string() }, fragments: {} })]),
