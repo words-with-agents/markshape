@@ -109,7 +109,7 @@ test("reads the trail card, whatever the order of its fragments", async () => {
   expect(output.title).toBe("Marmot Ridge");
   expect(output.stats.map((stat) => stat.label)).toEqual(["Distance", "Climb"]);
   expect(output.stats[0]?.value).toEqual([["strong", {}, "8"], " km"]);
-  expect(output.body.map((node) => node.type)).toEqual(["paragraph"]);
+  expect(output.body.map((node) => (typeof node === "string" ? node : node[0]))).toEqual(["p"]);
 
   const listFirst = await trail("::trail-card\n- Distance: **8** km\n\n## Marmot Ridge\n::");
   expect(listFirst).toMatchObject({ variant: "plain", title: "Marmot Ridge", body: [] });

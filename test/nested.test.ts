@@ -494,7 +494,7 @@ test("recursion: an issue three levels down has the whole path and its place in 
   });
   const field = (name?: string, ...children: m.Node[]): m.Node => [
     "field",
-    { ...(name === undefined ? {} : { name }) },
+    name === undefined ? {} : { name },
     ...children,
   ];
   const top = field("a", field("b", field()));
