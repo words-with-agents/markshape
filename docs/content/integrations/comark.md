@@ -11,7 +11,7 @@ icon: i-lucide-fence
 pnpm add markshape comark
 ```
 
-`comark` 0.10.1 or later is a peer of this entry.
+`comark` 0.10.1 or later, below 0.11, is a peer of this entry. The nodes are [Comark's own tree](#the-tree), so they need no conversion.
 
 ## Read a file
 
@@ -32,6 +32,20 @@ for (const block of blocks) {
 ```
 
 The adapter returns fences of every name. You choose the schema for each by `block.name`.
+
+## The tree
+
+The nodes in `block.children` and in the output are Comark's own: a string, or an element `[tag, attrs, ...children]`. markshape keeps no copy of the tree, so a node is its own source, and Comark's renderers can draw it. `m.nodesOf` and `m.richText()` hand back the very elements Comark parsed.
+
+```ts
+import { comark, typeOf } from "markshape/comark";
+
+const [block] = await comark().read("::note\n## Hi\n::");
+block.children[0]; // ["h2", {}, "Hi"]
+typeOf(block.children[0]); // "heading"
+```
+
+`typeOf(node)` gives the kind markshape reads a node as, such as `heading` for `h2` and `block` for a component. The types `Node`, `Element`, `Comment` and `Attrs` come from `markshape`. An element's `attrs` are Comark's: a bound prop keeps its `:key`, and `$` holds Comark's notes and markshape's. Never print `$`. The props of a component are those of its block, which are resolved.
 
 ## Nested fences
 
@@ -202,15 +216,13 @@ console.log(result.output, result.issues.map((issue) => issue.message));
 
 ### Highlighted code
 
-A highlighter such as `@comark/plugin-shiki` replaces the text of a code block with one span per line. `from` still reads the source, so [`m.code()`](/guide/atoms#fragments) returns the same `value`, with `filename` and `highlights` from the node. To draw the highlighted lines, `m.nodesOf(output, key)` gives the nodes a fragment claimed and `sourceOf(node)` gives back the Comark element a node was read from:
+A highlighter such as `@comark/plugin-shiki` replaces the text of a code block with one span per line. `from` still reads the source, so [`m.code()`](/guide/atoms#fragments) returns the same `value`, with `filename` and `highlights` from the node. To draw the highlighted lines, `m.nodesOf(output, key)` gives the nodes a fragment claimed. A node is Comark's own element, so the `pre` is there with Shiki's spans:
 
 ```ts
 import * as m from "markshape";
-import { sourceOf } from "markshape/comark";
 
 const { output } = m.safeParse(Snippet, comark().from(node));
-const [code] = m.nodesOf(output, "code");
-const pre = sourceOf(code); // the `pre` element, with Shiki's spans
+const [pre] = m.nodesOf(output, "code"); // the `pre` element, with Shiki's spans
 ```
 
 `nodesOf` takes the output `safeParse` returned, or a nested block inside it. A copy of the output has no nodes. The same holds for `m.richText()` and for a nested block that has an issue.
@@ -225,16 +237,14 @@ Note **b**
 :::
 ```
 
-markshape reads that line as a paragraph node, so `m.richText()` and `m.paragraph()` work the same for one line and for two. That paragraph has no Comark element, and `sourceOf` gives `undefined` for it. `sourcesOf(nodes)` gives the Comark children of a list of nodes as Comark holds them:
+markshape reads that line as a paragraph, so `m.richText()` and `m.paragraph()` work the same for one line and for two. The paragraph is a new `p` element that holds the same children:
 
 ```ts
-import { sourcesOf } from "markshape/comark";
-
 const { output } = m.safeParse(Annotation, comark().from(node));
-sourcesOf(output.note); // ["Note ", ["strong", {}, "b"]]
+output.note; // [["p", {}, "Note ", ["strong", {}, "b"]]]
 ```
 
-A paragraph that Comark keeps, as in a block with two of them, is given as its `p` element. `read` parses with every paragraph kept, so its nodes always lead to a `p`.
+`read` parses with every paragraph kept, so the nodes it gives always have their `p`.
 
 ## Streaming
 

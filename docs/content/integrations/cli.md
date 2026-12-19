@@ -96,7 +96,7 @@ markshape [...globs] [--config <path>] [--json]
 
 ## Lines
 
-A whole file read through `files` has a line on every node, so an issue names the line of the list item or the table row. The Comark parser gives no lines, so for a fence the command names the line of its opening `::name`: `docs/trails.md:5` above is the line of `::trail-card`, and the stat is six lines below. It pairs the fences and the openers of one name in order, and leaves the line off when their counts differ.
+A whole file read through `files` has a line on every node (`attrs.$.start`), so an issue names the line of the list item or the table row. The Comark parser gives no lines, so for a fence the command names the line of its opening `::name`: `docs/trails.md:5` above is the line of `::trail-card`, and the stat is six lines below. It pairs the fences and the openers of one name in order, and leaves the line off when their counts differ.
 
 ## The JSON report
 

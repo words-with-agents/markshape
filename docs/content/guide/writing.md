@@ -27,7 +27,7 @@ if (result.success) {
   const { output } = result;
   const stats: Trail["stats"] = [
     ...output.stats,
-    { label: "Time", value: [{ type: "text", value: "4 h" }] },
+    { label: "Time", value: ["4 h"] },
   ];
 
   console.log(m.write(TrailCard, { ...output, variant: "plain", stats }));
@@ -116,20 +116,19 @@ Download [the map](/maps/marmot.pdf) before you lose signal.
 
 ## Nodes to Markdown
 
-`m.stringify(nodes)` turns a list of nodes into Markdown text. Use it for the output of `m.richText()`, `m.quote()` or `m.richText()` when you need text and not a rendered component, such as a search index or a plain-text preview.
+`m.stringify(nodes)` turns a list of nodes into Markdown text. A node is a string or a Comark element, `[tag, attrs, ...children]`. Use it for the output of `m.richText()`, `m.quote()` or `m.richText()` when you need text and not a rendered component, such as a search index or a plain-text preview.
 
 ```ts
 m.stringify([
-  {
-    type: "paragraph",
-    children: [
-      { type: "text", value: "Download " },
-      { type: "link", attrs: { href: "/maps/marmot.pdf" }, children: [{ type: "text", value: "the map" }] },
-      { type: "text", value: " before you lose " },
-      { type: "strong", children: [{ type: "text", value: "signal" }] },
-      { type: "text", value: "." },
-    ],
-  },
+  [
+    "p",
+    {},
+    "Download ",
+    ["a", { href: "/maps/marmot.pdf" }, "the map"],
+    " before you lose ",
+    ["strong", {}, "signal"],
+    ".",
+  ],
 ]);
 ```
 
