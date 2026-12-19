@@ -1215,7 +1215,7 @@ test("a body renders a nested block with the component registered for it", async
   const Card = ({ variant, children }: { variant?: string; children?: ReactNode }): ReactNode =>
     createElement("article", { "data-variant": variant }, children);
   const body = output.body ?? [];
-  const content = "<h2>Marmot Ridge</h2><ul><li><p>Distance: <strong>8</strong> km</p></li></ul>";
+  const content = "<h2>Marmot Ridge</h2><ul><li>Distance: <strong>8</strong> km</li></ul>";
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
   expect(
@@ -1484,7 +1484,7 @@ test("an unsafe bound value is reported, and loose text leads to Comark's own ch
   const Annotation = m.block("annotation", { fragments: { note: m.richText() } });
   const [node] = (await createMarkdownParser()(":::annotation\nNote **b**\n:::")).nodes;
   const { output } = m.safeParse(Annotation, comark().from(node as ComarkElement));
-  expect(output.note).toEqual([["p", {}, "Note ", ["strong", {}, "b"]]]);
+  expect(output.note).toEqual(["Note ", ["strong", {}, "b"]]);
 });
 
 test("a leg takes a binding, a flag that is off, one kind of nested block and its own fix", async () => {

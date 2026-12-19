@@ -175,7 +175,7 @@ A body can hold another block. `Nodes` renders it with the component you registe
 With a `Card` that renders `<article data-variant={variant}>{children}</article>`:
 
 ```html [Output]
-<p>Pick one.</p><article data-variant="outline"><h2>Marmot Ridge</h2><ul><li><p>Distance: <strong>8</strong> km</p></li></ul></article>
+<p>Pick one.</p><article data-variant="outline"><h2>Marmot Ridge</h2><ul><li>Distance: <strong>8</strong> km</li></ul></article>
 ```
 
 The nodes are Comark's tuples, so Comark's own renderers can draw them too: `<MarkdownDocument :value="{ nodes }">` in Vue. Use `Nodes` when you want `components` by block name.
