@@ -387,3 +387,9 @@ describe("componentOf", () => {
     expect(componentOf(["blockquote", { as: "note" }]).props).toEqual({});
   });
 });
+
+test("code reads the highlighted lines Comark left in the meta behind a title", () => {
+  expect(
+    codeOf(["pre", { language: "ts", meta: 'title="a.ts" {1,3-4}' }, ["code", {}, "x"]]),
+  ).toMatchObject({ filename: "a.ts", highlights: [1, 3, 4], meta: 'title="a.ts" {1,3-4}' });
+});

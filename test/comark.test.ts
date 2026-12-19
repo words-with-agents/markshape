@@ -891,3 +891,13 @@ test("a schema reads a whole Comark page: its props, its prose and its nested bl
     pending: [],
   });
 });
+
+test("an alert that opens with a list reads as the block it is", async () => {
+  const Note = m.block("note", { fragments: { items: m.list(m.text()) } });
+  const Card = m.block("card", { fragments: { note: Note } });
+  const [card] = await comark().read("::card\n> [!NOTE]\n> - a\n> - b\n::");
+  const result = safeParse(Card, card as Block);
+
+  expect(result.issues).toEqual([]);
+  expect(result.output).toEqual({ note: { items: ["a", "b"] } });
+});

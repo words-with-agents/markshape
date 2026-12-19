@@ -331,3 +331,19 @@ test("a block with variants has no catalog entry", () => {
     ),
   );
 });
+
+test("the content of a nested block that went through structuredClone is written", () => {
+  const Aside = m.block("aside", {});
+  const Page = m.block("page", { fragments: { body: m.richText({ blocks: ["aside"] }) } });
+  const page = jsonRender({ blocks: [Page, Aside] });
+  const spec = JSON.parse(
+    page.write({
+      name: "page",
+      props: {},
+      children: [["aside", {}, ["p", {}, "Carry a map."]]],
+    }),
+  ) as Spec;
+
+  expect(spec.elements["aside-1"]?.children).toEqual(["markdown-1"]);
+  expect(spec.elements["markdown-1"]?.props).toEqual({ content: "Carry a map." });
+});

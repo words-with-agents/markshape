@@ -287,7 +287,7 @@ export function componentOf(element: Element): Block {
   return {
     name: element[0],
     props,
-    children: [],
+    children: [...childrenOf(element)],
     ...(Object.keys(unbound).length > 0 && { unbound }),
   };
 }
@@ -323,17 +323,20 @@ export interface CodeRead {
 /** The language, file, highlighted lines and text of a `pre`. */
 export function codeOf(pre: Element): CodeRead {
   const attrs = pre[1];
-  const highlights = Array.isArray(attrs.highlights)
+  const rest = typeof attrs.meta === "string" ? attrs.meta : undefined;
+  const given = Array.isArray(attrs.highlights)
     ? attrs.highlights.filter((line) => typeof line === "number")
     : undefined;
-  const rest = typeof attrs.meta === "string" ? attrs.meta : undefined;
+  // Comark leaves `{1,3}` in the meta when a `title="…"` comes first, so the lines are read from
+  // there and the meta stays as written.
+  const highlights = given ?? linesIn(rest);
   const written = typeof attrs.filename === "string" ? attrs.filename : undefined;
   // Comark takes the outer brackets of React's `[[1, 4, "x"]]` steps for a file name.
   const filename = written?.startsWith("[") ? undefined : (written ?? fileIn(rest));
   // Comark splits the info string into a filename, highlighted lines and the rest.
   const meta = [
     written !== undefined && `[${written}]`,
-    highlights?.length && `{${ranges(highlights)}}`,
+    given?.length && `{${ranges(given)}}`,
     rest,
   ]
     .filter(Boolean)
@@ -354,6 +357,17 @@ function fileIn(rest: string | undefined): string | undefined {
   return CODE_FILENAME.exec(rest.replace(CODE_STEPS, ""))?.[1] ?? CODE_TITLE.exec(rest)?.[2];
 }
 
+// The lines of a `{1,3-4}` in the info string, each as a number.
+function linesIn(rest: string | undefined): number[] | undefined {
+  const spec = rest === undefined ? undefined : CODE_LINES.exec(rest)?.[1];
+  if (spec === undefined) return undefined;
+  return spec.split(",").flatMap((part) => {
+    const [start = 0, end = start] = part.split("-").map(Number);
+    return Array.from({ length: Math.max(end - start + 1, 0) }, (_, i) => start + i);
+  });
+}
+
+const CODE_LINES = /(?:^|\s)\{(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)\}/;
 const CODE_FILENAME = /\[([^[\]]+)\]/;
 const CODE_STEPS = /\[\[.*\]\]/;
 const CODE_TITLE = /(?:^|\s)(?:title|filename)=(["'])(.*?)\1/;
