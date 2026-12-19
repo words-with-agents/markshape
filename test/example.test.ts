@@ -120,6 +120,12 @@ A ridge walk above the tree line.
 
 ### \`frontmatter\`
 Props: \`name\` (text, matching \`/^[a-z0-9-]+$/\`), \`description\` (text of up to 200 characters).
+\`\`\`md
+---
+name: text
+description: text
+---
+\`\`\`
 `,
     stderr: "",
   });

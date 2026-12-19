@@ -33,9 +33,18 @@ Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: valu
 ### `::hut`
 Props: `beds` (number).
 Fragments, in this order: level 2 heading (`title`), paragraph of up to 5 words (`intro`), numbered items (`steps`), optional table with the columns `item`, `grams` (`gear`), optional `ts` code block (`src`).
+```md
+::hut{:beds="1"}
+## Title
+
+Text
+
+1. Text
+::
+```
 ````
 
-Each section has the block's `description`, one line for the props, one for the fragments, and the example. Limits from `m.pipe` are in the text: `1 to 4 bullet items`, `paragraph of up to 5 words`. A block with no description or example leaves those lines out. A block with a `title` has it after its name, and a prop or a fragment with [`m.meta`](/guide/schemas#labels-for-an-editor) gets a line of its own with its title, its description and its examples.
+Each section has the block's `description`, one line for the props, one for the fragments, and the example. A block with no `example` gets a placeholder built from its atoms: the first option of a picklist, the `placeholder` of a [`m.meta`](/guide/schemas#labels-for-an-editor) or a short word for a text, `1` for a number, and one item of each list. Optional props and fragments are left out, and a `regex`, a `check` or a limit may not be met, because only an `example` is parsed before it is printed. Limits from `m.pipe` are in the text: `1 to 4 bullet items`, `paragraph of up to 5 words`. A block with no description leaves that line out. A block with a `title` has it after its name, and a prop or a fragment with [`m.meta`](/guide/schemas#labels-for-an-editor) gets a line of its own with its title, its description and its examples.
 
 ## Add an example
 
@@ -108,17 +117,29 @@ variant: outline
 
 A block made with [`m.variant`](/guide/schemas#variants) gets one group of lines per shape.
 
-```txt [Output]
+````txt [Output]
 ### `::notice`
 When `type` is `"closed"`:
 A closed trail: the reason, then the detours.
 Props: `type` (`"closed"`), `until` (text).
 Fragments, in this order: paragraph (`reason`), bullet items (`detours`).
+```md
+::notice{type="closed" until="text"}
+Text
+
+- Text
+::
+```
 When `type` is `"weather"` or `"tip"`:
 A weather warning or a tip: one heading.
 Props: `type` (`"weather"` | `"tip"`).
 Fragments: heading (`title`).
+```md
+::notice{type="weather"}
+## Title
+::
 ```
+````
 
 ## Next
 

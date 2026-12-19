@@ -50,7 +50,7 @@ export type Trail = m.InferOutput<typeof TrailCard>;
 
 - **A reader.** [`safeParse`](/guide/issues) returns typed output and a list of issues. It never throws and it keeps every valid fragment.
 - **Prop types.** [`Trail`](/guide/renderers) types the Vue, React or Svelte component, and `Nodes` renders the inline Markdown.
-- **Agent instructions.** [`prompt()`](/guide/prompt) prints the description, the props, the fragments with their limits and one checked example.
+- **Agent instructions.** [`prompt()`](/guide/prompt) prints the description, the props, the fragments with their limits and one example.
 - **A writer.** [`write`](/guide/writing) turns data into Markdown that parses back to the same data.
 - **Streaming.** With [`partial`](/guide/streaming), a block a model is still writing renders what has arrived.
 

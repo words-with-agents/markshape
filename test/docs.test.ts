@@ -428,17 +428,56 @@ test("prompt writes the instructions an agent reads", () => {
       "```",
     ].join("\n"),
   );
-  expect(m.prompt(blocks).split("\n\n").at(-1)).toBe(
+  expect(m.prompt(blocks, { only: ["notice"] })).toBe(
     [
       "### `::notice`",
       'When `type` is `"closed"`:',
       "A closed trail: the reason, then the detours.",
       'Props: `type` (`"closed"`), `until` (text).',
       "Fragments, in this order: paragraph (`reason`), bullet items (`detours`).",
+      "```md",
+      '::notice{type="closed" until="text"}',
+      "Text",
+      "",
+      "- Text",
+      "::",
+      "```",
       'When `type` is `"weather"` or `"tip"`:',
       "A weather warning or a tip: one heading.",
       'Props: `type` (`"weather"` | `"tip"`).',
       "Fragments: heading (`title`).",
+      "```md",
+      '::notice{type="weather"}',
+      "## Title",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+  // A block with no `example` prints a placeholder built from its atoms.
+  const Hut = m.block("hut", {
+    props: { beds: m.number() },
+    fragments: {
+      title: m.heading(m.text(), { depth: 2 }),
+      intro: m.pipe(m.paragraph(), m.maxWords(5)),
+      steps: m.list(m.text(), { ordered: true }),
+      gear: m.optional(m.table({ item: m.text(), grams: m.number() })),
+      src: m.optional(m.code({ lang: "ts" })),
+    },
+  });
+  expect(m.prompt([Hut])).toBe(
+    [
+      "### `::hut`",
+      "Props: `beds` (number).",
+      "Fragments, in this order: level 2 heading (`title`), paragraph of up to 5 words (`intro`), numbered items (`steps`), optional table with the columns `item`, `grams` (`gear`), optional `ts` code block (`src`).",
+      "```md",
+      '::hut{:beds="1"}',
+      "## Title",
+      "",
+      "Text",
+      "",
+      "1. Text",
+      "::",
+      "```",
     ].join("\n"),
   );
   expect(
@@ -644,6 +683,11 @@ test("a title and meta label a block for an editor", () => {
       "Fragments: heading (`title`).",
       "`day` (Day): The day of the route, counted from 1. For example `3`.",
       "`title` (Name)",
+      "```md",
+      '::stage{:day="1"}',
+      "## Title",
+      "::",
+      "```",
     ].join("\n"),
   );
   expect(Stage.title).toBe("Stage");
