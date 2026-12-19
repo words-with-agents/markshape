@@ -256,6 +256,41 @@ export function blockOf(element: Node): Block | undefined {
   return typeof element === "string" || element[0] === null ? undefined : blocks.get(element);
 }
 
+/**
+ * The block a component element is. One no reader made, built by hand or by `write`, gives its
+ * attributes as written: `$` is left out, `:n="2"` is the number and a binding that is not JSON is
+ * a path into data the element does not have, so it is `unbound`.
+ */
+export function componentOf(element: Element): Block {
+  const read = blockOf(element);
+  if (read) return read;
+  const props: Record<string, unknown> = {};
+  const unbound: Record<string, string> = {};
+  // An alert's `as` is its name, not a prop.
+  const attrs = alertOf(element) === undefined ? Object.entries(element[1]) : [];
+  for (const [key, value] of attrs) {
+    if (key === "$") continue;
+    if (!key.startsWith(":") || typeof value !== "string") props[key.replace(/^:/, "")] = value;
+    else if (isJson(value)) props[key.slice(1)] = JSON.parse(value);
+    else unbound[key.slice(1)] = value;
+  }
+  return {
+    name: element[0],
+    props,
+    children: [],
+    ...(Object.keys(unbound).length > 0 && { unbound }),
+  };
+}
+
+function isJson(value: string): boolean {
+  try {
+    JSON.parse(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The text of everything inside, as a highlighter's spans hold the lines of a code block. */
 export function deepText(nodes: readonly Node[]): string {
   let out = "";

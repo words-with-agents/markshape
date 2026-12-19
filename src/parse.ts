@@ -36,10 +36,9 @@ import {
 } from "./model.ts";
 import { entriesOf, isRecord, UNREADABLE } from "./attrs.ts";
 import {
-  alertOf,
   besideText,
   blockChildren,
-  blockOf,
+  componentOf,
   checkedOf,
   childrenOf,
   codeOf,
@@ -1239,39 +1238,9 @@ export function readAsNested(node: Node): boolean {
  * by `write`, gives its attributes as written: `$` is left out and `:n="2"` is the number.
  */
 function blockInput(node: Element, name: string): Block {
-  const block = blockOf(node) ?? writtenBlock(node, name);
+  const block = componentOf(node);
   const line = lineOf(node) ?? block.line;
   return { ...block, name, children: [...childrenOf(node)], ...(line !== undefined && { line }) };
-}
-
-function writtenBlock(node: Element, name: string): Block {
-  const props: [string, unknown][] = [];
-  const unbound: [string, string][] = [];
-  // An alert's `as` is its name, not a prop.
-  const attrs = alertOf(node) === undefined ? Object.entries(node[1]) : [];
-  for (const [key, value] of attrs) {
-    if (key === "$") continue;
-    if (!key.startsWith(":") || typeof value !== "string")
-      props.push([key.replace(/^:/, ""), value]);
-    else if (isJson(value)) props.push([key.slice(1), JSON.parse(value)]);
-    // Not JSON, so a path into data that a hand-built element does not have.
-    else unbound.push([key.slice(1), value]);
-  }
-  return {
-    name,
-    props: Object.fromEntries(props),
-    children: [],
-    ...(unbound.length > 0 && { unbound: Object.fromEntries(unbound) }),
-  };
-}
-
-function isJson(value: string): boolean {
-  try {
-    JSON.parse(value);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** One nested block per node, read by its own schema. Its issues are told from the parent. */

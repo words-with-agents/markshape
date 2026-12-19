@@ -141,9 +141,19 @@ function types(nodes: readonly Node[]): NodeType[] {
   return nodes.flatMap((node) => [typeOf(node), ...types(childrenOf(node))]);
 }
 
+// The note `$.written` that the Comark adapter leaves on a component is not part of what was written.
+function bare<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(bare) as T;
+  if (typeof value !== "object" || value === null) return value;
+  const { $, ...rest } = value as { $?: Record<string, unknown> };
+  const { written: _written, ...notes } = $ ?? {};
+  const out = Object.fromEntries(Object.entries(rest).map(([key, inner]) => [key, bare(inner)]));
+  return (Object.keys(notes).length > 0 ? { ...out, $: notes } : out) as T;
+}
+
 async function throughComark(nodes: Node[]): Promise<Node[] | undefined> {
   const [read] = await fences.read(fences.write({ name: "doc", props: {}, children: nodes }));
-  return read?.children;
+  return read && bare(read.children);
 }
 
 function throughMarkdown(nodes: Node[]): Node[] {

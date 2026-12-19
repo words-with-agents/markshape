@@ -313,18 +313,21 @@ function attributes(node: Element, fence: boolean): [inline: string, yaml: strin
     if (key === "$" || !Object.hasOwn(attrs, key)) continue;
     const value = attrs[key];
     if (value === undefined) continue;
+    // A leading `:` is Comark's raw binding; its value is held under the bare name.
+    const name = key.replace(/^:/, "");
+    const bound = key.startsWith(":");
     // Comark reads a bare `key` as the binding `:key="true"`.
-    if (key.startsWith(":") && value === "true") parts.push(key.slice(1));
-    else if (key.startsWith(":") && typeof value === "string") parts.push(binding(key, value));
+    if (bound && value === "true") parts.push(name);
+    else if (bound && typeof value === "string") parts.push(binding(key, value));
     else if (fence && typeof value === "object" && value !== null)
-      lines.push(`${yamlScalar(key)}:${yaml(value, "  ")}`);
-    else if (value === true) parts.push(key);
+      lines.push(`${yamlScalar(name)}:${yaml(value, "  ")}`);
+    else if (value === true) parts.push(name);
     else if (typeof value === "string" && !UNQUOTED_DOUBLE.test(value))
-      parts.push(`${key}="${value}"`);
+      parts.push(`${name}="${value}"`);
     else if (typeof value === "string" && !UNQUOTED_SINGLE.test(value))
-      parts.push(`${key}='${value}'`);
+      parts.push(`${name}='${value}'`);
     // A `:` attribute holds JSON, the one form that carries a number, `false`, a list or any string.
-    else parts.push(binding(`:${key}`, JSON.stringify(value)));
+    else parts.push(binding(`:${name}`, JSON.stringify(value)));
   }
   return [
     parts.length > 0 ? `{${parts.join(" ")}}` : "",

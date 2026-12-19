@@ -16,8 +16,8 @@ import {
 import { isStandardSchema } from "./standard.ts";
 
 const capitalize = (word: string): string => word.slice(0, 1).toUpperCase() + word.slice(1);
-const words = (value: string): unknown[] => [{ type: "text", value }];
-const paragraphs = (value: string): unknown[] => [{ type: "paragraph", children: words(value) }];
+const words = (value: string): unknown[] => [value];
+const paragraphs = (value: string): unknown[] => [["p", {}, value]];
 
 /** The data `write` takes for `shape` of `schema`: its `example`, else what its atoms give. */
 export function placeholderOf(schema: BlockSchema, shape: Shape): unknown {
