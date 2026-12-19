@@ -3,7 +3,7 @@
 import { createMarkdownParser, type ElementNode as ComarkElement } from "comark";
 import { fromDescription, toDescription } from "markshape/description";
 import * as m from "markshape";
-import { comark, sourceOf, sourcesOf } from "markshape/comark";
+import { comark } from "markshape/comark";
 import { jsonRender, toCatalog } from "markshape/json-render";
 import { markdown } from "markshape/markdown";
 import { openui, toLibrarySpec } from "markshape/openui";
@@ -1134,7 +1134,7 @@ test("a highlighted code block still gives its source", () => {
     },
   });
   const [code] = m.nodesOf(m.safeParse(Snippet, block).output, "code");
-  expect(code && sourceOf(code)).toBe(pre);
+  expect(code).toBe(pre);
 });
 
 test("a comark-ui reader becomes a schema with a block check", async () => {
@@ -1174,7 +1174,7 @@ test("a comark-ui reader becomes a schema with a block check", async () => {
   ]);
   expect(read.issues[1]?.node).toEqual({ type: "list", tag: "ul" });
   const [before] = m.nodesOf(read.output, "before");
-  expect(before && sourceOf(before)?.[0]).toBe("pre");
+  expect(before?.[0]).toBe("pre");
 
   const Bars = m.block("bars", {
     fragments: { title: m.heading(), rows: m.table({ trail: m.text(), km: m.number() }) },
@@ -1484,8 +1484,7 @@ test("an unsafe bound value is reported, and loose text leads to Comark's own ch
   const Annotation = m.block("annotation", { fragments: { note: m.richText() } });
   const [node] = (await createMarkdownParser()(":::annotation\nNote **b**\n:::")).nodes;
   const { output } = m.safeParse(Annotation, comark().from(node as ComarkElement));
-  expect(sourcesOf(output.note ?? [])).toEqual(["Note ", ["strong", {}, "b"]]);
-  expect(output.note?.map((one) => sourceOf(one))).toEqual([undefined]);
+  expect(output.note).toEqual([["p", {}, "Note ", ["strong", {}, "b"]]]);
 });
 
 test("a leg takes a binding, a flag that is off, one kind of nested block and its own fix", async () => {

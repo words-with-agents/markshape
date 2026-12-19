@@ -178,6 +178,8 @@ With a `Card` that renders `<article data-variant={variant}>{children}</article>
 <p>Pick one.</p><article data-variant="outline"><h2>Marmot Ridge</h2><ul><li><p>Distance: <strong>8</strong> km</p></li></ul></article>
 ```
 
+The nodes are Comark's tuples, so Comark's own renderers can draw them too: `<MarkdownDocument :value="{ nodes }">` in Vue. Use `Nodes` when you want `components` by block name.
+
 A block with no registered component still shows its content. To check a nested block against its schema, read it with [`comark().read`](/integrations/comark#nested-fences), which returns nested fences too.
 
 ## Props in each binding

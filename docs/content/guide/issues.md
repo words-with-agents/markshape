@@ -48,7 +48,7 @@ This is the issue for `- Climb 320 m` in a Markdown file, with every field:
 | `fix` | what to write, when markshape knows |
 | `received` | the value that was refused, when there was one: the text that was read, or the value an `m.check` on a prop was given |
 | `rule` | the `id` given to the `m.regex`, `m.check` or `m.missing` that raised it, or the `id` of the entry its check returned |
-| `node` | on `content-unexpected` and `block-unknown`, the node that does not belong: its `type`, and its `tag` when the adapter has one, as in `{ type: "list", tag: "ul" }` from a Comark fence |
+| `node` | on `content-unexpected` and `block-unknown`, the node that does not belong: its `type` and its `tag`, as in `{ type: "list", tag: "ul" }`. A text has the tag `"#text"` and a comment `"#comment"` |
 | `file` | the file, when the adapter was given one |
 | `line` | the line in the file, when the adapter knows it. The Markdown adapter does and the Comark adapter does not |
 

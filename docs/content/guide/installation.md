@@ -15,7 +15,7 @@ Follow https://markshape.wordswithagents.com/guide/installation to install marks
 ## Before you start
 
 - Node.js 22.20 or later.
-- `comark` 0.10.1 or later for the Comark adapter. `vue`, `react` and `svelte` are optional peers, needed only for the renderer entry you import.
+- `comark` 0.10.1 or later, below 0.11, for the Comark adapter. `vue`, `react` and `svelte` are optional peers, needed only for the renderer entry you import.
 
 ::steps
 ### 1. Install markshape

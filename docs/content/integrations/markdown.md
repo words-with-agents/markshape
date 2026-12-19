@@ -54,7 +54,26 @@ The schema is the one that checks the Comark fence. Only the adapter changed. `n
 
 ## Files and lines
 
-Pass `{ file }` to `read` and every issue carries it. The adapter knows where each node starts, so an issue also has the `line` of the node with the problem, counted from the top of the file with the front matter included. An issue on a prop has the line where the block starts.
+Pass `{ file }` to `read` and every issue carries it. The adapter knows where each node starts and writes it to the node's `attrs.$.start`, so an issue also has the `line` of the node with the problem, counted from the top of the file with the front matter included. An issue on a prop has the line where the block starts. A Comark parse has no start lines.
+
+## The same tree as Comark
+
+The adapter builds the tuples Comark builds for the same Markdown, so a schema reads a file and a fence alike. An alert such as `> [!NOTE]` is `["blockquote", { as: "note" }, ...]`, read as the block `note`, and it is written back as `> [!NOTE]`. Raw HTML becomes `[null, { $: { html: 1 } }, source]`.
+
+## Your own mdast
+
+`fromMdast(tree, { offset })` is the mdast layer, for an app that already runs remark. It turns an mdast tree into the same nodes, with no second parse. `offset` is the number of lines above the tree, such as the front matter.
+
+```ts
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { fromMdast, typeOf } from "markshape/markdown";
+
+const nodes = fromMdast(fromMarkdown("## Marmot Ridge\n\nA short loop."));
+nodes[0]; // ["h2", { $: { start: 1 } }, "Marmot Ridge"]
+typeOf(nodes[0]); // "heading"
+```
+
+A layer is a function `(tree, options?) => Node[]` into Comark's tree. mdast is the first one.
 
 ## Sections
 
