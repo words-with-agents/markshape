@@ -130,7 +130,7 @@
     "zod": "catalog:"
   },
   "peerDependencies": {
-    "comark": "^0.10.1",
+    "comark": "~0.10.1",
     "react": "^19.0.0",
     "svelte": "^5.0.0",
     "vite-doctor": "^0.3.3",
