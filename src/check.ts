@@ -6,6 +6,7 @@ import { failure, FailureError } from "readerly";
 import { isRecord } from "./attrs.ts";
 import { markdown } from "./markdown.ts";
 import type { BlockSchema } from "./model.ts";
+import { blockOf, childrenOf } from "./nodes.ts";
 import { readAsNested, safeParse } from "./parse.ts";
 import { REPORT_SCHEMA, type Report } from "./schema.ts";
 import type { Adapter, Block, Issue, Node } from "./types.ts";
@@ -193,12 +194,12 @@ function addLines(blocks: readonly Block[], source: string): void {
   }
 }
 
-/** Every `block` node under the nodes, by the `children` it shares with the block an adapter returned for it. */
-function blockNodes(nodes: readonly Node[], found = new Map<Node[], Node>()): Map<Node[], Node> {
+/** Every element under the nodes that an adapter read as a block, by the block it returned for it. */
+function blockNodes(nodes: readonly Node[], found = new Map<Block, Node>()): Map<Block, Node> {
   for (const node of nodes) {
-    if (!node.children) continue;
-    if (node.type === "block") found.set(node.children, node);
-    blockNodes(node.children, found);
+    const block = blockOf(node);
+    if (block) found.set(block, node);
+    blockNodes(childrenOf(node), found);
   }
   return found;
 }
@@ -255,16 +256,11 @@ export async function check(
       if (!page) continue;
       addLines(rest, source);
       const nodes = blockNodes(page.children);
-      // A nested block's issue is told at the line of its fence, as the fence's own would be.
-      for (const block of rest) {
-        const node = nodes.get(block.children);
-        if (node && block.line !== undefined) node.line = block.line;
-      }
       parse(schema, page);
       if (adapter.name !== fences?.name) continue;
       // A fence the file's schema read as a nested block has its issues there already.
       inside ??= rest.filter((block) => {
-        const node = nodes.get(block.children);
+        const node = nodes.get(block);
         return !node || !readAsNested(node);
       });
     }

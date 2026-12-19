@@ -237,11 +237,7 @@ test("svelte draws the body of each nested block with `Nodes`", () => {
 
 test("keeps a nested block that has an issue, and a parent check reads the keys that are sound", () => {
   const Mark = m.block("mark", { props: { at: m.string() }, fragments: { note: m.richText() } });
-  const mark = (props: Record<string, unknown>): m.Node => ({
-    type: "block",
-    attrs: { name: "mark", props },
-    children: [],
-  });
+  const mark = (props: Record<string, unknown>): m.Node => ["mark", { ...props }];
   const read = (schema: m.BlockSchema, ...children: m.Node[]): m.Result<unknown> =>
     m.safeParse(schema, { name: schema.name, props: {}, children });
   const Many = m.pipe(
@@ -352,12 +348,9 @@ test("array of several schemas reads every block of their names in order, each t
   const result = await readPage(page);
 
   expect(result).toMatchObject({ success: true, output: sections, issues: [] });
-  expect(m.nodesOf(result.output, "sections").map((node) => node.attrs?.name)).toEqual([
-    "hero",
-    "logos",
-    "hero",
-    "cta",
-  ]);
+  expect(
+    m.nodesOf(result.output, "sections").map((node) => typeof node !== "string" && node[0]),
+  ).toEqual(["hero", "logos", "hero", "cta"]);
   expect(m.write(Page, sections)).toBe(page);
   expect((await readPage(m.write(Page, sections))).output).toEqual(sections);
 });
@@ -473,13 +466,13 @@ const Entry = m.block("entry", {
   fragments: { label: m.paragraph(), children: m.optional(m.list<Entry>("entry")) },
 });
 const tree: Entry = {
-  label: [{ type: "text", value: "src" }],
+  label: ["src"],
   children: [
     {
-      label: [{ type: "text", value: "components" }],
-      children: [{ label: [{ type: "text", value: "Header.astro" }] }],
+      label: ["components"],
+      children: [{ label: ["Header.astro"] }],
     },
-    { label: [{ type: "text", value: "pages" }] },
+    { label: ["pages"] },
   ],
 };
 
@@ -499,11 +492,11 @@ test("recursion: an issue three levels down has the whole path and its place in 
     props: { name: m.string() },
     fragments: { fields: m.array("field") },
   });
-  const field = (name?: string, ...children: m.Node[]): m.Node => ({
-    type: "block",
-    attrs: { name: "field", props: name === undefined ? {} : { name } },
-    children,
-  });
+  const field = (name?: string, ...children: m.Node[]): m.Node => [
+    "field",
+    name === undefined ? {} : { name },
+    ...children,
+  ];
   const top = field("a", field("b", field()));
   const { issues } = m.safeParse(Field, { name: "field", props: { name: "r" }, children: [top] });
 
@@ -531,4 +524,18 @@ test("recursion: toJsonSchema ends", () => {
 
   expect(Object.keys(m.toJsonSchema(Entry).$defs ?? {})).toEqual([]);
   expect(Object.keys(m.toJsonSchema(Outer).$defs ?? {})).toEqual(["entry"]);
+});
+
+test("a nested block built by hand reads its attributes as written, and its line from `$.start`", () => {
+  const Step = m.block("step", { props: { n: m.number(), label: m.string() }, fragments: {} });
+  const Steps = m.block("steps", { fragments: { steps: m.array(Step) } });
+  const read = (...steps: m.Node[]) =>
+    m.safeParse(Steps, { name: "steps", props: {}, children: steps });
+
+  expect(read(["step", { ":n": "2", label: "A", $: { start: 4 } }]).output).toEqual({
+    steps: [{ n: 2, label: "A" }],
+  });
+  expect(
+    read(["step", { ":n": "frontmatter.n", label: "A", $: { start: 4 } }]).issues,
+  ).toMatchObject([{ code: "prop-unbound", path: ["steps", 0, "n"], line: 4 }]);
 });

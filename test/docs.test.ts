@@ -3,7 +3,7 @@
 import { createMarkdownParser, type ElementNode as ComarkElement } from "comark";
 import { fromDescription, toDescription } from "markshape/description";
 import * as m from "markshape";
-import { comark, sourceOf, sourcesOf } from "markshape/comark";
+import { comark } from "markshape/comark";
 import { jsonRender, toCatalog } from "markshape/json-render";
 import { markdown } from "markshape/markdown";
 import { openui, toLibrarySpec } from "markshape/openui";
@@ -42,10 +42,7 @@ export const TrailCard = m.block("trail-card", {
     stats: [
       {
         label: "Distance",
-        value: [
-          { type: "strong", children: [{ type: "text", value: "8" }] },
-          { type: "text", value: " km" },
-        ],
+        value: [["strong", {}, "8"], " km"],
       },
     ],
     body: [],
@@ -111,11 +108,8 @@ test("reads the trail card, whatever the order of its fragments", async () => {
   expect(output).toMatchObject({ href: "/routes/marmot-ridge", variant: "outline" });
   expect(output.title).toBe("Marmot Ridge");
   expect(output.stats.map((stat) => stat.label)).toEqual(["Distance", "Climb"]);
-  expect(output.stats[0]?.value).toEqual([
-    { type: "strong", children: [{ type: "text", value: "8" }] },
-    { type: "text", value: " km" },
-  ]);
-  expect(output.body.map((node) => node.type)).toEqual(["paragraph"]);
+  expect(output.stats[0]?.value).toEqual([["strong", {}, "8"], " km"]);
+  expect(output.body.map((node) => (typeof node === "string" ? node : node[0]))).toEqual(["p"]);
 
   const listFirst = await trail("::trail-card\n- Distance: **8** km\n\n## Marmot Ridge\n::");
   expect(listFirst).toMatchObject({ variant: "plain", title: "Marmot Ridge", body: [] });
@@ -235,7 +229,7 @@ test("every issue code has one sentence", async () => {
     code: "MRH",
     name: "Marmot",
     title: "Marmot hut",
-    intro: [{ type: "text", value: "Short intro." }],
+    intro: ["Short intro."],
     steps: ["One", "Two"],
   });
 
@@ -501,13 +495,10 @@ test("write gives Markdown that reads back as the same data", async () => {
     variant: "plain",
     title: "Heron Lake",
     stats: [
-      { label: "Distance", value: [{ type: "text", value: "3 km" }] },
+      { label: "Distance", value: ["3 km"] },
       {
         label: "Climb",
-        value: [
-          { type: "strong", children: [{ type: "text", value: "40" }] },
-          { type: "text", value: " m" },
-        ],
+        value: [["strong", {}, "40"], " m"],
       },
     ],
     body: (await trail("::trail-card\n## T\n- A: 1\n\nFlat and shaded.\n::")).body,
@@ -556,20 +547,15 @@ test("write gives Markdown that reads back as the same data", async () => {
 
   expect(
     m.stringify([
-      {
-        type: "paragraph",
-        children: [
-          { type: "text", value: "Download " },
-          {
-            type: "link",
-            attrs: { href: "/maps/marmot.pdf" },
-            children: [{ type: "text", value: "the map" }],
-          },
-          { type: "text", value: " before you lose " },
-          { type: "strong", children: [{ type: "text", value: "signal" }] },
-          { type: "text", value: "." },
-        ],
-      },
+      [
+        "p",
+        {},
+        "Download ",
+        ["a", { href: "/maps/marmot.pdf" }, "the map"],
+        " before you lose ",
+        ["strong", {}, "signal"],
+        ".",
+      ],
     ]),
   ).toBe("Download [the map](/maps/marmot.pdf) before you lose **signal**.");
 });
@@ -803,13 +789,7 @@ test("the Comark adapter reads nested fences and a node a renderer holds", async
     {
       name: "trail-card",
       props: { variant: "outline" },
-      children: [
-        {
-          type: "heading",
-          attrs: { depth: 2 },
-          children: [{ type: "text", value: "Marmot Ridge" }],
-        },
-      ],
+      children: [["h2", {}, "Marmot Ridge"]],
     },
   );
 });
@@ -1013,10 +993,7 @@ test("a nested block is a fragment of its parent", async () => {
   });
   const source =
     '::routes\n## Routes\n\n:::route{label="Short"}\nTwo hours.\n:::\n\n:::route{label="Long"}\nSix hours.\n:::\n::';
-  const paragraph = (value: string): m.Node => ({
-    type: "paragraph",
-    children: [{ type: "text", value }],
-  });
+  const paragraph = (value: string): m.Node => ["p", {}, value];
   const output = {
     title: "Routes",
     routes: [
@@ -1157,7 +1134,7 @@ test("a highlighted code block still gives its source", () => {
     },
   });
   const [code] = m.nodesOf(m.safeParse(Snippet, block).output, "code");
-  expect(code && sourceOf(code)).toBe(pre);
+  expect(code).toBe(pre);
 });
 
 test("a comark-ui reader becomes a schema with a block check", async () => {
@@ -1197,7 +1174,7 @@ test("a comark-ui reader becomes a schema with a block check", async () => {
   ]);
   expect(read.issues[1]?.node).toEqual({ type: "list", tag: "ul" });
   const [before] = m.nodesOf(read.output, "before");
-  expect(before && sourceOf(before)?.[0]).toBe("pre");
+  expect(before?.[0]).toBe("pre");
 
   const Bars = m.block("bars", {
     fragments: { title: m.heading(), rows: m.table({ trail: m.text(), km: m.number() }) },
@@ -1238,7 +1215,7 @@ test("a body renders a nested block with the component registered for it", async
   const Card = ({ variant, children }: { variant?: string; children?: ReactNode }): ReactNode =>
     createElement("article", { "data-variant": variant }, children);
   const body = output.body ?? [];
-  const content = "<h2>Marmot Ridge</h2><ul><li><p>Distance: <strong>8</strong> km</p></li></ul>";
+  const content = "<h2>Marmot Ridge</h2><ul><li>Distance: <strong>8</strong> km</li></ul>";
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
   expect(
@@ -1256,10 +1233,7 @@ test("a body renders a nested block with the component registered for it", async
 
 test("a card that was read takes a change and is written back", async () => {
   const output = await trail();
-  const stats: Trail["stats"] = [
-    ...output.stats,
-    { label: "Time", value: [{ type: "text", value: "4 h" }] },
-  ];
+  const stats: Trail["stats"] = [...output.stats, { label: "Time", value: ["4 h"] }];
   const body = "Download [the map](/maps/marmot.pdf) before you lose signal.";
   const list = "- Distance: **8** km\n- Climb: 320 m\n- Time: 4 h";
 
@@ -1277,8 +1251,8 @@ test("a card that was read takes a change and is written back", async () => {
     m.write(TrailCard, {
       title: "Heron Lake",
       variant: "plain",
-      stats: [{ label: "Distance", value: [{ type: "text", value: "3 km" }] }],
-      body: [{ type: "paragraph", children: [{ type: "text", value: "Flat and shaded." }] }],
+      stats: [{ label: "Distance", value: ["3 km"] }],
+      body: [["p", {}, "Flat and shaded."]],
     }),
   ).toBe("::trail-card\n## Heron Lake\n\n- Distance: 3 km\n\nFlat and shaded.\n::");
 });
@@ -1342,16 +1316,7 @@ test("schemas: a shape with no fragments takes any Markdown as its body", async 
     m.safeParse(Note, await one('::note{tone="warn"}\nBring **two** litres.\n::')).output,
   ).toEqual({
     tone: "warn",
-    body: [
-      {
-        type: "paragraph",
-        children: [
-          { type: "text", value: "Bring " },
-          { type: "strong", children: [{ type: "text", value: "two" }] },
-          { type: "text", value: " litres." },
-        ],
-      },
-    ],
+    body: [["p", {}, "Bring ", ["strong", {}, "two"], " litres."]],
   });
   expect(await issuesOf(Divider, "::divider\nBring water.\n::")).toEqual([
     'content-unexpected [] divider: the paragraph "Bring water." fits no fragment. Remove it.',
@@ -1361,17 +1326,13 @@ test("schemas: a shape with no fragments takes any Markdown as its body", async 
 test("schemas: a rich text prop is one line of Markdown, parsed by an adapter that has the schema", async () => {
   const Banner = m.block("banner", { props: { title: m.richText() }, fragments: {} });
   const source = '::banner{title="Open **all** winter"}\n::';
-  const title = [
-    { type: "text", value: "Open " },
-    { type: "strong", children: [{ type: "text", value: "all" }] },
-    { type: "text", value: " winter" },
-  ];
+  const title = ["Open ", ["strong", {}, "all"], " winter"];
 
   const [block] = await comark().read(source, { blocks: [Banner] });
   expect(m.safeParse(Banner, block!).output).toEqual({ title });
   expect(m.write(Banner, { title } as m.InferInput<typeof Banner>)).toBe(source);
   expect(m.safeParse(Banner, await one(source)).output).toEqual({
-    title: [{ type: "text", value: "Open **all** winter" }],
+    title: ["Open **all** winter"],
   });
   const [file] = markdown({ name: "banner" }).read("---\ntitle: Open **all** winter\n---\n", {
     blocks: [Banner],
@@ -1494,11 +1455,7 @@ test("schemas: a check that throws is an issue that names it", () => {
       { id: "in-order" },
     ),
   );
-  const title: m.Node = {
-    type: "heading",
-    attrs: { depth: 2 },
-    children: [{ type: "text", value: "Marmot Ridge" }],
-  };
+  const title: m.Node = ["h2", {}, "Marmot Ridge"];
 
   expect(
     m.safeParse(Stage, { name: "stage", props: {}, children: [title] }).issues[0]?.message,
@@ -1527,8 +1484,7 @@ test("an unsafe bound value is reported, and loose text leads to Comark's own ch
   const Annotation = m.block("annotation", { fragments: { note: m.richText() } });
   const [node] = (await createMarkdownParser()(":::annotation\nNote **b**\n:::")).nodes;
   const { output } = m.safeParse(Annotation, comark().from(node as ComarkElement));
-  expect(sourcesOf(output.note ?? [])).toEqual(["Note ", ["strong", {}, "b"]]);
-  expect(output.note?.map((one) => sourceOf(one))).toEqual([undefined]);
+  expect(output.note).toEqual(["Note ", ["strong", {}, "b"]]);
 });
 
 test("a leg takes a binding, a flag that is off, one kind of nested block and its own fix", async () => {

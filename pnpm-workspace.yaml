@@ -13,7 +13,7 @@ catalog:
   "@types/react-dom": ^19.3.0
   "@valibot/to-json-schema": ^1.8.1
   "@vitejs/plugin-vue": ^6.1.1
-  comark: ^0.10.1
+  comark: ~0.10.1
   glosslint: ^0.2.3
   knip: ^6.50.0
   mdast-util-from-markdown: ^2.1.0

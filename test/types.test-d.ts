@@ -1,8 +1,10 @@
 // Types only: `pnpm typecheck` compiles this file, and a wrong inferred type is a compile error.
+import type { CommentNode, ElementNode, ElementNodeAttributes, Node as ComarkNode } from "comark";
 import * as v from "valibot";
 import { expectTypeOf, test } from "vite-plus/test";
 import { z } from "zod";
 import * as m from "../src/index.ts";
+import type { Attrs, Comment, Element, Node } from "../src/types.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
 
 test("InferOutput gives the flat object of the spec", () => {
@@ -377,4 +379,24 @@ test("a block that holds itself takes the type written for it", () => {
     label: m.Nodes;
     children?: Entry[];
   }>();
+});
+
+// The core declares Comark's tree itself, since it may not import `comark`. A change of comark's
+// types that stops the two from assigning both ways fails here.
+test("the node types match Comark's", () => {
+  expectTypeOf<Element>().toExtend<ElementNode>();
+  expectTypeOf<ElementNode>().toExtend<Element>();
+  expectTypeOf<Comment>().toExtend<CommentNode>();
+  expectTypeOf<CommentNode>().toExtend<Comment>();
+  expectTypeOf<Node>().toExtend<ComarkNode>();
+  expectTypeOf<ComarkNode>().toExtend<Node>();
+  expectTypeOf<Attrs>().toExtend<ElementNodeAttributes>();
+  expectTypeOf<ElementNodeAttributes>().toExtend<Attrs>();
+  expectTypeOf<m.Nodes>().toExtend<readonly ComarkNode[]>();
+});
+
+test("a rich text is a list of tuples", () => {
+  expectTypeOf<m.RichText>().toExtend<readonly Node[]>();
+  expectTypeOf<m.Block["children"]>().toEqualTypeOf<Node[]>();
+  expectTypeOf<NonNullable<m.Issue["node"]>>().toEqualTypeOf<{ type: m.NodeType; tag: string }>();
 });

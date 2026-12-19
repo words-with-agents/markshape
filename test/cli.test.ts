@@ -210,11 +210,12 @@ describe("markshape [...globs]", () => {
   });
 
   // Scenario 51: the page schema reads the hero, so `blocks` does not read it again.
-  const src = join(import.meta.dirname, "../src");
+  // The config imports the built package the CLI runs from: a second copy of the sources would keep its own registry of blocks.
+  const built = join(import.meta.dirname, "../dist");
   const pages = (adapter: string): Record<string, string> => ({
     "markshape.config.ts": [
-      `import * as m from ${JSON.stringify(join(src, "index.ts"))};`,
-      `import { comark } from ${JSON.stringify(join(src, "comark.ts"))};`,
+      `import * as m from ${JSON.stringify(join(built, "index.mjs"))};`,
+      `import { comark } from ${JSON.stringify(join(built, "comark.mjs"))};`,
       'const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });',
       'const Tip = m.block("tip", { props: { to: m.string() } });',
       'const Page = m.block("page", {',

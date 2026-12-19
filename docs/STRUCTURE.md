@@ -33,7 +33,7 @@ The sidebar has two sections, `guide/` and `integrations/`. The pages of `guide/
 | `guide/atoms.md` | reference | Lookup | Every scalar, part, fragment, wrapper and action in tables, with options. |
 | `guide/migration.md` | reference | Lookup | The names that changed after 0.0.1, old beside new, with one line of before and after where the call changes shape. |
 | `guide/issues.md` | reference | Lookup | The result, the fields of an issue, the message format, every code with its sentence, the order of the issues, and hints. Every code is here and nowhere else. |
-| `integrations/comark.md` | guide | | `comark().read`, nested fences, a whole page with `whole`, bound props, what the adapter does not know, `from(node)`, `nodesOf` and `sourceOf` for highlighted code, `sourcesOf` for loose text, and writing a fence. |
+| `integrations/comark.md` | guide | | `comark().read`, nested fences, a whole page with `whole`, bound props, what the adapter does not know, `from(node)`, the tree as Comark gives it, `nodesOf` for highlighted code and loose text, `typeOf`, and writing a fence. |
 | `integrations/markdown.md` | guide | | A whole file, files and lines, `split: "h2"`, writing a file, and the options. |
 | `integrations/frontmatter.md` | guide | | `m.frontmatter` on a `SKILL.md`. |
 | `integrations/comark-ui.md` | concept | | How a hand-written reader of a comark-ui block maps to a schema, what `diff`, `chart` and `screenshot` each need, a sentence built from the parts of an issue, and a rule code built from its `rule`. No claim about the port, which lives in that repository. |

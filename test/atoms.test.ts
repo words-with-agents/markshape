@@ -29,16 +29,21 @@ function prop(scalar: m.Scalar<unknown>, raw: unknown) {
 }
 
 function table(...rows: string[][]): m.Node {
-  return {
-    type: "table",
-    children: rows.map((cells) => ({
-      type: "row",
-      children: cells.map((cell) => ({ type: "cell", children: [text(cell)] })),
-    })),
-  };
+  const [head = [], ...body] = rows;
+  const row = (tag: string, cells: string[]): m.Node => [
+    "tr",
+    {},
+    ...cells.map((cell): m.Node => [tag, {}, cell]),
+  ];
+  return [
+    "table",
+    {},
+    ["thead", {}, row("th", head)],
+    ["tbody", {}, ...body.map((r) => row("td", r))],
+  ];
 }
 
-const image: m.Node = { type: "image", attrs: { src: "/ridge.jpg", alt: "The ridge at dawn" } };
+const image: m.Node = ["img", { src: "/ridge.jpg", alt: "The ridge at dawn" }];
 
 test("string reads text and refuses a bare attribute", () => {
   expect(prop(m.string(), "Marmot Ridge").value).toBe("Marmot Ridge");
@@ -94,17 +99,15 @@ test("a missing prop is an issue unless it is optional", () => {
 });
 
 test("text drops the marks and inline keeps them", () => {
-  const title = heading("Marmot Ridge");
-  title.children = [text("Marmot "), strong("Ridge")];
+  const title: m.Node = ["h2", {}, text("Marmot "), strong("Ridge")];
 
   expect(read(m.heading(), title).value).toBe("Marmot Ridge");
   expect(read(m.heading(m.richText()), title).value).toEqual([text("Marmot "), strong("Ridge")]);
 });
 
 test("text drops an HTML tag and keeps the text inside it", () => {
-  const html = (value: string): m.Node => ({ type: "html", value });
-  const title = heading("");
-  title.children = [
+  const html = (value: string): m.Node => [null, { $: { html: 1 } }, value];
+  const inline = [
     html("<small>"),
     text("8.4"),
     html("</small>"),
@@ -113,9 +116,10 @@ test("text drops an HTML tag and keeps the text inside it", () => {
     html("<kbd>Ridge</kbd>"),
     html("<!-- draft -->"),
   ];
+  const title: m.Node = ["h2", {}, ...inline];
 
   expect(read(m.heading(), title).value).toBe("8.4 Marmot Ridge");
-  expect(read(m.heading(m.richText()), title).value).toEqual(title.children);
+  expect(read(m.heading(m.richText()), title).value).toEqual(inline);
 });
 
 test("a scalar reads the text of a fragment", () => {
@@ -150,9 +154,8 @@ test("paragraph gives nodes, or what its part reads", () => {
 });
 
 test("list reads items written tight or loose, and can ask for numbers", () => {
-  const loose = list("Water");
-  loose.children = [{ type: "item", children: [paragraph("Water")] }];
-  const numbered = { ...list("Water"), attrs: { ordered: true } };
+  const loose: m.Node = ["ul", {}, ["li", {}, paragraph("Water")]];
+  const numbered: m.Node = ["ol", {}, ["li", {}, paragraph("Water")]];
 
   expect(read(m.list(m.text()), list("Water", "Map")).value).toEqual(["Water", "Map"]);
   expect(read(m.list(m.text()), loose).value).toEqual(["Water"]);
@@ -164,7 +167,7 @@ test("list reads items written tight or loose, and can ask for numbers", () => {
 });
 
 test("an item that holds more than its paragraph is an issue for each node it would lose", () => {
-  const fence: m.Node = { type: "code", value: "fill", attrs: { lang: "sh" } };
+  const fence: m.Node = ["pre", { language: "sh" }, ["code", { class: "language-sh" }, "fill"]];
   const packed = list([paragraph("Water"), fence], [paragraph("Map"), list("Paper")], "Food");
   const twice = list([paragraph("Food"), paragraph("For two days.")]);
 
@@ -176,9 +179,9 @@ test("an item that holds more than its paragraph is an issue for each node it wo
       path: ["value", 0],
       message:
         "demo, value item 1: the code block is inside the item, which takes one paragraph. Move it out of the list.",
-      node: { type: "code" },
+      node: { type: "code", tag: "pre" },
     },
-    { code: "content-unexpected", path: ["value", 1], node: { type: "list" } },
+    { code: "content-unexpected", path: ["value", 1], node: { type: "list", tag: "ul" } },
   ]);
   expect(read(m.list(), packed).codes).toEqual(["content-unexpected", "content-unexpected"]);
   expect(read(m.list(m.text()), twice)).toMatchObject({
@@ -255,7 +258,11 @@ test("table finds a column by its header, any case", () => {
 });
 
 test("code gives its language, meta and source, and can ask for a language", () => {
-  const gpx: m.Node = { type: "code", value: "<gpx />", attrs: { lang: "xml", meta: "route.gpx" } };
+  const gpx: m.Node = [
+    "pre",
+    { language: "xml", meta: "route.gpx" },
+    ["code", { class: "language-xml" }, "<gpx />"],
+  ];
 
   expect(read(m.code(), gpx).value).toEqual({ lang: "xml", meta: "route.gpx", value: "<gpx />" });
   expect(read(m.code({ lang: ["xml", "json"] }), gpx).codes).toEqual([]);
@@ -265,19 +272,25 @@ test("code gives its language, meta and source, and can ask for a language", () 
   });
 });
 
-test("code finds the file name in brackets anywhere, or as a title or a filename", () => {
-  const named = (meta: string): unknown => {
-    const value = read(m.code(), { type: "code", value: "", attrs: { meta } }).value;
-    return (value as { filename?: string }).filename;
-  };
+test("code gives the file name and highlighted lines Comark split from the info string", () => {
+  // Splitting the info string is the reader's of each parser: `fromMdast` does it for remark.
+  const pre = (attrs: Record<string, unknown>): m.Node => [
+    "pre",
+    attrs,
+    ["code", {}, "const a = 1"],
+  ];
 
-  expect(named("[src/a.ts] {2}")).toBe("src/a.ts");
-  expect(named("{2} [src/a.ts]")).toBe("src/a.ts");
-  expect(named('title="src/a.ts" {2}')).toBe("src/a.ts");
-  expect(named("showLineNumbers filename='src/a.ts'")).toBe("src/a.ts");
-  expect(named('[[1, 4, "a"], [2, 3, "b"], [3, 1, "c"]]')).toBeUndefined();
-  expect(named('[[1, 4, "a"]] [src/a.ts]')).toBe("src/a.ts");
-  expect(named("subtitle=a.ts")).toBeUndefined();
+  expect(
+    read(m.code(), pre({ language: "ts", filename: "src/a.ts", highlights: [2, 3, 5], meta: "x" }))
+      .value,
+  ).toEqual({
+    lang: "ts",
+    meta: "[src/a.ts] {2-3,5} x",
+    filename: "src/a.ts",
+    highlights: [2, 3, 5],
+    value: "const a = 1",
+  });
+  expect(read(m.code(), pre({})).value).toEqual({ value: "const a = 1" });
 });
 
 test("image and link read a paragraph that holds only one", () => {
@@ -300,7 +313,7 @@ test("image and link read a paragraph that holds only one", () => {
 test("quote gives its nodes", () => {
   const note = paragraph("Start before nine.");
 
-  expect(read(m.quote(), { type: "quote", children: [note] }).value).toEqual([note]);
+  expect(read(m.quote(), ["blockquote", {}, note]).value).toEqual([note]);
 });
 
 test("rest takes every node no fragment claimed", () => {
@@ -560,7 +573,7 @@ test("a fragment or a prop says its own sentence when it is missing", () => {
     "demo",
     { src: "a.png" },
     heading("T"),
-    { type: "code", value: "ls" },
+    ["pre", {}, ["code", {}, "ls"]],
     list("One"),
   );
   expect(m.safeParse(Demo, whole).success).toBe(true);
@@ -589,14 +602,7 @@ test("an entry of a check names its own rule, else the check's, in the order the
 
   // Inside a nested block the rule of each entry is told from the parent as it is.
   const Pairs = m.block("pairs", { fragments: { all: m.array(Pair) } });
-  const nested = m.safeParse(
-    Pairs,
-    block(
-      "pairs",
-      {},
-      { type: "block", attrs: { name: "pair", props: { a: "1", b: "2", c: "3" } } },
-    ),
-  );
+  const nested = m.safeParse(Pairs, block("pairs", {}, ["pair", { a: "1", b: "2", c: "3" }]));
   expect(nested.issues.map(({ rule, path }) => [rule, path])).toEqual([
     ["pair-b", ["all", 0, "b"]],
     ["pair", ["all", 0, "a"]],
@@ -690,11 +696,8 @@ test("array takes no item as an empty list, and says how to write one", () => {
 });
 
 test("image and link read a list item, a table cell and an entry's piece", () => {
-  const item = (...children: m.Node[]): m.Node => ({
-    type: "item",
-    children: [{ type: "paragraph", children }],
-  });
-  const items = (...all: m.Node[]): m.Node => ({ type: "list", children: all });
+  const item = (...children: m.Node[]): m.Node => ["li", {}, ["p", {}, ...children]];
+  const items = (...all: m.Node[]): m.Node => ["ul", {}, ...all];
   const map = { href: "/maps/marmot.pdf", text: "the map" };
   const ridge = { src: "/ridge.jpg", alt: "The ridge at dawn" };
 
@@ -710,18 +713,22 @@ test("image and link read a list item, a table cell and an entry's piece", () =>
     ).value,
   ).toEqual([{ label: "Map", to: map }]);
 
-  const cells = (...all: m.Node[][]): m.Node => ({
-    type: "row",
-    children: all.map((children) => ({ type: "cell", children })),
-  });
-  const grid: m.Node = {
-    type: "table",
-    children: [
-      cells([text("Photo")], [text("Route")]),
-      cells([image], [link("the map", map.href)]),
-      cells([{ type: "image", attrs: { src: "/hut.jpg" } }], [link("the map", map.href)]),
+  const cells = (tag: string, ...all: m.Node[][]): m.Node => [
+    "tr",
+    {},
+    ...all.map((children): m.Node => [tag, {}, ...children]),
+  ];
+  const grid: m.Node = [
+    "table",
+    {},
+    ["thead", {}, cells("th", [text("Photo")], [text("Route")])],
+    [
+      "tbody",
+      {},
+      cells("td", [image], [link("the map", map.href)]),
+      cells("td", [["img", { src: "/hut.jpg" }]], [link("the map", map.href)]),
     ],
-  };
+  ];
   expect(read(m.table({ photo: m.optional(m.image()), route: m.link() }), grid).value).toEqual([
     { photo: ridge, route: map },
     { photo: { src: "/hut.jpg", alt: "" }, route: map },
@@ -729,15 +736,15 @@ test("image and link read a list item, a table cell and an entry's piece", () =>
 });
 
 test("an item that is not exactly one link or image is an issue at its index", () => {
-  const item = (...children: m.Node[]): m.Node => ({
-    type: "item",
-    children: [{ type: "paragraph", children }],
-  });
+  const item = (...children: m.Node[]): m.Node => ["li", {}, ["p", {}, ...children]];
   const first = link("the map", "/maps/marmot.pdf");
-  const links = read(m.list(m.link()), {
-    type: "list",
-    children: [item(first), item(text("Read "), first), item(first, text(" "), first)],
-  });
+  const links = read(m.list(m.link()), [
+    "ul",
+    {},
+    item(first),
+    item(text("Read "), first),
+    item(first, text(" "), first),
+  ]);
 
   expect(links.value).toEqual([{ href: "/maps/marmot.pdf", text: "the map" }]);
   expect(
@@ -756,13 +763,13 @@ test("an item that is not exactly one link or image is an issue at its index", (
       "the map the map",
     ],
   ]);
-  expect(
-    read(m.list(m.image()), { type: "list", children: [item(text("The ridge"))] }).issues[0]?.fix,
-  ).toBe("Write one image and nothing else, as in ![The ridge](/ridge.jpg).");
+  expect(read(m.list(m.image()), ["ul", {}, item(text("The ridge"))]).issues[0]?.fix).toBe(
+    "Write one image and nothing else, as in ![The ridge](/ridge.jpg).",
+  );
 });
 
 function codeBlock(lang: string, value: string): m.Node {
-  return { type: "code", value, attrs: { lang } };
+  return ["pre", { language: lang }, ["code", { class: `language-${lang}` }, value]];
 }
 
 test("array reads every node its fragment can claim, in document order", () => {

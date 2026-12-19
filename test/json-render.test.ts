@@ -49,13 +49,7 @@ test("a spec reads as the block its Markdown would give", () => {
       props: { id: "card", href: "/routes/marmot-ridge", variant: "outline" },
       children: [
         heading("Marmot Ridge"),
-        {
-          type: "list",
-          attrs: { ordered: false },
-          children: [
-            { type: "item", children: [paragraph("Distance: ", strong("8"), text(" km"))] },
-          ],
-        },
+        ["ul", {}, ["li", {}, paragraph("Distance: ", strong("8"), text(" km"))]],
         paragraph("Bring water."),
       ],
     },
@@ -235,7 +229,7 @@ test("nested blocks are named slots, the body is children, and every block is re
     routes: [
       {
         label: "North",
-        note: [text("Open in "), { type: "emphasis", children: [text("July")] }],
+        note: [text("Open in "), ["em", {}, text("July")]],
         owner: "Ada",
         steps: ["Start at the hut", "Follow the cairns"],
         source: { lang: "gpx", value: "<gpx />" },
@@ -336,4 +330,20 @@ test("a block with variants has no catalog entry", () => {
       "notice has variants, and a component has one set of props. Write one block per shape.",
     ),
   );
+});
+
+test("the content of a nested block that went through structuredClone is written", () => {
+  const Aside = m.block("aside", {});
+  const Page = m.block("page", { fragments: { body: m.richText({ blocks: ["aside"] }) } });
+  const page = jsonRender({ blocks: [Page, Aside] });
+  const spec = JSON.parse(
+    page.write({
+      name: "page",
+      props: {},
+      children: [["aside", {}, ["p", {}, "Carry a map."]]],
+    }),
+  ) as Spec;
+
+  expect(spec.elements["aside-1"]?.children).toEqual(["markdown-1"]);
+  expect(spec.elements["markdown-1"]?.props).toEqual({ content: "Carry a map." });
 });

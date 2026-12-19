@@ -23,10 +23,7 @@ export const TrailCard = m.block("trail-card", {
     stats: [
       {
         label: "Distance",
-        value: [
-          { type: "strong", children: [{ type: "text", value: "8" }] },
-          { type: "text", value: " km" },
-        ],
+        value: [["strong", {}, "8"], " km"],
       },
     ],
     body: [],
@@ -52,7 +49,7 @@ export const RouteGuide = m.block("route-guide", {
     days: 1,
     difficulty: "moderate",
     title: "Marmot Ridge",
-    summary: [{ type: "text", value: "A ridge walk above the tree line." }],
+    summary: ["A ridge walk above the tree line."],
     stages: [{ stage: "Car park to the hut", distance: "4 km" }],
     notes: [],
   },

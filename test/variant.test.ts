@@ -139,8 +139,12 @@ test("a variant on a fragment reads the shape whose fragment is there", () => {
       },
     ]),
   );
-  const spec: m.Node = { type: "code", attrs: { lang: "vega-lite" }, value: "{}" };
-  const note: m.Node = { type: "paragraph", children: [{ type: "text", value: "Hi" }] };
+  const spec: m.Node = [
+    "pre",
+    { language: "vega-lite" },
+    ["code", { class: "language-vega-lite" }, "{}"],
+  ];
+  const note: m.Node = ["p", {}, "Hi"];
   const read = (
     props: Record<string, unknown>,
     ...children: m.Node[]
@@ -192,18 +196,15 @@ test("a shape of a variant has checks of its own, which see that shape alone", (
     m
       .safeParse(Chart, { name: "chart", props: {}, children })
       .issues.map(({ rule, message }) => [rule, message]);
-  const item = (value: string): m.Node => ({
-    type: "item",
-    children: value === "" ? [] : [{ type: "text", value }],
-  });
+  const item = (value: string): m.Node => ["li", {}, ...(value === "" ? [] : [value])];
 
-  expect(told({ type: "code", attrs: { lang: "vega-lite" }, value: "[]" })).toEqual([
-    ["spec-json", "chart, spec: Write the spec as one JSON object."],
-  ]);
+  expect(
+    told(["pre", { language: "vega-lite" }, ["code", { class: "language-vega-lite" }, "[]"]]),
+  ).toEqual([["spec-json", "chart, spec: Write the spec as one JSON object."]]);
   // The other shape's check, with the path told by this shape's list, and then the block's.
-  expect(told({ type: "list", children: [item("")] })).toEqual([
+  expect(told(["ul", {}, item("")])).toEqual([
     [undefined, "chart, points item 1: Write the point."],
     [undefined, "chart: Add a second point."],
   ]);
-  expect(told({ type: "list", children: [item("One"), item("Two")] })).toEqual([]);
+  expect(told(["ul", {}, item("One"), item("Two")])).toEqual([]);
 });

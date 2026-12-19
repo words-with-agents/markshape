@@ -46,7 +46,7 @@ test("keeps what is valid and names the fix when a stat has no colon", () => {
 
 test("carries the file and the line when the adapter knows them", () => {
   const card = { ...marmotRidge(), file: "trails/marmot-ridge.md", line: 1 };
-  card.children[2] = { ...list("Climb 320 m"), line: 9 };
+  card.children[2] = ["ul", { $: { start: 9 } }, ["li", {}, ["p", {}, "Climb 320 m"]]];
   delete card.props.href;
   card.props.colour = "red";
 
@@ -112,7 +112,7 @@ test("reports content that no fragment takes", () => {
       where: "",
       problem: 'the paragraph "Bring water." fits no fragment.',
       fix: "Remove it.",
-      node: { type: "paragraph" },
+      node: { type: "paragraph", tag: "p" },
     },
   ]);
 });
@@ -131,10 +131,7 @@ test("an issue names the check that raised it, at any depth", () => {
     m.check((stop) => stop.code !== "XXX", "Name a real stop.", { id: "real", path: ["code"] }),
   );
   const Route = m.block("route", { fragments: { stops: m.array(Stop) } });
-  const stop = (code: string, km: number): m.Node => ({
-    type: "block",
-    attrs: { name: "stop", props: { code, km } },
-  });
+  const stop = (code: string, km: number): m.Node => ["stop", { code, km }];
   const { issues } = m.safeParse(
     Route,
     block("route", {}, stop("abc", 0), stop("XXX", 2), list("Loose")),
@@ -145,7 +142,7 @@ test("an issue names the check that raised it, at any depth", () => {
     // A check with no id has no rule.
     { code: "check", path: ["stops", 0, "km"] },
     { code: "check", rule: "real", path: ["stops", 1, "code"] },
-    { code: "content-unexpected", path: [], node: { type: "list" } },
+    { code: "content-unexpected", path: [], node: { type: "list", tag: "ul" } },
   ]);
   expect(Object.hasOwn(issues[1] ?? {}, "rule")).toBe(false);
 });
@@ -162,13 +159,7 @@ test.each([
     {
       name: "trail-card",
       props: { href: 3 },
-      children: [
-        null,
-        7,
-        { type: 1 },
-        { type: "heading", children: "x", attrs: "y" },
-        { type: "list", children: [{ type: "item", children: [{ type: "text", value: 5 }] }] },
-      ],
+      children: [null, 7, { type: 1 }, ["h2", "y", "x"], ["ul", {}, ["li", {}, ["p", {}, 5]]]],
     },
   ],
 ])("never throws on %s", (_name, input) => {
@@ -268,7 +259,11 @@ test("says what a missing fragment is and where it goes", () => {
     "guide, map: the image is missing. Add an image after the paragraph.",
   ]);
   expect(
-    messages(heading("Marmot Ridge"), { type: "code", attrs: { lang: "ts" }, value: "" }),
+    messages(heading("Marmot Ridge"), [
+      "pre",
+      { language: "ts" },
+      ["code", { class: "language-ts" }, ""],
+    ]),
   ).toEqual([
     'guide "Marmot Ridge", intro: the paragraph is missing. Add a paragraph after the heading.',
     'guide "Marmot Ridge", steps: the list is missing. Add a numbered list after the heading.',

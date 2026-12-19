@@ -1,26 +1,23 @@
-// `markshape/comark`: the adapter for Comark fences. Comark's tree is compact tuples,
-// `[tag, attrs, ...children]`; this maps it to the neutral nodes the core reads.
+// `markshape/comark`: the adapter for Comark fences. Comark's tree, compact tuples
+// `[tag, attrs, ...children]`, is the node model, so this reads it and converts nothing: each
+// component element is registered with the block it makes, and a block's children are the element's own.
 import {
   autoCloseMarkdown,
   createMarkdownParser,
   createSerializedMarkdownParser,
   defineComarkPlugin,
 } from "comark";
-import type { ComarkParseFn, ElementNode, Node as ComarkChild } from "comark";
-import { escapeHtml, get, isHtmlVoidElement, resolveAttributes } from "comark/utils";
-import { defined, entriesOf } from "./attrs.ts";
+import type { ComarkParseFn } from "comark";
+import { get, resolveAttributes } from "comark/utils";
+import { entriesOf } from "./attrs.ts";
 import { richProps, type BlockSchema } from "./model.ts";
-import { tagNode } from "./nodes.ts";
+import { blockOf, childrenOf, isElement, registerBlock, typeOf } from "./nodes.ts";
 import { stringify } from "./stringify.ts";
-import type { Adapter, Block, Node } from "./types.ts";
+import type { Adapter, Block, Element, Node } from "./types.ts";
+import { blockNode } from "./write.ts";
 
-export type { Adapter, Block } from "./types.ts";
-
-/** An element of Comark's tree, as a renderer receives it: `[tag, attrs, ...children]`. */
-export type ComarkNode = ElementNode;
-
-/** A child of a Comark element: an element, a string of text, or a comment. */
-export type { ComarkChild };
+export type { Adapter, Block, Element, Node } from "./types.ts";
+export { typeOf } from "./nodes.ts";
 
 /** What `comark()` returns. Comark parses asynchronously, so `read` answers with a promise. */
 export interface ComarkAdapter extends Adapter {
@@ -39,14 +36,14 @@ export interface ComarkAdapter extends Adapter {
    * The block of a component node a renderer already holds, without parsing again. `data` is what
    * its bound props read from, as Comark's renderers resolve them: `frontmatter`, `meta`, `data`, `props`.
    */
-  from(node: ComarkNode, options?: { data?: Data }): Block;
+  from(node: Element, options?: { data?: Data }): Block;
 }
 
 /** What `:prop="frontmatter.title"` reads from. */
 export type Data = Record<string, unknown>;
 
 // Comark's parser removes a value it refuses before anyone reads the tree, so the attributes of an
-// element are noted first, under the `$` key Comark keeps for its own notes on an element. A user
+// component are noted first, under the `$` key Comark keeps for its own notes on an element. A user
 // plugin runs before Comark's `security`, which is what removes them.
 const noteBindings = /* @__PURE__ */ defineComarkPlugin(() => ({
   name: "markshape-bindings",
@@ -56,12 +53,12 @@ const noteBindings = /* @__PURE__ */ defineComarkPlugin(() => ({
   },
 }));
 
-function note(children: readonly ComarkChild[]): void {
+function note(children: readonly Node[]): void {
   for (const child of children) {
     if (!isElement(child)) continue;
     const [, attrs, ...inner] = child;
     const written = Object.entries(attrs).filter(([key]) => key !== "$");
-    if (written.length > 0) {
+    if (written.length > 0 && isComponent(child)) {
       const notes: Record<string, unknown> = (attrs.$ ??= {});
       notes.written = Object.fromEntries(written);
     }
@@ -87,7 +84,6 @@ interface StreamCache {
   data: Data | undefined;
   file: string | undefined;
   children: Node[];
-  comarkChildren: ComarkChild[];
 }
 
 /**
@@ -183,24 +179,11 @@ export function comark(): ComarkAdapter {
       whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
       document = await whole(source);
     }
-    const nodes = flow(document.nodes, {
-      frontmatter: document.frontmatter,
-      meta: document.meta,
-      ...data,
-    });
+    const nodes = document.nodes;
+    register(nodes, { frontmatter: document.frontmatter, meta: document.meta, ...data });
     const blocks: Block[] = [];
     collect(nodes, file, blocks);
-    if (partial) {
-      // Auto-close appends one closer per open fence, and the open fences are the outermost
-      // blocks on the way down to the last node.
-      let open = closers(autoCloseMarkdown(source)) - closers(source);
-      for (let node = nodes.at(-1); node && open > 0; node = node.children?.at(-1)) {
-        const block = blockOf.get(node);
-        if (!block) continue;
-        block.open = true;
-        open--;
-      }
-    }
+    if (partial) markOpen(nodes, closers(autoCloseMarkdown(source)) - closers(source));
     if (page) {
       blocks.unshift({
         name: page.name,
@@ -223,32 +206,19 @@ export function comark(): ComarkAdapter {
     streamed ??= createSerializedMarkdownParser(PARSER);
     const tailDoc = await streamed(tailSource, { streaming: true });
     const tailRoot = tailDoc.nodes[0];
-    const tailNodes = flow(tailDoc.nodes, {
-      frontmatter: tailDoc.frontmatter,
-      meta: tailDoc.meta,
-      ...data,
-    });
-    const outerNode = tailNodes[0];
-    const outerBlock = outerNode && blockOf.get(outerNode);
-    if (!outerNode || !outerBlock || !tailRoot || !isElement(tailRoot)) return undefined;
-    const combinedChildren = [...active.children, ...(outerNode.children ?? [])];
-    outerNode.children = combinedChildren;
-    outerBlock.children = combinedChildren;
-    sources.set(outerNode, [
-      tailRoot[0],
-      tailRoot[1],
-      ...active.comarkChildren,
-      ...childrenOf(tailRoot),
-    ]);
+    register(tailDoc.nodes, { frontmatter: tailDoc.frontmatter, meta: tailDoc.meta, ...data });
+    const tailBlock = tailRoot && blockOf(tailRoot);
+    if (!tailRoot || !isElement(tailRoot) || !tailBlock) return undefined;
+    // Comark reuses the nodes of an earlier parse, so the root is not changed: a new one holds the
+    // committed children before the tail's.
+    const [tag, attrs] = tailRoot;
+    const outer: Element = [tag, attrs, ...active.children, ...childrenOf(tailRoot)];
+    tailBlock.children = childrenOf(outer).slice();
+    registerBlock(outer, tailBlock);
+    const nodes = [outer];
     const blocks: Block[] = [];
-    collect(tailNodes, file, blocks);
-    let open = closers(autoCloseMarkdown(tailSource)) - closers(tailSource);
-    for (let node = tailNodes.at(-1); node && open > 0; node = node.children?.at(-1)) {
-      const block = blockOf.get(node);
-      if (!block) continue;
-      block.open = true;
-      open--;
-    }
+    collect(nodes, file, blocks);
+    markOpen(nodes, closers(autoCloseMarkdown(tailSource)) - closers(tailSource));
     return blocks;
   }
 
@@ -257,20 +227,14 @@ export function comark(): ComarkAdapter {
     openerColons: number,
     chunk: string,
     data: Data | undefined,
-  ): Promise<{ children: Node[]; comarkChildren: ComarkChild[] } | undefined> {
+  ): Promise<Node[] | undefined> {
     const close = ":".repeat(openerColons);
     whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
     const chunkDoc = await whole(`${opener}${chunk}\n${close}\n`);
     const chunkRoot = chunkDoc.nodes[0];
     if (!chunkRoot || !isElement(chunkRoot) || chunkDoc.nodes.length !== 1) return undefined;
-    const chunkNodes = flow(chunkDoc.nodes, {
-      frontmatter: chunkDoc.frontmatter,
-      meta: chunkDoc.meta,
-      ...data,
-    });
-    const chunkBlockNode = chunkNodes[0];
-    if (!chunkBlockNode || !blockOf.has(chunkBlockNode)) return undefined;
-    return { children: chunkBlockNode.children ?? [], comarkChildren: childrenOf(chunkRoot) };
+    register(chunkDoc.nodes, { frontmatter: chunkDoc.frontmatter, meta: chunkDoc.meta, ...data });
+    return blockOf(chunkRoot) ? childrenOf(chunkRoot).slice() : undefined;
   }
 
   async function blocksIn(
@@ -303,8 +267,7 @@ export function comark(): ComarkAdapter {
               data,
             );
             if (part) {
-              cache.children = [...cache.children, ...part.children];
-              cache.comarkChildren = [...cache.comarkChildren, ...part.comarkChildren];
+              cache.children = [...cache.children, ...part];
               cache.committedPrefix = source.slice(0, nextSplit);
             }
           }
@@ -333,8 +296,7 @@ export function comark(): ComarkAdapter {
                 committedPrefix: source.slice(0, split),
                 data,
                 file,
-                children: part.children,
-                comarkChildren: part.comarkChildren,
+                children: part,
               };
               const blocks = await readWithCache(cache, source, file, data);
               if (blocks) return blocks;
@@ -369,19 +331,21 @@ export function comark(): ComarkAdapter {
           if (typeof value !== "string") continue;
           whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
           // One line of Markdown is one paragraph. Anything else stays the text it was written as.
-          const [line, ...rest] = flow((await whole(value)).nodes, {});
-          if (line?.type === "paragraph" && rest.length === 0)
-            block.props[key] = line.children ?? [];
+          const [line, ...rest] = (await whole(value)).nodes;
+          if (line !== undefined && typeOf(line) === "paragraph" && rest.length === 0) {
+            register([line], {});
+            block.props[key] = childrenOf(line);
+          }
         }
       }
       return blocks;
     },
     write(block) {
-      return stringify([toNode(block)]);
+      return stringify([blockNode(block)]);
     },
     from(node, options) {
-      const [read] = element(node, false, options?.data ?? {});
-      const block = read && blockOf.get(read);
+      register([node], options?.data ?? {});
+      const block = blockOf(node);
       if (!block) throw new TypeError(`comark().from() takes a component node, not <${node[0]}>.`);
       return block;
     },
@@ -393,43 +357,60 @@ function sameItems(a: readonly unknown[] | undefined, b: readonly unknown[] | un
   return a?.length === b?.length && a?.every((item, index) => item === b?.[index]) === true;
 }
 
-function toNode(block: Block): Node {
+// Every component element gets its block, read against `data`. A highlighted code block, raw HTML
+// and a mark hold no component, so the walk stops there.
+function register(nodes: readonly Node[], data: Data): void {
+  for (const node of nodes) {
+    if (!isElement(node) || node[1].$?.html) continue;
+    const kind = typeOf(node);
+    if (kind === "code" || kind === "inlineCode") continue;
+    if (isComponent(node)) registerBlock(node, componentBlock(node, data));
+    register(childrenOf(node), data);
+  }
+}
+
+// A `span` (`[text]{.class}`) and a task checkbox are no component, nor is an alert.
+function isComponent(node: Element): boolean {
+  return typeOf(node) === "block" && !["blockquote", "span", "input"].includes(node[0]);
+}
+
+function componentBlock(node: Element, data: Data): Block {
+  const [tag, attrs] = node;
+  const { read, unbound, refused, bound, written } = props(tag, attrs, data);
+  const left = Object.keys(unbound).length + Object.keys(refused).length > 0;
   return {
-    type: "block",
-    // A nested block is read from its node, so what did not resolve travels with it.
-    attrs: defined({
-      name: block.name,
-      props: block.props,
-      unbound: block.unbound,
-      unsafe: block.unsafe,
-      bound: block.bound,
-      written: block.written,
-    }),
-    children: block.children,
+    name: tag,
+    props: read,
+    children: childrenOf(node).slice(),
+    ...(Object.keys(unbound).length === 0 ? {} : { unbound }),
+    ...(Object.keys(refused).length === 0 ? {} : { unsafe: refused }),
+    ...(Object.keys(bound).length === 0 ? {} : { bound }),
+    // `props` holds the others in the order they are written, so only these need a note.
+    ...(left ? { written } : {}),
   };
 }
 
-// The block of each `block` node, made where the node is: its name and props are typed there
-// and are `unknown` once inside `attrs`.
-const blockOf = new WeakMap<Node, Block>();
-
-function collect(nodes: Node[], file: string | undefined, blocks: Block[]): void {
+function collect(nodes: readonly Node[], file: string | undefined, blocks: Block[]): void {
   for (const node of nodes) {
-    const block = blockOf.get(node);
+    const block = blockOf(node);
     if (block) {
       if (file !== undefined) block.file = file;
       blocks.push(block);
     }
-    if (node.children) collect(node.children, file, blocks);
+    collect(childrenOf(node), file, blocks);
   }
 }
 
-function isElement(child: ComarkChild): child is ElementNode {
-  return typeof child !== "string" && child[0] !== null;
-}
-
-function childrenOf([, , ...children]: ElementNode): ComarkChild[] {
-  return children;
+// Auto-close appends one closer per open fence, and the open fences are the outermost blocks on
+// the way down to the last node.
+function markOpen(nodes: readonly Node[], closing: number): void {
+  let open = closing;
+  for (let node = nodes.at(-1); node !== undefined && open > 0; node = childrenOf(node).at(-1)) {
+    const block = blockOf(node);
+    if (!block) continue;
+    block.open = true;
+    open--;
+  }
 }
 
 // The fence closers at the end of a source: lines of colons alone, blank lines aside.
@@ -451,248 +432,11 @@ function closers(source: string): number {
   return count;
 }
 
-const PHRASING = new Set(["strong", "em", "del", "code", "a", "img", "br", "span", "input"]);
-
-function isPhrasing(child: ElementNode): boolean {
-  return child[1].$?.html ? !child[1].$.block : PHRASING.has(child[0]);
-}
-
-// Children of a block, an item or a quote. Comark's own renderers unwrap a lone paragraph, so a
-// node handed to `from` can hold bare text where a parsed one holds a paragraph.
-function flow(children: readonly ComarkChild[], data: Data): Node[] {
-  const nodes: Node[] = [];
-  let run: ComarkChild[] = [];
-  const flush = (): void => {
-    const content = phrasing(run, data);
-    if (content.some((node) => node.type !== "text" || node.value?.trim())) {
-      const read: Node = { type: "paragraph", children: content };
-      // Loose text has no element of its own: its source is the children it was read from.
-      loose.set(read, run);
-      nodes.push(read);
-    }
-    run = [];
-  };
-  for (const child of children) {
-    if (!isElement(child) || isPhrasing(child)) {
-      run.push(child);
-      continue;
-    }
-    flush();
-    for (const read of element(child, false, data)) {
-      tagNode(read, child[0]);
-      sources.set(read, child);
-      nodes.push(read);
-    }
-  }
-  flush();
-  return nodes;
-}
-
-function phrasing(children: readonly ComarkChild[], data: Data): Node[] {
-  return children.flatMap((child) => {
-    if (typeof child === "string") return [{ type: "text", value: child }];
-    if (!isElement(child)) return [{ type: "html", value: `<!--${child[2]}-->` }];
-    return element(child, true, data);
-  });
-}
-
-// A fence named like an HTML tag (`::code`, `::a`) cannot be told from that tag and is read as it.
-function element(node: ElementNode, inline: boolean, data: Data): Node[] {
-  const [tag, attrs, ...children] = node;
-  if (attrs.$?.html) return [{ type: "html", value: html(node, data) }];
-  switch (tag) {
-    case "h1":
-    case "h2":
-    case "h3":
-    case "h4":
-    case "h5":
-    case "h6":
-      return [
-        { type: "heading", attrs: { depth: Number(tag[1]) }, children: phrasing(children, data) },
-      ];
-    case "p":
-      return [{ type: "paragraph", children: phrasing(children, data) }];
-    case "ul":
-    case "ol":
-      return [
-        {
-          type: "list",
-          attrs: { ordered: tag === "ol" },
-          children: children.filter(isElement).flatMap((child) => element(child, false, data)),
-        },
-      ];
-    case "li":
-      return [item(children, data)];
-    case "table":
-      return [{ type: "table", children: rows(children, data) }];
-    case "pre":
-      return [code(node)];
-    case "blockquote":
-      return [{ type: "quote", children: flow(children, data) }];
-    case "hr":
-      return [{ type: "rule" }];
-    case "strong":
-      return [{ type: "strong", children: phrasing(children, data) }];
-    case "em":
-      return [{ type: "emphasis", children: phrasing(children, data) }];
-    case "del":
-      return [{ type: "delete", children: phrasing(children, data) }];
-    case "code":
-      return [{ type: "inlineCode", value: plain(children) }];
-    case "br":
-      return [{ type: "break" }];
-    case "a":
-      return [
-        {
-          type: "link",
-          attrs: defined({ href: attrs.href, title: attrs.title }),
-          children: phrasing(children, data),
-        },
-      ];
-    case "img":
-      return [
-        {
-          type: "image",
-          attrs: defined({ src: attrs.src, alt: attrs.alt ?? "", title: attrs.title }),
-        },
-      ];
-    // `[text]{.class}` has no node of its own: its text stays, its attributes go.
-    case "span":
-      return phrasing(children, data);
-    // A task checkbox is read where its item is.
-    case "input":
-      return [];
-    default: {
-      const { read, unbound, refused, bound, written } = props(tag, attrs, data);
-      const left = Object.keys(unbound).length + Object.keys(refused).length > 0;
-      const block: Block = {
-        name: tag,
-        props: read,
-        children: inline ? phrasing(children, data) : flow(children, data),
-        ...(Object.keys(unbound).length === 0 ? {} : { unbound }),
-        ...(Object.keys(refused).length === 0 ? {} : { unsafe: refused }),
-        ...(Object.keys(bound).length === 0 ? {} : { bound }),
-        // `props` holds the others in the order they are written, so only these need a note.
-        ...(left ? { written } : {}),
-      };
-      const made = toNode(block);
-      blockOf.set(made, block);
-      sources.set(made, node);
-      return [made];
-    }
-  }
-}
-
-function item(children: ComarkChild[], data: Data): Node {
-  // A task's checkbox is the first node of the item, or of its paragraph.
-  const [first, ...below] = children;
-  const paragraph = first !== undefined && isElement(first) && first[0] === "p" ? first : undefined;
-  const [box, after, ...others] = paragraph ? childrenOf(paragraph) : children;
-  if (box === undefined || !isElement(box) || box[0] !== "input") {
-    return { type: "item", children: flow(children, data) };
-  }
-  // The space between the box and the text is not part of the text.
-  const label = typeof after === "string" ? after.trimStart() : after;
-  const content = label === undefined ? others : [label, ...others];
-  const wrapped: ElementNode = ["p", {}, ...content];
-  return {
-    type: "item",
-    attrs: { checked: box[1][":checked"] === "true" },
-    children: flow(paragraph ? [wrapped, ...below] : content, data),
-  };
-}
-
-function rows(children: ComarkChild[], data: Data): Node[] {
-  return children.flatMap((child): Node[] => {
-    if (!isElement(child)) return [];
-    const [tag, attrs, ...inner] = child;
-    if (tag === "thead" || tag === "tbody") return rows(inner, data);
-    if (tag === "tr") return [{ type: "row", children: rows(inner, data) }];
-    const align = /text-align:\s*(left|right|center)/.exec(
-      typeof attrs.style === "string" ? attrs.style : "",
-    )?.[1];
-    return [{ type: "cell", ...(align && { attrs: { align } }), children: phrasing(inner, data) }];
-  });
-}
-
-function code(node: ElementNode): Node {
-  const [, attrs, inner] = node;
-  // A highlighter such as Shiki replaces the text with one `span.line` per line, each holding its
-  // tokens and its own line break, so the source is the text of everything inside.
-  const value = inner !== undefined && isElement(inner) ? deepText(childrenOf(inner)) : "";
-  // Comark splits the info string into a filename, highlighted lines and the rest; `meta` is
-  // the string as it was written.
-  const meta = [
-    typeof attrs.filename === "string" && `[${attrs.filename}]`,
-    Array.isArray(attrs.highlights) && `{${ranges(attrs.highlights)}}`,
-    attrs.meta,
-  ].filter(Boolean);
-  const read: Node = {
-    type: "code",
-    value,
-    attrs: defined({ lang: attrs.language, meta: meta.join(" ") || undefined }),
-  };
-  sources.set(read, node);
-  return read;
-}
-
-// A neutral node has no token spans, so the element a node was read from stays reachable: that is
-// where a renderer finds Shiki's lines and the theme's `class` and `style`.
-const sources = new WeakMap<Node, ElementNode>();
-// The children a paragraph of loose text was read from. Comark has no element around them.
-const loose = new WeakMap<Node, readonly ComarkChild[]>();
-
-/**
- * The Comark element a node was read from: any node at the top level of a block, an item or a
- * quote, and a block inside a sentence. A code block has its highlighted lines if it has them.
- * Loose text has no element, so its paragraph gives `undefined`: `sourcesOf` gives its children.
- */
-export function sourceOf(node: Node): ComarkNode | undefined {
-  return sources.get(node);
-}
-
-/**
- * The Comark children a list of nodes was read from, as Comark holds them: one element per node,
- * and for loose text its strings and inline elements, with no paragraph around them.
- */
-export function sourcesOf(nodes: readonly Node[]): ComarkChild[] {
-  return nodes.flatMap((node) => {
-    const element = sources.get(node);
-    return element ? [element] : (loose.get(node) ?? []);
-  });
-}
-
-function deepText(children: readonly ComarkChild[]): string {
-  let out = "";
-  for (const child of children) {
-    if (typeof child === "string") out += child;
-    else if (isElement(child)) out += deepText(childrenOf(child));
-  }
-  return out;
-}
-
-// Code holds text alone.
-function plain(children: readonly ComarkChild[]): string {
-  return children.filter((child) => typeof child === "string").join("");
-}
-
-// `[1, 3, 4]` back to `1,3-4`.
-function ranges(lines: readonly unknown[]): string {
-  const spans: [start: number, end: number][] = [];
-  for (const line of lines) {
-    if (typeof line !== "number") continue;
-    const last = spans.at(-1);
-    if (last && last[1] + 1 === line) last[1] = line;
-    else spans.push([line, line]);
-  }
-  return spans.map(([start, end]) => (start === end ? `${start}` : `${start}-${end}`)).join(",");
-}
-
 // The props of a block, the bound ones that name nothing in `data`, by the path they gave, the ones
 // Comark refuses, by the value they gave, the ones bound to a path, and every name as written.
 function props(
   tag: string,
-  attrs: ElementNode[1],
+  attrs: Element[1],
   data: Data,
 ): {
   read: Record<string, unknown>;
@@ -782,21 +526,4 @@ function unsafe(tag: string, name: string, value: unknown): boolean {
     // A value that cannot be read is kept, and `safeParse` reports it.
     return false;
   }
-}
-
-// Raw HTML is one `html` node, so the element Comark parsed is written back as its source.
-function html(node: ElementNode, data: Data): string {
-  const [tag, attrs, ...children] = node;
-  let open = `<${tag}`;
-  for (const [key, value] of Object.entries(attrs)) {
-    if (key !== "$")
-      open += value === true || value === "" ? ` ${key}` : ` ${key}="${escapeHtml(String(value))}"`;
-  }
-  if (isHtmlVoidElement(tag)) return `${open}>`;
-  const inner = children.map((child) => {
-    if (typeof child === "string") return child;
-    if (!isElement(child)) return `<!--${child[2]}-->`;
-    return child[1].$?.html ? html(child, data) : stringify(element(child, true, data));
-  });
-  return `${open}>${inner.join("")}</${tag}>`;
 }

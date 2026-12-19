@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
+import { parseMarkdown } from "comark";
 import { comark } from "../src/comark.ts";
 import { block, string } from "../src/index.ts";
-import { markdown } from "../src/markdown.ts";
+import { markdown, typeOf } from "../src/markdown.ts";
+import { childrenOf, lineOf } from "../src/nodes.ts";
 import { everyLine, text, withoutLines } from "./nodes.ts";
 
 const fixture = (name: string): string =>
@@ -21,18 +23,17 @@ test("a file is one block: front matter as props, the body as children, a line o
     line: 1,
     props: { variant: "outline", href: "/routes/marmot-ridge", stars: 4 },
   });
-  expect(block?.children.map((node) => [node.type, node.line])).toEqual([
+  expect(block?.children.map((node) => [typeOf(node), lineOf(node)])).toEqual([
     ["heading", 6],
     ["paragraph", 8],
     ["list", 10],
   ]);
-  expect(block?.children[2]?.children?.map((item) => item.line)).toEqual([10, 11]);
-  expect(block?.children[1]?.children?.[1]).toEqual({
-    type: "link",
-    attrs: { href: "/maps/marmot.pdf" },
-    line: 8,
-    children: [{ type: "text", value: "the map", line: 8 }],
-  });
+  expect(childrenOf(block!.children[2]!).map(lineOf)).toEqual([10, 11]);
+  expect(block?.children[1]?.[3]).toEqual([
+    "a",
+    { href: "/maps/marmot.pdf", $: { start: 8 } },
+    "the map",
+  ]);
   expect(everyLine(block?.children ?? [])).toBe(true);
 });
 
@@ -51,8 +52,8 @@ test("a file without front matter has empty props and lines from 1", () => {
     props: {},
     line: 1,
     children: [
-      { type: "paragraph", line: 1, children: [{ type: "text", value: "Bring water.", line: 1 }] },
-      { type: "rule", line: 3 },
+      ["p", { $: { start: 1 } }, "Bring water."],
+      ["hr", { $: { start: 3 } }],
     ],
   });
 });
@@ -102,28 +103,17 @@ test("reference links, images and footnotes become nodes the model has", () => {
   );
 
   expect(withoutLines(block?.children ?? [])).toEqual([
-    {
-      type: "paragraph",
-      children: [
-        { type: "text", value: "See " },
-        {
-          type: "link",
-          attrs: { href: "/maps/marmot.pdf", title: "Marmot" },
-          children: [{ type: "text", value: "the map" }],
-        },
-        { type: "text", value: " and " },
-        { type: "image", attrs: { src: "/ridge.png", alt: "the ridge" } },
-        { type: "text", value: "." },
-        { type: "text", value: "[^1]" },
-      ],
-    },
-    {
-      type: "paragraph",
-      children: [
-        { type: "text", value: "[^1]: " },
-        { type: "text", value: "Closed in winter." },
-      ],
-    },
+    [
+      "p",
+      {},
+      "See ",
+      ["a", { href: "/maps/marmot.pdf", title: "Marmot" }, "the map"],
+      " and ",
+      ["img", { src: "/ridge.png", alt: "the ridge" }],
+      ".",
+      "[^1]",
+    ],
+    ["p", {}, "[^1]: ", "Closed in winter."],
   ]);
 });
 
@@ -153,16 +143,14 @@ test("an alert is a block named by its kind, and a plain quote stays a quote", (
   const nodes = withoutLines(adapter.read(source)[0]?.children ?? []);
 
   expect(nodes).toEqual([
-    {
-      type: "block",
-      attrs: { name: "warning" },
-      children: [
-        { type: "paragraph", children: [text("Back up first.")] },
-        { type: "list", attrs: { ordered: false }, children: [expect.anything()] },
-      ],
-    },
-    { type: "block", attrs: { name: "tip" }, children: [] },
-    { type: "quote", children: [{ type: "paragraph", children: [text("Just a quote.")] }] },
+    [
+      "blockquote",
+      { as: "warning" },
+      ["p", {}, text("Back up first.")],
+      ["ul", {}, expect.anything()],
+    ],
+    ["blockquote", { as: "tip" }],
+    ["blockquote", {}, ["p", {}, text("Just a quote.")]],
   ]);
   expect(adapter.write(adapter.read(source)[0]!)).toBe(source);
 });
@@ -171,19 +159,9 @@ test("a heading's ` {#id}` is its `id`, not its text", () => {
   const read = (source: string): unknown =>
     withoutLines(markdown({ name: "page" }).read(source)[0]?.children ?? []);
 
-  expect(read("## Setup {#setup}")).toEqual([
-    { type: "heading", attrs: { depth: 2, id: "setup" }, children: [text("Setup")] },
-  ]);
-  expect(read("## `port` {#the-port}")).toEqual([
-    {
-      type: "heading",
-      attrs: { depth: 2, id: "the-port" },
-      children: [{ type: "inlineCode", value: "port" }],
-    },
-  ]);
-  expect(read("## Use {#each} blocks")).toEqual([
-    { type: "heading", attrs: { depth: 2 }, children: [text("Use {#each} blocks")] },
-  ]);
+  expect(read("## Setup {#setup}")).toEqual([["h2", { id: "setup" }, text("Setup")]]);
+  expect(read("## `port` {#the-port}")).toEqual([["h2", { id: "the-port" }, ["code", {}, "port"]]]);
+  expect(read("## Use {#each} blocks")).toEqual([["h2", {}, text("Use {#each} blocks")]]);
 });
 
 test("a `[^1]` before a `(` and an alert marker inside a sentence stay text", () => {
@@ -208,4 +186,69 @@ test("`whole` names the block after the schema of the file", () => {
   });
 
   expect(read).toMatchObject({ name: "guide", props: { region: "North" }, line: 1 });
+});
+
+const SAMPLE = [
+  "## Title **bold** *em* ~~del~~ `code`",
+  "",
+  'Text with [link](/to "T") and ![alt](/i.png "IT")  ',
+  "after break.",
+  "",
+  "- a",
+  "- [x] done",
+  "- [ ] todo **now**",
+  "",
+  "3. one",
+  "4. two",
+  "",
+  "- loose",
+  "",
+  "- items",
+  "",
+  "  more",
+  "",
+  "> quote",
+  "",
+  "> [!NOTE]",
+  "> alert",
+  "",
+  "> [!TIP] Remember",
+  "> the second line",
+  "",
+  "***",
+  "",
+  "| A | B | C |",
+  "| :- | -: | - |",
+  "| 1 | 2 | 3 |",
+  "",
+  "```ts [file.ts] {1-2} meta",
+  "const a = 1",
+  "```",
+  "",
+  "```",
+  "plain",
+  "```",
+  "",
+  "```ts{1,3}",
+  "const b = 2",
+  "```",
+  "",
+  "www.example.com and ~d~ and ~~e~~ and https://example.com and a@b.com",
+  "",
+  "See [the map][map].",
+  "",
+  '[map]: /maps/marmot.pdf "Marmot"',
+  "",
+].join("\n");
+
+const withoutNotes = (nodes: readonly unknown[]): unknown[] =>
+  JSON.parse(JSON.stringify(nodes, (key, value: unknown) => (key === "$" ? undefined : value)));
+
+test("the Markdown adapter gives the tree Comark gives for the same Markdown", async () => {
+  const { nodes } = await parseMarkdown(SAMPLE, { autoUnwrap: false, headingIds: false });
+  const children = markdown({ name: "page" }).read(SAMPLE)[0]!.children;
+  const shifted = markdown({ name: "page" }).read(`---\n---\n${SAMPLE}`)[0]!.children;
+
+  expect(withoutNotes(children)).toEqual(withoutNotes(nodes));
+  expect(lineOf(shifted[0]!)).toBe(3);
 });

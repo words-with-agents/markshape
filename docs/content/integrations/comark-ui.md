@@ -129,7 +129,7 @@ diff "Close": the list fits no fragment. Remove it.
 diff "Close": Before and after are the same. Edit the second code block, or remove the diff.
 ```
 
-A reader in a renderer also gets what Comark has already done to the node. `from(node, { data })` resolves a [bound prop](/integrations/comark#bound-props). `m.nodesOf(result.output, "before")` gives the node the first code block was read from, and [`sourceOf`](/integrations/comark#highlighted-code) gives back its highlighted lines. For the note of an annotation, [`sourcesOf`](/integrations/comark#loose-text) gives the children Comark holds, with no paragraph around a lone line.
+A reader in a renderer also gets what Comark has already done to the node. `from(node, { data })` resolves a [bound prop](/integrations/comark#bound-props). `m.nodesOf(result.output, "before")` gives the node the first code block was read from. It is Comark's own `pre` element, so it still has its [highlighted lines](/integrations/comark#highlighted-code). A lone line of a note is read as a `p` that [holds Comark's children](/integrations/comark#loose-text).
 
 ## Your own rule codes
 

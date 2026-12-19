@@ -2,6 +2,7 @@
 // valid, so a page still renders what it can.
 import {
   at,
+  blockName,
   describeNode,
   issue,
   kindOf,
@@ -35,17 +36,35 @@ import {
 } from "./model.ts";
 import { entriesOf, isRecord, UNREADABLE } from "./attrs.ts";
 import {
+  alertOf,
   besideText,
-  countWords,
   blockChildren,
+  componentOf,
+  checkedOf,
+  childrenOf,
+  codeOf,
+  countWords,
   inlineOf,
+  isElement,
+  lineOf,
   plainText,
   slotOf,
   soundNodes,
   tidyInline,
+  typeOf,
 } from "./nodes.ts";
 import { isPromiseLike, isStandardSchema, type StandardSchemaV1 } from "./standard.ts";
-import type { Block, Issue, IssueCode, Node, Nodes, Result, RichText } from "./types.ts";
+import type {
+  Block,
+  Element,
+  Issue,
+  IssueCode,
+  Node,
+  NodeType,
+  Nodes,
+  Result,
+  RichText,
+} from "./types.ts";
 
 type PlaceInput = Place | (() => Place);
 
@@ -67,10 +86,6 @@ const PASS_THROUGH = /^(?:id|class|style|data-.+|aria-.+)$/;
 const ENDS_SENTENCE = /[.!?]$/;
 const HAS_SPACE = /\s/;
 const URL_SCHEME = /^([a-z][a-z0-9+.-]*):/i;
-const CODE_FILENAME = /\[([^[\]]+)\]/;
-const CODE_STEPS = /\[\[.*\]\]/;
-const CODE_TITLE = /(?:^|\s)(?:title|filename)=(["'])(.*?)\1/;
-const CODE_SPANS = /(?:^|\s|\])\{([\d,\s-]+)\}/;
 const EMPTY_ISSUES: Issue[] = [];
 const EMPTY_PENDING: string[] = [];
 const ADD_PROP = "Add it to the block.";
@@ -498,8 +513,7 @@ function readScalar(
   code: "prop-invalid" | "fragment-invalid",
 ): unknown {
   // A rich text prop: the nodes an adapter parsed, or the string as one text node.
-  if (atom.type === "richText" && typeof raw === "string")
-    return raw === "" ? [] : [{ type: "text", value: raw }];
+  if (atom.type === "richText" && typeof raw === "string") return raw === "" ? [] : [raw];
   if (atom.type === "richText" && Array.isArray(raw) && soundNodes(raw).length === raw.length)
     return soundNodes(raw);
   if (atom.type === "string" || atom.type === "richText") {
@@ -650,13 +664,12 @@ function readEntry(atom: AtomView, nodes: readonly Node[], place: PlaceInput, em
   const pieces: Node[][] = [[]];
   for (const node of nodes) {
     let current = node;
-    while (pieces.length < parts.length && current.type === "text") {
-      const value = current.value ?? "";
-      const index = value.indexOf(separator);
+    while (pieces.length < parts.length && typeof current === "string") {
+      const index = current.indexOf(separator);
       if (index < 0) break;
-      pieces[pieces.length - 1]?.push({ ...current, value: value.slice(0, index) });
+      pieces[pieces.length - 1]?.push(current.slice(0, index));
       pieces.push([]);
-      current = { ...current, value: value.slice(index + separator.length) };
+      current = current.slice(index + separator.length);
     }
     pieces[pieces.length - 1]?.push(current);
   }
@@ -963,57 +976,69 @@ function isSafeUrl(value: string): boolean {
 }
 
 /** The one image or link that some inline content holds and nothing else, blank text aside. */
-function sole(nodes: readonly Node[], type: Node["type"]): Node | undefined {
+function sole(nodes: readonly Node[], type: NodeType): Element | undefined {
   const [first, ...others] = nodes.filter(
-    (child) => child.type !== "text" || (child.value ?? "").trim() !== "",
+    (child) => typeof child !== "string" || child.trim() !== "",
   );
-  return first?.type === type && others.length === 0 ? first : undefined;
+  return first !== undefined && isElement(first) && typeOf(first) === type && others.length === 0
+    ? first
+    : undefined;
 }
 
 /** What `image()` and `link()` give for their node, as a fragment and as a part. */
-function figure(type: "image" | "link", inner: Node): object {
-  const { src, alt, href, title } = inner.attrs ?? {};
-  const text = plainText(inner.children ?? []);
+function figure(type: "image" | "link", inner: Element): object {
+  const { src, alt, href, title } = inner[1];
+  const text = plainText(childrenOf(inner));
   const end = typeof title === "string" ? { title } : {};
   return type === "image"
     ? { src: asText(src), alt: typeof alt === "string" ? alt : text, ...end }
     : { href: asText(href), text, ...end };
 }
 
+function tagOf(node: Node): string | undefined {
+  return typeof node === "string" ? undefined : (node[0] ?? undefined);
+}
+
+/** The level of a heading, from its tag: `h2` is 2. */
+function depthOf(node: Node): number | undefined {
+  return typeOf(node) === "heading" ? Number(tagOf(node)?.slice(1)) : undefined;
+}
+
 /** Whether a node may stay in rich text that takes only the named blocks. */
 function fits(node: Node, allowed: readonly string[]): boolean {
-  return node.type !== "block" || allowed.some((name) => name === node.attrs?.name);
+  return typeOf(node) !== "block" || allowed.some((name) => name === blockName(node));
 }
 
 /** Whether a fragment can claim a node. Not `exact` ignores the options, to report them instead. */
 function matches(atom: AtomView, node: Node, exact: boolean): boolean {
+  const type = typeOf(node);
   if (atom.type === "heading") {
     return (
-      node.type === "heading" &&
-      (!exact || atom.depth === undefined || node.attrs?.depth === atom.depth)
+      type === "heading" && (!exact || atom.depth === undefined || depthOf(node) === atom.depth)
     );
   }
   if (atom.type === "list") {
     return (
-      node.type === "list" &&
-      (!exact || atom.ordered === undefined || (node.attrs?.ordered === true) === atom.ordered)
+      type === "list" &&
+      (!exact || atom.ordered === undefined || (tagOf(node) === "ol") === atom.ordered)
     );
   }
   if (atom.type === "code") {
     return (
-      node.type === "code" &&
-      (!exact || atom.lang === undefined || atom.lang.some((lang) => lang === node.attrs?.lang))
+      type === "code" &&
+      isElement(node) &&
+      (!exact || atom.lang === undefined || atom.lang.some((lang) => lang === codeOf(node).lang))
     );
   }
   if (atom.type === "image" || atom.type === "link") {
-    return node.type === "paragraph" && sole(node.children ?? [], atom.type) !== undefined;
+    return type === "paragraph" && sole(childrenOf(node), atom.type) !== undefined;
   }
   if (atom.type === "block" || atom.type === "array") {
-    if (node.type !== "block") return false;
-    const name = node.attrs?.name;
+    if (type !== "block") return false;
+    const name = blockName(node);
     return atom.schemas ? atom.schemas.some((one) => one.name === name) : name === nameOf(atom);
   }
-  return node.type === atom.type;
+  return type === atom.type;
 }
 
 /** Every node an `array` of a fragment claimed, each read as that fragment with its own limits. */
@@ -1056,19 +1081,19 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
     let curItem: Node | undefined;
     const itemPlace = (): Place =>
       at(place, curIndex, `${place.words} item ${curIndex + 1}`, curItem);
-    for (const child of node.children ?? []) {
-      if (child.type !== "item") continue;
+    for (const child of childrenOf(node)) {
+      if (typeOf(child) !== "item") continue;
       curIndex = total;
       curItem = child;
       total++;
-      const within = child.children;
+      const within = childrenOf(child);
       // An item is read as its one paragraph, so what follows it would be lost without a word.
-      if (within && !(within.length === 1 && within[0]?.type === "paragraph")) {
+      if (!(within.length === 1 && typeOf(within[0] ?? "") === "paragraph")) {
         for (const extra of besideText(child)) {
           const inner = itemPlace();
           emit(
             "content-unexpected",
-            { ...inner, line: extra.line ?? inner.line },
+            { ...inner, line: lineOf(extra) ?? inner.line },
             `${describeNode(extra)} is inside the item, which takes one paragraph.`,
             "Move it out of the list.",
             undefined,
@@ -1082,32 +1107,12 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
     return { value: kept, whole: kept.length === total };
   }
   if (atom.type === "table") return readTable(atom, node, place, emit);
-  if (atom.type === "code") {
-    const { lang, meta } = node.attrs ?? {};
-    const info = typeof meta === "string" ? meta : "";
-    // The info string names the file as `[src/a.ts]` and the lines to highlight as `{1,3-4}`.
-    // `[[1, 4, "x"]]` marks steps in React's docs and names no file.
-    const filename =
-      info === ""
-        ? undefined
-        : (CODE_FILENAME.exec(info.replace(CODE_STEPS, ""))?.[1] ?? CODE_TITLE.exec(info)?.[2]);
-    const spans = info === "" ? undefined : CODE_SPANS.exec(info)?.[1];
-    return {
-      value: {
-        ...(typeof lang === "string" ? { lang } : {}),
-        ...(info === "" ? {} : { meta: info }),
-        ...(filename === undefined ? {} : { filename }),
-        ...(spans === undefined ? {} : { highlights: lineNumbers(spans) }),
-        value: node.value ?? "",
-      },
-      whole: true,
-    };
-  }
+  if (atom.type === "code" && isElement(node)) return { value: codeOf(node), whole: true };
   if (atom.type === "image" || atom.type === "link") {
-    const inner = sole(node.children ?? [], atom.type);
+    const inner = sole(childrenOf(node), atom.type);
     return inner && { value: figure(atom.type, inner), whole: true };
   }
-  return { value: node.children ?? [], whole: true };
+  return { value: childrenOf(node), whole: true };
 }
 
 /**
@@ -1118,16 +1123,16 @@ function readItemBlocks(schema: BlockSchema, list: Node, place: Place, emit: Emi
   const boxed = shapesOf(schema).some((shape) => Object.hasOwn(shape.props ?? {}, "checked"));
   const kept: unknown[] = [];
   let whole = true;
-  for (const item of list.children ?? []) {
-    if (item.type !== "item") continue;
-    const checked = item.attrs?.checked;
+  for (const item of childrenOf(list)) {
+    if (typeOf(item) !== "item") continue;
+    const checked = checkedOf(item);
     const inner = readBlock(
       schema,
       {
         name: schema.name,
-        props: boxed && typeof checked === "boolean" ? { checked } : {},
-        children: item.children ?? [],
-        line: item.line,
+        props: boxed && checked !== undefined ? { checked } : {},
+        children: itemBlocks(item, checked !== undefined),
+        line: lineOf(item),
       },
       false,
       true,
@@ -1158,13 +1163,11 @@ function readItemBlocks(schema: BlockSchema, list: Node, place: Place, emit: Emi
   return { value: kept, whole };
 }
 
-/** `1,3-4` as `[1, 3, 4]`. */
-function lineNumbers(spans: string): number[] {
-  return spans.split(",").flatMap((span) => {
-    const [start = Number.NaN, end = start] = span.split("-").map(Number);
-    if (!Number.isInteger(start) || !Number.isInteger(end)) return [];
-    return Array.from({ length: Math.max(end - start + 1, 0) }, (_, index) => start + index);
-  });
+/** What an item holds as a block's content: its task box, which is the prop `checked`, is not part of it. */
+function itemBlocks(item: Node, boxed: boolean): Node[] {
+  if (!boxed) return [...childrenOf(item)];
+  const text = inlineOf(item);
+  return [...(text.length > 0 ? [["p", {}, ...text] satisfies Element] : []), ...besideText(item)];
 }
 
 function asText(value: unknown): string {
@@ -1177,7 +1180,7 @@ function wrongOption(
 ): [problem: string, fix: string, received?: unknown] {
   if (atom.type === "heading") {
     return [
-      `the heading is level ${String(node.attrs?.depth)}.`,
+      `the heading is level ${String(depthOf(node))}.`,
       `Write it with ${"#".repeat(atom.depth ?? 0)}.`,
     ];
   }
@@ -1186,7 +1189,7 @@ function wrongOption(
       ? ["the list has bullets.", "Number its items, as in 1. and 2."]
       : ["the list is numbered.", "Start each item with a dash."];
   }
-  const lang = node.attrs?.lang;
+  const lang = isElement(node) ? codeOf(node).lang : undefined;
   return [
     `the code block ${typeof lang === "string" ? `is ${quoted(lang)}` : "names no language"}.`,
     `Open it with \`\`\`${atom.lang?.[0] ?? ""}.`,
@@ -1224,11 +1227,29 @@ function kindName(atom: AtomView): string {
 }
 
 // The `block` nodes a parent's schema read, so a caller with every fence of a file reads each once.
-const nested = new WeakSet<Node>();
+const nested = new WeakSet<Element>();
 
 /** Whether a schema read this `block` node as a nested block of the block it was given. */
 export function readAsNested(node: Node): boolean {
-  return nested.has(node);
+  return isElement(node) && nested.has(node);
+}
+
+/**
+ * The block an element is, as its adapter read it. An element with no block, one built by hand or
+ * by `write`, gives its attributes as written: `$` is left out and `:n="2"` is the number.
+ */
+function blockInput(node: Element, name: string): Block {
+  const block = componentOf(node);
+  const line = lineOf(node) ?? block.line;
+  // Comark puts an empty paragraph before the list or code an alert opens with: it is no content.
+  const children = childrenOf(node).filter(
+    (child) => alertOf(node) === undefined || !isEmptyParagraph(child),
+  );
+  return { ...block, name, children, ...(line !== undefined && { line }) };
+}
+
+function isEmptyParagraph(node: Node): boolean {
+  return typeOf(node) === "paragraph" && childrenOf(node).length === 0;
 }
 
 /** One nested block per node, read by its own schema. Its issues are told from the parent. */
@@ -1245,12 +1266,12 @@ function readNested(
   const many = atom.type === "array";
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index];
-    const schema = schemaOf(atom) ?? schemas?.find((one) => one.name === node?.attrs?.name);
-    if (!node || !schema) continue;
+    const schema = schemaOf(atom) ?? schemas?.find((one) => one.name === (node && blockName(node)));
+    if (!node || !isElement(node) || !schema) continue;
     nested.add(node);
     const inner = readBlock(
       schema,
-      { name: schema.name, ...node.attrs, children: node.children ?? [], line: node.line },
+      blockInput(node, schema.name),
       partial,
       true,
       schemas && schema.name,
@@ -1286,23 +1307,18 @@ function readNested(
 }
 
 function cellsOf(row: Node | undefined): readonly Node[] {
-  const children = row?.children;
-  if (!children || children.length === 0) return [];
-  for (const child of children) {
-    if (child.type !== "cell") return children.filter((item) => item.type === "cell");
-  }
-  return children;
+  return row === undefined ? [] : childrenOf(row).filter((child) => typeOf(child) === "cell");
+}
+
+/** The rows of a table in order, whether `thead` and `tbody` hold them or the table does. */
+function rowsOf(table: Node): Node[] {
+  return childrenOf(table).flatMap((child) =>
+    typeOf(child) === "row" ? [child] : childrenOf(child).filter((row) => typeOf(row) === "row"),
+  );
 }
 
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
-  const rawRows = node.children ?? [];
-  let rows: readonly Node[] = rawRows;
-  for (const child of rawRows) {
-    if (child.type !== "row") {
-      rows = rawRows.filter((item) => item.type === "row");
-      break;
-    }
-  }
+  const rows = rowsOf(node);
   const headerCells = cellsOf(rows[0]);
   const written: string[] = [];
   const headers: string[] = [];
@@ -1391,7 +1407,7 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
       path: [...place.path, curRowIndex, curColKey],
       words: `${rowWords}, ${curColKey}`,
       node: place.node,
-      line: curRow?.line ?? place.line,
+      line: (curRow ? lineOf(curRow) : undefined) ?? place.line,
     };
   };
 
@@ -1476,7 +1492,7 @@ function layoutOf(shape: Shape, slots: readonly string[]): Layout {
  */
 function readFragments(
   shape: Shape,
-  children: Node[],
+  children: readonly Node[],
   ...rest: [
     output: Record<string, unknown>,
     partial: boolean,
@@ -1500,7 +1516,7 @@ function readFragments(
       fragments,
       undefined,
       key,
-      slot?.children ?? [],
+      slot === undefined ? [] : childrenOf(slot),
       slot !== undefined && slot === last,
       ...rest,
     );
@@ -1519,6 +1535,12 @@ const quiet: Emit = () => {};
  * first heading its own `heading` reads with no issue, wherever it is, and an `array` every other
  * heading of its depth.
  */
+// A section is at the line of its heading.
+function sectionNotes(heading: Node): Element[1] {
+  const start = lineOf(heading);
+  return start === undefined ? {} : { $: { start } };
+}
+
 function grouped(
   fragments: Fragments,
   keys: readonly string[],
@@ -1543,27 +1565,21 @@ function grouped(
 
   const nodes: Node[] = [];
   const owners: Owners = new Map();
-  let open: Node[] | undefined;
+  let open: Element | undefined;
   let openDepth = 0;
   for (const child of children) {
-    const depth = child.type === "heading" ? child.attrs?.depth : undefined;
-    if (typeof depth === "number" && (!open || depth <= openDepth)) {
+    const depth = depthOf(child);
+    if (depth !== undefined && (!open || depth <= openDepth)) {
       const same = wanted.filter((one) => one.depth === depth);
       const taker =
         same.find((one) => !one.every && !filled.has(one.key) && reads(one.heading, child)) ??
         same.find((one) => one.every);
-      open = taker && [];
+      open = taker && [taker.schema.name, sectionNotes(child)];
       if (taker && open) {
         openDepth = depth;
         filled.add(taker.key);
-        const section: Node = {
-          type: "block",
-          attrs: { name: taker.schema.name, props: {} },
-          children: open,
-          ...(child.line !== undefined && { line: child.line }),
-        };
-        owners.set(section, taker.key);
-        nodes.push(section);
+        owners.set(open, taker.key);
+        nodes.push(open);
       }
     }
     (open ?? nodes).push(child);
@@ -1575,7 +1591,7 @@ function claim(
   shapeFragments: Shape["fragments"],
   sections: readonly string[] | undefined,
   slot: string | undefined,
-  given: Node[],
+  given: readonly Node[],
   ends: boolean,
   output: Record<string, unknown>,
   partial: boolean,
@@ -1592,8 +1608,7 @@ function claim(
     ({ nodes: children, owners } = grouped(shapeFragments, sections, children));
   }
   /** The nodes of the source a claimed node stands for: itself, or what its section holds. */
-  const behind = (node: Node): readonly Node[] =>
-    owners?.has(node) ? (node.children ?? []) : [node];
+  const behind = (node: Node): readonly Node[] => (owners?.has(node) ? childrenOf(node) : [node]);
 
   // Two rounds, so a fragment whose options fit claims its node before one that would only report it.
   const claimed = new Map<string, Node>();
@@ -1718,7 +1733,7 @@ function claim(
         }
         if (allowed) names.push(...allowed);
         for (const one of unknown) {
-          const written = one.attrs?.name;
+          const written = blockName(one);
           const near = nearest(written, names);
           emit(
             "block-unknown",
