@@ -1,7 +1,11 @@
-// The neutral node model of SPEC.md: what adapters produce and the core reads. Types only, so the
-// core depends on no Markdown parser and no framework.
+// The types of SPEC.md: Comark's tree as the node model, and what adapters and the core pass around.
+// Types only, so the core depends on no Markdown parser and no framework.
 import type { BlockSchema } from "./model.ts";
 
+/**
+ * The kind a node is read as. The tree has no `type` field: `typeOf` in `nodes.ts` gives the kind
+ * from the tag, such as `heading` for `h2` and `block` for a component.
+ */
 export type NodeType =
   | "heading"
   | "paragraph"
@@ -24,19 +28,23 @@ export type NodeType =
   | "image"
   | "break";
 
-export interface Node {
-  type: NodeType;
-  /** The text of `text`, `inlineCode`, `code` and `html`. */
-  value?: string;
-  children?: Node[];
-  /**
-   * heading `{ depth, id }`, list `{ ordered }`, item `{ checked }`, code `{ lang, meta }`,
-   * link `{ href, title }`, image `{ src, alt, title }`, cell `{ align }`, block `{ name, props }`.
-   */
-  attrs?: Record<string, unknown>;
-  /** The 1-based source line, when the adapter has one. */
-  line?: number;
-}
+/**
+ * The attributes of an element, as Comark holds them. `$` is Comark's own note (`html`, `block`)
+ * and markshape's (`start`, `written`).
+ */
+export type Attrs = { [key: string]: unknown; $?: Record<string, unknown> };
+
+/**
+ * The tree is Comark's: an element is `[tag, attrs, ...children]` and a text is a string. These
+ * types repeat the shape of `comark`'s own `ElementNode` and `Node`, so the core imports no
+ * parser; `test/types.test-d.ts` checks that the two assign both ways.
+ */
+export type Element = [tag: string, attrs: Attrs, ...children: Node[]];
+
+/** A comment, as Comark gives `<!-- x -->`. The mdast layer also holds raw HTML as one, marked `$.html`. */
+export type Comment = [tag: null, attrs: Attrs, text: string];
+
+export type Node = string | Element | Comment;
 
 export type Nodes = readonly Node[];
 
@@ -132,10 +140,10 @@ export interface Issue {
   /** The `id` of the `regex`, `check` or `missing` that raised it, when it was given one. */
   rule?: string;
   /**
-   * On `content-unexpected` and `block-unknown`, the node that does not belong: its type, and the
-   * tag the adapter read it from when it has one, such as Comark's `ul`.
+   * On `content-unexpected` and `block-unknown`, the node that does not belong: the kind it is
+   * read as, and its tag, such as `list` and Comark's `ul`.
    */
-  node?: { type: NodeType; tag?: string };
+  node?: { type: NodeType; tag: string };
   file?: string;
   line?: number;
 }
