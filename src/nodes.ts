@@ -88,6 +88,13 @@ export function inlineOf(node: Node): readonly Node[] {
   return out;
 }
 
+/** The children of a block, with inline nodes alone (as `:badge[New]` holds) read as one paragraph. */
+export function blockChildren(children: Node[]): Node[] {
+  if (children.length === 0 || children.some((child) => BLOCK_TYPES.has(child.type)))
+    return children;
+  return [{ type: "paragraph", children }];
+}
+
 /** What an item holds after its text: a code block, a nested list, a second paragraph. */
 export function besideText(item: Node): Node[] {
   const children = item.children ?? [];
