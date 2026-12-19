@@ -1,14 +1,35 @@
 import { readFileSync } from "node:fs";
 import { createMarkdownParser } from "comark";
 import { expect, test } from "vite-plus/test";
-import { comark, sourceOf, sourcesOf, type ComarkNode } from "../src/comark.ts";
+import { comark, typeOf, type Element } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import { safeParse } from "../src/index.ts";
+import { blockOf } from "../src/nodes.ts";
 import type { Block } from "../src/types.ts";
 import { hasLine, paragraph, text } from "./nodes.ts";
 
 const source = readFileSync(new URL("fixtures/trail-guide.comark.md", import.meta.url), "utf8");
 const adapter = comark();
+
+// Comark reuses the nodes of a streamed parse, so the adapter must never change one: the trees
+// these tests feed it are frozen, and a write to one throws.
+function freeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const inner of Object.values(value)) freeze(inner);
+  }
+  return value;
+}
+
+// The note `$.written` that the adapter leaves on a component, to compare what a parser read.
+function bare<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(bare) as T;
+  if (typeof value !== "object" || value === null) return value;
+  const { $, ...rest } = value as { $?: Record<string, unknown> };
+  const { written: _written, ...notes } = $ ?? {};
+  const out = Object.fromEntries(Object.entries(rest).map(([key, inner]) => [key, bare(inner)]));
+  return (Object.keys(notes).length > 0 ? { ...out, $: notes } : out) as T;
+}
 
 test("reads every fence, nested ones included, with attributes as props and no line", async () => {
   const blocks = await adapter.read(source, { file: "docs/trails.md" });
@@ -48,12 +69,15 @@ test("reads every fence, nested ones included, with attributes as props and no l
   }
 });
 
-test("a nested fence is a block node in its parent's children", async () => {
+test("a nested fence is a component element in its parent's children, registered as its block", async () => {
   const [, tabs, item, card] = await adapter.read(source);
 
-  expect(tabs?.children.map((node) => node.attrs?.name)).toEqual(["tabs-item", "tabs-item"]);
-  expect(tabs?.children[0]?.children).toBe(item?.children);
-  expect(item?.children).toEqual([["trail-card", { ...card?.props }, ...card?.children]]);
+  expect(tabs?.children.map((node) => blockOf(node)?.name)).toEqual(["tabs-item", "tabs-item"]);
+  expect(blockOf(tabs!.children[0]!)).toBe(item);
+  expect(blockOf(item!.children[0]!)).toBe(card);
+  // Its children are Comark's own, and the element is Comark's tuple.
+  expect(typeOf(tabs!.children[0]!)).toBe("block");
+  expect((item!.children[0] as Element).slice(2)).toEqual(card?.children);
 });
 
 test("a fence inside a code block is code, not a block", async () => {
@@ -66,6 +90,7 @@ test("a fence inside a code block is code, not a block", async () => {
       ["code", { class: "language-md" }, "::trail-card\n## Heron Lake\n::"],
     ],
   ]);
+  expect(blockOf(blocks[4]!.children[0]!)).toBeUndefined();
 });
 
 test("an unclosed fence read with `partial` is open", async () => {
@@ -148,21 +173,45 @@ test("`from` reads the node a renderer holds, with or without Comark's unwrappin
   const fence = '::trail-card{variant="outline"}\nBring water.\n::';
   const [read] = await adapter.read(fence);
   // Comark's default parse hands a renderer the block's only paragraph as bare text.
-  const unwrapped = (await createMarkdownParser()(fence)).nodes[0] as ComarkNode;
-  const kept = (await createMarkdownParser({ autoUnwrap: false })(fence)).nodes[0] as ComarkNode;
+  const unwrapped = freeze((await createMarkdownParser()(fence)).nodes[0] as Element);
+  const kept = freeze(
+    (await createMarkdownParser({ autoUnwrap: false })(fence)).nodes[0] as Element,
+  );
 
   expect(unwrapped).toEqual(["trail-card", { variant: "outline" }, "Bring water."]);
-  expect(adapter.from(unwrapped)).toEqual(read);
-  expect(adapter.from(kept)).toEqual(read);
+  const bareBlock = adapter.from(unwrapped);
+  expect(bareBlock.props).toEqual(read?.props);
+  // The children are the node's own, not wrapped in a paragraph: that is the reader's work.
+  expect(bareBlock.children).toEqual(["Bring water."]);
+  expect(adapter.from(kept).children).toEqual(read?.children);
+  expect(blockOf(unwrapped)).toBe(bareBlock);
 });
 
 test("`from` refuses a node that is not a component", () => {
-  expect(() => adapter.from(["p", {}, "Bring water."])).toThrow(
+  expect(() => adapter.from(freeze(["p", {}, "Bring water."]))).toThrow(
     "comark().from() takes a component node, not <p>.",
   );
 });
 
-test("maps the rest of Comark's tree to neutral nodes", async () => {
+test("a frozen tree is read without a write to it, in `from` and in a full read", async () => {
+  const parse = createMarkdownParser({ autoUnwrap: false, headingIds: false });
+  const tree = freeze((await parse(source)).nodes);
+  const first = (tree as Element[]).find((node) => node[0] === "trail-card")!;
+
+  const block = adapter.from(first);
+  expect(block.name).toBe("trail-card");
+  expect(blockOf(first)).toBe(block);
+  const Card = m.block("trail-card", {
+    props: { variant: m.string() },
+    fragments: { title: m.heading() },
+  });
+  expect(() => safeParse(Card, block)).not.toThrow();
+  for (const node of tree) expect(Object.isFrozen(node)).toBe(true);
+});
+
+// The shapes of Comark 0.10 that markshape reads, measured. A bump of `comark` that renames a tag
+// or an attribute fails here first, before the core reads a tree it no longer knows.
+test("gives the rest of Comark's tree as Comark builds it", async () => {
   const [block] = await adapter.read(
     [
       "::guide",
@@ -172,6 +221,9 @@ test("maps the rest of Comark's tree to neutral nodes", async () => {
       "1. Start",
       "",
       "> Stay on the path.",
+      "",
+      "> [!NOTE]",
+      "> Mind the ice.",
       "",
       "| Stat | Value |",
       "| :-- | --: |",
@@ -187,47 +239,35 @@ test("maps the rest of Comark's tree to neutral nodes", async () => {
       "next line",
       "",
       '<div class="note">Raw <b>HTML</b></div>',
+      "",
+      "<!-- aside -->",
       "::",
     ].join("\n"),
   );
+  const box = (checked: boolean): Element => [
+    "input",
+    {
+      class: "task-list-item-checkbox",
+      type: "checkbox",
+      ":disabled": "true",
+      ...(checked && { ":checked": "true" }),
+    },
+  ];
 
-  expect(block?.children).toEqual([
+  expect(bare(block?.children)).toEqual([
     [
       "ul",
-      {},
+      { class: "contains-task-list" },
+      ["li", { class: "task-list-item" }, ["p", {}, box(true), " Pack ", ["em", {}, "light"]]],
       [
         "li",
         { class: "task-list-item" },
-        [
-          "p",
-          {},
-          [
-            "input",
-            {
-              class: "task-list-item-checkbox",
-              type: "checkbox",
-              ":disabled": "true",
-              ":checked": "true",
-            },
-          ],
-          " ",
-          paragraph(text("Pack "), ["em", {}, text("light")]),
-        ],
-      ],
-      [
-        "li",
-        { class: "task-list-item" },
-        [
-          "p",
-          {},
-          ["input", { class: "task-list-item-checkbox", type: "checkbox", ":disabled": "true" }],
-          " ",
-          paragraph(text("Check "), ["del", {}, text("snow")], text(" "), ["code", {}, "ice"]),
-        ],
+        ["p", {}, box(false), " Check ", ["del", {}, "snow"], " ", ["code", {}, "ice"]],
       ],
     ],
     ["ol", {}, ["li", {}, paragraph(text("Start"))]],
     ["blockquote", {}, paragraph(text("Stay on the path."))],
+    ["blockquote", { as: "note" }, paragraph(text("Mind the ice."))],
     [
       "table",
       {},
@@ -254,7 +294,7 @@ test("maps the rest of Comark's tree to neutral nodes", async () => {
     ],
     [
       "pre",
-      { language: "ts", meta: "[trail.ts] {1,3-4} twoslash" },
+      { language: "ts", filename: "trail.ts", highlights: [1, 3, 4], meta: "twoslash" },
       ["code", { class: "language-ts" }, "const km = 8;"],
     ],
     ["hr", {}],
@@ -265,13 +305,35 @@ test("maps the rest of Comark's tree to neutral nodes", async () => {
       ["br", {}],
       text("next line"),
     ),
-    [null, { $: { html: 1 } }, '<div class="note">Raw <b>HTML</b></div>'],
+    [
+      "div",
+      { class: "note", $: { html: 1, block: 1 } },
+      "Raw ",
+      ["b", { $: { html: 1, block: 0 } }, "HTML"],
+    ],
+    [null, {}, " aside "],
+  ]);
+  // Only a component is a block: not a list, an alert or a raw HTML element.
+  expect(
+    block?.children.map((node) => [typeOf(node), blockOf(node)?.name]).filter(([, name]) => name),
+  ).toEqual([]);
+  expect(block?.children.map(typeOf)).toEqual([
+    "list",
+    "list",
+    "quote",
+    "block",
+    "table",
+    "code",
+    "rule",
+    "paragraph",
+    "html",
+    "html",
   ]);
   expect(await adapter.read(adapter.write(block!))).toContainEqual(block);
 });
 
 // The tree `@comark/plugin-shiki` leaves: one `span.line` per line, tokens inside, each line break in its line.
-const highlighted: ComarkNode = [
+const highlighted: Element = freeze([
   "diff",
   {},
   [
@@ -284,17 +346,14 @@ const highlighted: ComarkNode = [
       ["span", { class: "line highlight" }, ["span", { style: "color:#D73A49" }, "export"], " {};"],
     ],
   ],
-];
+]);
 
 test("reads the source of a code block a highlighter already processed", () => {
   const block = adapter.from(highlighted);
   const [code] = block.children;
 
-  expect(code).toEqual([
-    "pre",
-    { language: "ts", meta: "[src/a.ts] {2}" },
-    ["code", { class: "language-ts" }, "const a = 1;\nexport {};"],
-  ]);
+  // The tree is the highlighter's own, so a renderer finds the lines, the theme's `class` and `style`.
+  expect(code).toBe(highlighted[2]);
   expect(safeParse(m.block("diff", { fragments: { before: m.code() } }), block).output).toEqual({
     before: {
       lang: "ts",
@@ -304,8 +363,6 @@ test("reads the source of a code block a highlighter already processed", () => {
       value: "const a = 1;\nexport {};",
     },
   });
-  // The highlighted lines stay reachable for a renderer that draws them.
-  expect(code && sourceOf(code)).toBe(highlighted[2]);
 });
 
 test("an output leads back to the Comark element of each fragment, and an issue to its tag", async () => {
@@ -315,7 +372,7 @@ test("an output leads back to the Comark element of each fragment, and an issue 
   );
   const { output, issues } = safeParse(Diff, block!);
 
-  const tags = (nodes: m.Nodes): unknown[] => nodes.map((node) => sourceOf(node)?.[0]);
+  const tags = (nodes: m.Nodes): unknown[] => nodes.map((node) => (node as Element)[0]);
   expect(tags(m.nodesOf(output, "before"))).toEqual(["pre"]);
   expect(tags(m.nodesOf(output, "title"))).toEqual(["h2"]);
   expect(issues.map((issue) => [issue.code, issue.node])).toEqual([
@@ -382,7 +439,7 @@ test("names the path of a bound prop that is not in the data", async () => {
 });
 
 test("`from` resolves the bound props of a node with the renderer's data", () => {
-  const node: ComarkNode = ["card", { ":title": "data.trail.name", ":count": "2" }];
+  const node: Element = ["card", { ":title": "data.trail.name", ":count": "2" }];
 
   expect(adapter.from(node, { data: { data: { trail: { name: "Marmot Ridge" } } } }).props).toEqual(
     { title: "Marmot Ridge", count: 2 },
@@ -409,7 +466,7 @@ test("a binding whose data throws is unbound, `__proto__` stays a prop and an un
   const { proxy, revoke } = Proxy.revocable({}, {});
   revoke();
   const data = { data: { v: proxy, deep: proxy } };
-  const node: ComarkNode = [
+  const node: Element = [
     "card",
     {
       ":ink": "data.v",
@@ -430,30 +487,30 @@ test("a binding whose data throws is unbound, `__proto__` stays a prop and an un
   expect(() => safeParse(Card, block)).not.toThrow();
 });
 
-test("leads from the rest and from a nested block's output to their Comark elements", () => {
+test("an output holds the Comark elements it was read from, loose text bare", () => {
   const Mark = m.block("mark", { props: { at: m.string() }, fragments: { note: m.richText() } });
   const Shot = m.block("shot", { fragments: { marks: m.array(Mark), caption: m.richText() } });
   // A renderer holds the unwrapped form: the lone paragraph of a block is its bare text.
-  const node: ComarkNode = [
+  const node: Element = freeze([
     "shot",
     {},
     ["mark", { at: "x", bogus: "1" }, "Loose ", ["strong", {}, "text"]],
     ["p", {}, "A caption."],
     ["ul", {}, ["li", {}, "One"]],
-  ];
+  ]);
   const { output } = safeParse(Shot, adapter.from(node));
-  const tags = (nodes: m.Nodes): unknown[] => nodes.map((one) => sourceOf(one)?.[0]);
+  const tags = (nodes: m.Nodes): unknown[] => nodes.map((one) => (one as Element)[0]);
 
   expect(tags(m.nodesOf(output, "caption"))).toEqual(["p", "ul"]);
   expect(tags(output.caption ?? [])).toEqual(["p", "ul"]);
+  expect(m.nodesOf(output, "caption")).toEqual([node[3], node[4]]);
+  expect(m.nodesOf(output, "caption")[0]).toBe(node[3]);
   expect(tags(m.nodesOf(output, "marks"))).toEqual(["mark"]);
   const [mark] = output.marks ?? [];
-  // Loose text has no element of its own, so it is given as Comark holds it: with no paragraph.
+  // Loose text has no element of its own, so it stays as Comark holds it: with no paragraph.
   const note = m.nodesOf(mark!, "note");
-  expect(note.map((one) => sourceOf(one))).toEqual([undefined]);
-  expect(sourcesOf(note)).toEqual(["Loose ", ["strong", {}, "text"]]);
-  expect(sourcesOf(note)[1]).toBe(node[2]?.[3]);
-  expect(sourcesOf(output.caption ?? [])).toEqual([node[3], node[4]]);
+  expect(note).toEqual(["Loose ", ["strong", {}, "text"]]);
+  expect(note[1]).toBe((node[2] as Element)[3]);
 });
 
 test("gives the children Comark parsed, with a paragraph only where Comark keeps one", async () => {
@@ -461,8 +518,9 @@ test("gives the children Comark parsed, with a paragraph only where Comark keeps
   const parse = createMarkdownParser();
   const read = async (source: string): Promise<[unknown[], unknown[]]> => {
     const [node] = (await parse(source)).nodes;
-    const { output } = safeParse(Note, adapter.from(node as ComarkNode));
-    return [sourcesOf(output.note ?? []), (node as ComarkNode).slice(2)];
+    freeze(node);
+    const { output } = safeParse(Note, adapter.from(node as Element));
+    return [[...m.nodesOf(output, "note")], (node as Element).slice(2)];
   };
 
   const [loose, own] = await read(":::annotation\nNote **b**\n:::");
@@ -478,7 +536,7 @@ test("gives the children Comark parsed, with a paragraph only where Comark keeps
 
   // `read` parses with every paragraph kept, so the paragraph is an element of the tree it read.
   const [block] = await adapter.read(":::annotation\nNote **b**\n:::");
-  expect(sourcesOf(safeParse(Note, block!).output.note ?? [])).toEqual([["p", {}, ...own]]);
+  expect(m.nodesOf(safeParse(Note, block!).output, "note")).toEqual([["p", {}, ...own]]);
 });
 
 test("an unsafe bound value is a `prop-unsafe` issue and stays out of the output", async () => {
@@ -682,8 +740,8 @@ test("`write` puts a list or an object prop in the block's YAML props, and reads
       "::",
     ].join("\n"),
   );
-  expect(await adapter.read(written)).toEqual([block, inner]);
-  expect(await adapter.read(adapter.write((await adapter.read(written))[0]!))).toEqual([
+  expect(bare(await adapter.read(written))).toEqual([block, inner]);
+  expect(bare(await adapter.read(adapter.write((await adapter.read(written))[0]!)))).toEqual([
     block,
     inner,
   ]);
@@ -737,11 +795,14 @@ test("incremental streaming matches a fresh parse on every increment", async () 
     const got = await incremental.read(slice, { partial: true });
     const expected = await comark().read(slice, { partial: true });
     expect(got, `step ${i}`).toEqual(expected);
+    // The next parse reuses these nodes, so it must not need to write to them.
+    for (const block of got) freeze(block.children);
   }
 
-  // `sourceOf` still resolves on cached children from the committed prefix.
+  // The children kept from the committed prefix are Comark's nodes, and the block is their parent's.
   const finalBlocks = await incremental.read(full, { partial: true });
-  expect(sourceOf(finalBlocks[0]!.children[0]!)?.[0]).toBe("h2");
+  expect(blockOf(finalBlocks[0]!.children[0]!)).toBeUndefined();
+  expect(finalBlocks[0]!.children[0]).toEqual(["h2", {}, "Marmot Ridge"]);
 
   // A reference link definition arriving late falls back cleanly without stale output.
   const withRef = [
@@ -799,7 +860,7 @@ test("`whole` gives the file first, as one block with the front matter as props"
   });
   // The fence follows, and holds the children of its node in the page.
   expect(card?.name).toBe("trail-card");
-  expect(card?.children).toBe(file?.children[1]?.children);
+  expect(blockOf(file!.children[1]!)).toBe(card);
   expect(others).toEqual([]);
 });
 
