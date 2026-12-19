@@ -896,7 +896,7 @@ test("fix 3 github docs alert: an alert, a footnote and a Liquid tag are written
   expect(adapter.write(file("github-docs-alert.md", "article"))).toBe(source);
 });
 
-test.fails("G10 github docs alert: an alert is a block named by its kind (U3)", () => {
+test("G10 github docs alert: an alert is a block named by its kind (U3)", () => {
   const Note = m.block("note", { fragments: { body: m.richText() } });
   const Article = m.block("article", {
     fragments: {

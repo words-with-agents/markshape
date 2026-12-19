@@ -184,6 +184,27 @@ test("an alert, a footnote, a `{` and a heading's id are written back as they we
   expect(adapter.read(adapter.write(block!))).toEqual([block]);
 });
 
+test("an alert is a block named by its kind, and a plain quote stays a quote", () => {
+  const adapter = markdown({ name: "page" });
+  const source =
+    "> [!WARNING]\n> Back up first.\n>\n> - then upgrade\n\n> [!TIP]\n\n> Just a quote.\n";
+  const nodes = withoutLines(adapter.read(source)[0]?.children ?? []);
+
+  expect(nodes).toEqual([
+    {
+      type: "block",
+      attrs: { name: "warning" },
+      children: [
+        { type: "paragraph", children: [text("Back up first.")] },
+        { type: "list", attrs: { ordered: false }, children: [expect.anything()] },
+      ],
+    },
+    { type: "block", attrs: { name: "tip" }, children: [] },
+    { type: "quote", children: [{ type: "paragraph", children: [text("Just a quote.")] }] },
+  ]);
+  expect(adapter.write(adapter.read(source)[0]!)).toBe(source);
+});
+
 test("a heading's ` {#id}` is its `id`, not its text", () => {
   const read = (source: string): unknown =>
     withoutLines(markdown({ name: "page" }).read(source)[0]?.children ?? []);
