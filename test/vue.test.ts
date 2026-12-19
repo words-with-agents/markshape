@@ -9,6 +9,7 @@ import { renderToString } from "vue/server-renderer";
 import { z } from "zod";
 import * as m from "../src/index.ts";
 import type { Node } from "../src/types.ts";
+import { createMarkdownParser } from "comark";
 import { Nodes, propsOf } from "../src/vue.ts";
 import { nodes, plain } from "./fixtures/nodes.ts";
 import { TrailCard as TrailCardSchema } from "./fixtures/trail-card.ts";
@@ -138,4 +139,15 @@ test("propsOf declares the keys of every variant, none of them required", () => 
     until: { type: String, required: false },
     title: { type: String, required: false },
   });
+});
+
+test("shows raw HTML from a parsed page as text", async () => {
+  const { nodes: of } = await createMarkdownParser()(
+    "<div>raw</div>\n\n<!-- hidden -->\n\nHi <b>there</b>",
+  );
+  const html = await render(of);
+
+  expect(html).toContain("&lt;div>raw&lt;/div>");
+  expect(html).toContain("&lt;b>there&lt;/b>");
+  expect(html).not.toMatch(/<(div|b)>|hidden/);
 });

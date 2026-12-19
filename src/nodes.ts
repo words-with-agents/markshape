@@ -62,7 +62,8 @@ export function typeOf(node: Node): NodeType {
   if (typeof node === "string") return "text";
   if (node[0] === null || node[1].$?.html) return "html";
   if (node[0] === "blockquote" && node[1].as !== undefined) return "block";
-  return HTML_KINDS[node[0]] ?? "block";
+  // A component named `constructor` is not the one every object has.
+  return Object.hasOwn(HTML_KINDS, node[0]) ? HTML_KINDS[node[0]]! : "block";
 }
 
 // A node that sits inside a sentence: text, a comment, a mark, a link, or HTML that is not a block.
