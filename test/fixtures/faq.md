@@ -1,7 +1,3 @@
----
-title: Questions
----
-
 # Questions
 
 What people ask before a first hike.

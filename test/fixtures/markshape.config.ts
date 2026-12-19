@@ -10,10 +10,19 @@ const Question = m.block("question", {
   },
 });
 
+const Faq = m.block("faq", {
+  sections: ["questions"],
+  fragments: {
+    title: m.heading(m.text(), { depth: 1 }),
+    intro: m.paragraph(m.text()),
+    questions: m.array(Question),
+  },
+});
+
 export default m.defineConfig({
   blocks: [TrailCard],
   files: {
-    "faq.md": { schema: Question, split: "h2" },
+    "faq.md": Faq,
     "marmot-ridge.md": TrailCard,
     "skill.md": m.frontmatter({ name: m.string(), description: m.string() }),
   },

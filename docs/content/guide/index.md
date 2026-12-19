@@ -54,7 +54,7 @@ export type Trail = m.InferOutput<typeof TrailCard>;
 - **A writer.** [`write`](/guide/writing) turns data into Markdown that parses back to the same data.
 - **Streaming.** With [`partial`](/guide/streaming), a block a model is still writing renders what has arrived.
 
-An adapter says where a block sits in a file: a [Comark fence](/integrations/comark), a [plain Markdown file or section](/integrations/markdown), or [front matter alone](/integrations/frontmatter).
+An adapter says where a block sits in a file: a [Comark fence](/integrations/comark), a [plain Markdown file](/integrations/markdown), or [front matter alone](/integrations/frontmatter).
 
 ## When to use something else
 

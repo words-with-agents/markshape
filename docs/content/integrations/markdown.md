@@ -1,11 +1,11 @@
 ---
 title: Plain Markdown
-description: Read a whole Markdown file as one block, or every second-level section as a block, with a file and a line on each issue.
+description: Read a whole Markdown file as one block, or every section of it as a block, with a file and a line on each issue.
 navigation.order: 2
 icon: i-simple-icons-markdown
 ---
 
-Not every block is a fence. A trail page, a changelog entry or a FAQ is a plain Markdown file with a shape. The Markdown adapter reads a file as one block, or as one block per section. It has no peer dependency and `read` is synchronous.
+Not every block is a fence. A trail page, a changelog entry or a FAQ is a plain Markdown file with a shape. The Markdown adapter reads a file as one block. Its sections are read by the schema. It has no peer dependency and `read` is synchronous.
 
 ## A whole file
 
@@ -56,9 +56,9 @@ The schema is the one that checks the Comark fence. Only the adapter changed. `n
 
 Pass `{ file }` to `read` and every issue carries it. The adapter knows where each node starts, so an issue also has the `line` of the node with the problem, counted from the top of the file with the front matter included. An issue on a prop has the line where the block starts.
 
-## One block per section
+## Sections
 
-`split: "h2"` reads every `##` section as its own block. The heading starts the block and is its first node.
+A file is one block, and `sections` on its schema reads each heading of a depth as a block inside it, at any depth. The heading starts the section and is its first node.
 
 ```md [faq.md]
 # Questions
@@ -88,26 +88,30 @@ const Question = m.block("question", {
   },
 });
 
-const blocks = markdown({ name: "question", split: "h2" }).read(readFileSync("faq.md", "utf8"), {
-  file: "faq.md",
+const Faq = m.block("faq", {
+  sections: ["questions"],
+  fragments: {
+    title: m.heading(m.text(), { depth: 1 }),
+    intro: m.paragraph(m.text()),
+    questions: m.array(Question),
+  },
 });
 
-for (const block of blocks) {
-  const result = m.safeParse(Question, block);
-  console.log(block.line, result.output.question, result.issues.map((issue) => issue.message));
-}
+const [page] = markdown({ name: "faq" }).read(readFileSync("faq.md", "utf8"), { file: "faq.md" });
+const result = m.safeParse(Faq, page);
+
+console.log(result.output.questions?.map((question) => question.question));
+console.log(result.issues.map((issue) => `${issue.line}: ${issue.message}`));
 ```
 
 ```txt [Output]
-5 Do I need a map? []
-9 How long is the ridge? [
-  'question "How long is the ridge?": the paragraph "Longer in fog." fits no fragment. Remove it.'
+[ 'Do I need a map?', 'How long is the ridge?' ]
+[
+  '13: faq "Questions", question 2: the paragraph "Longer in fog." fits no fragment. Remove it.'
 ]
 ```
 
-The file gives two blocks, at lines 5 and 9. What comes before the first `##`, here the title and the intro, belongs to no block. The second question has a paragraph the schema has no fragment for, and its issue has `line: 13`.
-
-`"h2"` is the only value of `split`.
+The file is one block, and each `##` is a `question` inside it. The second question has a paragraph the schema has no fragment for, and its issue has `line: 13`.
 
 ## Write a file
 
@@ -124,7 +128,6 @@ m.write(TrailCard, data, { adapter: markdown({ name: "trail-card" }) });
 | Option | Type | What it does |
 | --- | --- | --- |
 | `name` | `string`, required | the name of every block the adapter returns |
-| `split` | `"h2"`, optional | one block per `##` section, not one per file |
 
 `read(source, options?)` takes `file`, the path that goes on each issue, and `blocks`, the schemas whose [`m.richText()` props](/guide/schemas#markdown-in-a-prop) it parses as Markdown. With `whole`, the schema of the file, the block has the name of that schema, which is how the [command](/integrations/cli#the-config) calls any adapter.
 

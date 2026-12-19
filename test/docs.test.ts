@@ -696,11 +696,19 @@ test("a title and meta label a block for an editor", () => {
   ).toHaveLength(1);
 });
 
-test("split reads one block per section", () => {
+test("sections read each `##` of a file as a block", () => {
   const Question = m.block("question", {
     fragments: {
       question: m.heading(m.text(), { depth: 2 }),
       answer: m.pipe(m.paragraph(), m.maxWords(12)),
+    },
+  });
+  const Faq = m.block("faq", {
+    sections: ["questions"],
+    fragments: {
+      title: m.heading(m.text(), { depth: 1 }),
+      intro: m.paragraph(m.text()),
+      questions: m.array(Question),
     },
   });
   const faq = `# Questions
@@ -717,32 +725,18 @@ About four hours.
 
 Longer in fog.
 `;
-  const blocks = markdown({ name: "question", split: "h2" }).read(faq, { file: "faq.md" });
-  const results = blocks.map((block) => m.safeParse(Question, block));
+  const [page] = markdown({ name: "faq" }).read(faq, { file: "faq.md" });
+  const result = m.safeParse(Faq, page!);
 
-  expect(blocks.map((block) => [block.name, block.line, block.props])).toEqual([
-    ["question", 5, {}],
-    ["question", 9, {}],
-  ]);
-  expect(results.map((result) => result.output.question)).toEqual([
+  expect(result.output.questions?.map((question) => question.question)).toEqual([
     "Do I need a map?",
     "How long is the ridge?",
   ]);
-  expect(results[1]?.issues).toEqual([
-    {
-      code: "content-unexpected",
-      message:
-        'question "How long is the ridge?": the paragraph "Longer in fog." fits no fragment. Remove it.',
-      path: [],
-      block: "question",
-      label: "How long is the ridge?",
-      where: "",
-      problem: 'the paragraph "Longer in fog." fits no fragment.',
-      fix: "Remove it.",
-      node: { type: "paragraph" },
-      file: "faq.md",
-      line: 13,
-    },
+  expect(result.issues.map((issue) => [issue.message, issue.line])).toEqual([
+    [
+      'faq "Questions", question 2: the paragraph "Longer in fog." fits no fragment. Remove it.',
+      13,
+    ],
   ]);
 });
 

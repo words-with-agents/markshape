@@ -53,9 +53,9 @@ function instructions(config: Loaded, names: readonly string[]): string {
   // A fence is written with its colons; a whole file or a section is plain Markdown.
   const all = [
     ...config.blocks.map((schema) => ({ schema, adapter: undefined })),
-    ...config.files.map(({ schema, split }) => ({
+    ...config.files.map(({ schema }) => ({
       schema,
-      adapter: markdown({ name: schema.name, ...(split && { split }) }),
+      adapter: markdown({ name: schema.name }),
     })),
   ];
   const known = [...new Set(all.map(({ schema }) => schema.name))];

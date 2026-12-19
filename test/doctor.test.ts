@@ -108,12 +108,21 @@ describe("markshape/doctor", () => {
         markshape({
           config: {
             files: {
-              "docs/faq.md": {
-                schema: m.block("question", {
-                  fragments: { title: m.heading(m.text(), { depth: 2 }), answer: m.richText() },
-                }),
-                split: "h2",
-              },
+              "docs/faq.md": m.block("faq", {
+                sections: ["questions"],
+                fragments: {
+                  title: m.heading(m.text(), { depth: 1 }),
+                  intro: m.paragraph(m.text()),
+                  questions: m.array(
+                    m.block("question", {
+                      fragments: {
+                        title: m.heading(m.text(), { depth: 2 }),
+                        answer: m.richText(),
+                      },
+                    }),
+                  ),
+                },
+              }),
             },
           },
         }),

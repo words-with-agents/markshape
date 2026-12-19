@@ -568,5 +568,5 @@ export async function preParseComark(source: string): Promise<Block[]> {
 }
 
 export function preParseMarkdown(source: string): Block[] {
-  return markdown({ name: "trail-card", split: "h2" }).read(source);
+  return markdown({ name: "trail-card" }).read(source);
 }

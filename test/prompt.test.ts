@@ -155,7 +155,7 @@ test("prints a placeholder example from the atoms when a block has none", () => 
 test("defineConfig returns the config it is given", () => {
   const config = {
     blocks: [TrailCard],
-    files: { "trails/*.md": TrailCard, "CHANGELOG.md": { schema: Summary, split: "h2" as const } },
+    files: { "trails/*.md": TrailCard, "CHANGELOG.md": Summary },
   };
 
   expect(m.defineConfig(config)).toBe(config);

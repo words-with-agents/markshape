@@ -35,7 +35,7 @@ describe("markshape [...globs]", () => {
 
     expect(stdout).toBe(
       [
-        "✖ 5 errors in 4 files, 6 blocks",
+        "✖ 5 errors in 4 files, 5 blocks",
         "",
         'error prop-unknown  marmot-ridge.md:1  trail-card "Marmot Ridge", stars: the block has no such prop. Remove it, or use one of href, variant.',
         'error prop-unknown  skill.md:1  frontmatter "Trail notes", tags: the block has no such prop. Remove it, or use one of name, description.',
@@ -49,10 +49,10 @@ describe("markshape [...globs]", () => {
   });
 
   test("exits 0 when the files it was given have no issue", () => {
-    // One block per `##` section, and the two fences of the Comark file are not in the glob.
+    // The questions are the sections of one block, and the two fences of the Comark file are not in the glob.
     expect(run(fixtures, "faq.md")).toEqual({
       status: 0,
-      stdout: "✔ no problems in 1 file, 2 blocks\n",
+      stdout: "✔ no problems in 1 file, 1 block\n",
     });
   });
 
@@ -150,7 +150,7 @@ describe("markshape [...globs]", () => {
       "a file rule that is not a schema",
       { "markshape.config.ts": 'export default { files: { "*.md": "route-guide" } };\n' },
       () =>
-        'markshape: failed. `files["*.md"]` in markshape.config.ts is not a schema.\nfix: Give it a schema, `{ schema, split: "h2" }` for one block per section, or `{ schema, adapter }` for another adapter.\n',
+        'markshape: failed. `files["*.md"]` in markshape.config.ts is not a schema.\nfix: Give it a schema or `{ schema, adapter }` for another adapter. `split` was removed: read sections with `sections` on the schema.\n',
     ],
     [
       "an adapter that is not one",
@@ -312,7 +312,7 @@ describe("markshape prompt", () => {
 
     expect(stdout).toContain(trailCard.join("\n"));
     expect(stdout).toContain(
-      "### `question`\nFragments, in this order: level 2 heading (`title`), body (`answer`).",
+      "### `faq`\nFragments, in this order: level 1 heading (`title`), paragraph (`intro`), any number of `question` sections, each opened by its level 2 heading (`questions`).\nInside each `question` section:\nFragments, in this order: level 2 heading (`title`), body (`answer`).",
     );
     expect(stdout).toContain("### `frontmatter`\nProps: `name` (text), `description` (text).");
     expect(status).toBe(0);
@@ -322,7 +322,7 @@ describe("markshape prompt", () => {
     expect(run(fixtures, "prompt", "trail-map", "--format", "agent")).toEqual({
       status: 2,
       stdout:
-        "markshape prompt: failed. markshape.config.ts has no schema named trail-map.\nfix: Pass one of: trail-card, question, frontmatter.\n",
+        "markshape prompt: failed. markshape.config.ts has no schema named trail-map.\nfix: Pass one of: trail-card, faq, frontmatter.\n",
     });
   });
 });
