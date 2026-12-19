@@ -93,6 +93,9 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
 
 type Definitions = Map<string, Definition>;
 
+// The first line of a GitHub alert.
+const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\n|$)/i;
+
 function definitions(root: Root): Definitions {
   const found: Definitions = new Map();
   const walk = (parent: Parent): void => {
@@ -170,8 +173,26 @@ function convertOne(node: MdastNodes, defs: Definitions, offset: number): Node[]
           line,
         },
       ];
-    case "blockquote":
-      return [{ type: "quote", children, line }];
+    case "blockquote": {
+      // `> [!NOTE]` opens a GitHub alert: a block named by its kind, with the rest of the quote.
+      const [paragraph, ...rest] = children;
+      const [first, ...lead] = paragraph?.children ?? [];
+      const kind = first?.type === "text" && ALERT.exec(first.value ?? "");
+      if (!kind) return [{ type: "quote", children, line }];
+      const value = first?.value?.slice(kind[0].length);
+      const head: Node[] =
+        value || lead.length > 0
+          ? [{ ...paragraph, type: "paragraph", children: [{ ...first, value }, ...lead] }]
+          : [];
+      return [
+        {
+          type: "block",
+          attrs: { name: kind[1]?.toLowerCase() },
+          children: [...head, ...rest],
+          line,
+        },
+      ];
+    }
     case "thematicBreak":
       return [{ type: "rule", line }];
     case "html":
