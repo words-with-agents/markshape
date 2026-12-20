@@ -1,9 +1,12 @@
 // `block`, `variant` and `frontmatter`: the schema of a whole component.
+import { richText } from "./atoms.ts";
+import { own } from "./attrs.ts";
 import {
   byFragment,
   sectionDepth,
   variantOptions,
   view,
+  type Action,
   type BlockFailed,
   type BlockOutput,
   type BlockSchema,
@@ -12,10 +15,10 @@ import {
   type Shape,
   type Variant,
 } from "./model.ts";
-import { richText } from "./atoms.ts";
 import { readBlock } from "./parse.ts";
-import type { Action } from "./model.ts";
 import type { StandardResult } from "./standard.ts";
+
+const EMPTY_RECORD: Readonly<Record<string, never>> = /* @__PURE__ */ Object.freeze({});
 
 /**
  * A block whose shape depends on one prop, which each shape gives as a picklist, or on one
@@ -26,11 +29,13 @@ export function variant<const K extends string, const Shapes extends readonly Sh
   key: K,
   shapes: Shapes,
 ): Variant<K, Shapes> {
-  for (const shape of byFragment({ kind: "variant", key, shapes }) ? [] : shapes) {
-    if (variantOptions(shape, key).length === 0) {
-      throw new TypeError(
-        `Every shape of a variant on "${key}" needs props.${key} to be a picklist.`,
-      );
+  if (!byFragment({ kind: "variant", key, shapes })) {
+    for (const shape of shapes) {
+      if (variantOptions(shape, key).length === 0) {
+        throw new TypeError(
+          `Every shape of a variant on "${key}" needs props.${key} to be a picklist.`,
+        );
+      }
     }
   }
   return Object.freeze({ kind: "variant", key, shapes });
@@ -60,31 +65,29 @@ export function frontmatter<P extends Record<string, Prop>>(
   }) as BlockSchema<"frontmatter", RecordOutput<P>>;
 }
 
-const EMPTY_RECORD: Readonly<Record<string, never>> = /* @__PURE__ */ Object.freeze({});
-
 function define<N extends string>(
   name: N,
   type: BlockSchema["type"],
   shape: Shape | Variant,
 ): BlockSchema<N> {
-  const variants = isVariant(shape) ? shape : undefined;
-  const plain: Shape = isVariant(shape) ? {} : shape;
+  const variants = "shapes" in shape ? shape : undefined;
+  const plain: Shape = variants ? {} : (shape as Shape);
   for (const one of variants ? variants.shapes : [plain]) {
-    const props = one.props;
-    const fragments = one.fragments;
+    const { props, fragments } = one;
     if (props && fragments === undefined && Object.hasOwn(props, "body")) {
       throw new TypeError(
         `${name} has a prop named "body", which is where the content of a block with no fragments goes. Rename the prop, or write fragments: {} for a block that takes no content.`,
       );
     }
     for (const key of one.slots ?? []) {
-      if (fragments && Object.hasOwn(fragments, key) && !one.sections?.includes(key)) continue;
-      throw new TypeError(
-        `${name} lists "${key}" in slots, which takes the names of fragments that are not sections. Add the fragment, or remove the name.`,
-      );
+      if (!fragments || !Object.hasOwn(fragments, key) || one.sections?.includes(key)) {
+        throw new TypeError(
+          `${name} lists "${key}" in slots, which takes the names of fragments that are not sections. Add the fragment, or remove the name.`,
+        );
+      }
     }
     for (const key of one.sections ?? []) {
-      const fragment = fragments && Object.hasOwn(fragments, key) ? fragments[key] : undefined;
+      const fragment = own(fragments, key);
       const read = fragment && view(fragment).schema;
       if (!read) {
         throw new TypeError(
@@ -99,12 +102,13 @@ function define<N extends string>(
       }
     }
     // The output is one flat object, so a name on both sides would hide one of the two values.
-    if (!props || !fragments) continue;
-    for (const key in props) {
-      if (Object.hasOwn(props, key) && Object.hasOwn(fragments, key)) {
-        throw new TypeError(
-          `${name} uses "${key}" for a prop and a fragment. Rename one: both land in the same object.`,
-        );
+    if (props && fragments) {
+      for (const key of Object.keys(props)) {
+        if (Object.hasOwn(fragments, key)) {
+          throw new TypeError(
+            `${name} uses "${key}" for a prop and a fragment. Rename one: both land in the same object.`,
+          );
+        }
       }
     }
   }
@@ -113,17 +117,17 @@ function define<N extends string>(
     kind: "block",
     type,
     name,
-    ...(plain.title === undefined ? {} : { title: plain.title }),
-    ...(plain.description === undefined ? {} : { description: plain.description }),
+    ...(plain.title !== undefined && { title: plain.title }),
+    ...(plain.description !== undefined && { description: plain.description }),
     props: plain.props ? Object.freeze({ ...plain.props }) : EMPTY_RECORD,
     fragments: variants ? EMPTY_RECORD : Object.freeze({ ...withBody(plain).fragments }),
-    ...(plain.slots === undefined ? {} : { slots: Object.freeze([...plain.slots]) }),
-    ...(plain.sections === undefined ? {} : { sections: Object.freeze([...plain.sections]) }),
-    ...(plain.example === undefined ? {} : { example: plain.example }),
-    ...(plain.loose === true ? { loose: true as const } : {}),
-    ...(variants
-      ? { variant: Object.freeze({ ...variants, shapes: variants.shapes.map(withBody) }) }
-      : {}),
+    ...(plain.slots !== undefined && { slots: Object.freeze([...plain.slots]) }),
+    ...(plain.sections !== undefined && { sections: Object.freeze([...plain.sections]) }),
+    ...(plain.example !== undefined && { example: plain.example }),
+    ...(plain.loose === true && { loose: true as const }),
+    ...(variants && {
+      variant: Object.freeze({ ...variants, shapes: variants.shapes.map(withBody) }),
+    }),
   });
 }
 
@@ -155,8 +159,4 @@ function seal<N extends string>(fields: Omit<BlockSchema<N>, "~standard">): Bloc
     }),
   });
   return schema;
-}
-
-function isVariant(shape: Shape | Variant): shape is Variant {
-  return "shapes" in shape;
 }
