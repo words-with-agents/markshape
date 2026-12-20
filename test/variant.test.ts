@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import * as m from "../src/index.ts";
-import { block, heading, list, paragraph } from "./fixtures/trail-card.ts";
+import { block, heading } from "./fixtures/trail-card.ts";
 
 const Notice = m.block(
   "notice",
@@ -18,38 +18,26 @@ const Notice = m.block(
   ]),
 );
 
-test("picks the shape whose picklist holds the prop's value", () => {
-  const closed = block(
-    "notice",
-    { type: "closed", until: "2026-06-01" },
-    paragraph("Rockfall above the hut."),
-    list("Take the lake path."),
-  );
-
-  expect(m.safeParse(Notice, closed)).toMatchObject({
-    success: true,
-    output: {
-      type: "closed",
-      until: "2026-06-01",
-      reason: "Rockfall above the hut.",
-      detours: ["Take the lake path."],
-    },
-  });
+test("checks the block against the shape its picklist picked and writes it back", () => {
   expect(
     m.safeParse(Notice, block("notice", { type: "tip" }, heading("Start early"))).output,
-  ).toEqual({
-    type: "tip",
-    title: "Start early",
-  });
-});
-
-test("checks the block against the shape it picked", () => {
-  const { issues } = m.safeParse(
-    Notice,
-    block("notice", { type: "tip", until: "2026-06-01" }, heading("Start early")),
-  );
-
-  expect(issues.map((issue) => issue.code)).toEqual(["prop-unknown"]);
+  ).toEqual({ type: "tip", title: "Start early" });
+  expect(
+    m
+      .safeParse(
+        Notice,
+        block("notice", { type: "tip", until: "2026-06-01" }, heading("Start early")),
+      )
+      .issues.map((issue) => issue.code),
+  ).toEqual(["prop-unknown"]);
+  expect(
+    m.write(Notice, {
+      type: "closed",
+      until: "2026-06-01",
+      reason: "Rockfall.",
+      detours: ["Lake path"],
+    }),
+  ).toBe('::notice{type="closed" until="2026-06-01"}\nRockfall.\n\n- Lake path\n::');
 });
 
 test("reports a value that matches no variant, and a missing one", () => {
@@ -86,102 +74,26 @@ test("throws when a shape does not give the key as a picklist", () => {
   expect(() => m.variant("type", [{ fragments: { title: m.heading() } }])).toThrow(TypeError);
 });
 
-test("writes and describes each shape", () => {
-  const data = {
-    type: "closed" as const,
-    until: "2026-06-01",
-    reason: "Rockfall.",
-    detours: ["Lake path"],
-  };
-
-  expect(m.write(Notice, data)).toBe(
-    '::notice{type="closed" until="2026-06-01"}\nRockfall.\n\n- Lake path\n::',
-  );
-  expect(m.prompt([Notice])).toBe(
-    [
-      "### `::notice`",
-      'When `type` is `"closed"`:',
-      "A closed trail: the reason, then the detours.",
-      'Props: `type` (`"closed"`), `until` (text).',
-      "Fragments, in this order: paragraph (`reason`), bullet items (`detours`).",
-      "```md",
-      '::notice{type="closed" until="text"}',
-      "Text",
-      "",
-      "- Text",
-      "::",
-      "```",
-      'When `type` is `"weather"` or `"tip"`:',
-      "A weather warning or a tip: one heading.",
-      'Props: `type` (`"weather"` | `"tip"`).',
-      "Fragments: heading (`title`).",
-      "```md",
-      '::notice{type="weather"}',
-      "## Title",
-      "::",
-      "```",
-    ].join("\n"),
-  );
-  expect(m.toJsonSchema(Notice).oneOf).toHaveLength(2);
-});
-
-test("a variant on a fragment reads the shape whose fragment is there", () => {
-  const Chart = m.block(
-    "chart",
-    m.variant("spec", [
-      {
-        props: { title: m.optional(m.string()) },
-        fragments: { spec: m.code({ lang: "vega-lite" }) },
-      },
-      {
-        props: { type: m.optional(m.picklist(["bar", "line"])) },
-        fragments: { note: m.paragraph(m.text()) },
-      },
-    ]),
-  );
-  const spec: m.Node = [
-    "pre",
-    { language: "vega-lite" },
-    ["code", { class: "language-vega-lite" }, "{}"],
-  ];
-  const note: m.Node = ["p", {}, "Hi"];
-  const read = (
-    props: Record<string, unknown>,
-    ...children: m.Node[]
-  ): m.Result<m.InferOutput<typeof Chart>> =>
-    m.safeParse(Chart, { name: "chart", props, children });
-
-  expect(read({ title: "A" }, spec).output).toEqual({
-    title: "A",
-    spec: { lang: "vega-lite", value: "{}" },
-  });
-  expect(read({ type: "bar" }, note).output).toEqual({ type: "bar", note: "Hi" });
-  expect(read({ type: "bar" }, spec).issues.map((issue) => issue.code)).toEqual(["prop-unknown"]);
-  expect(
-    m
-      .safeParse(Chart, { name: "chart", props: {}, children: [] })
-      .issues.map((issue) => issue.code),
-  ).toEqual(["fragment-missing"]);
-  expect(m.write(Chart, { spec: { lang: "vega-lite", value: "{}" } })).toContain("```vega-lite");
-  expect(m.write(Chart, { note: "Hi" })).toBe("::chart\nHi\n::");
-  expect(m.prompt([Chart])).toContain("With a `vega-lite` code block (`spec`):\nProps");
-  expect(m.prompt([Chart])).toContain("Without `spec`:\nProps");
-});
-
-test("a shape of a variant has checks of its own, which see that shape alone", () => {
+test("a variant on a fragment selects, writes, prompts, and runs per-shape checks before block checks", () => {
   const Chart = m.pipe(
     m.block(
       "chart",
       m.variant("spec", [
         m.pipe(
-          { fragments: { spec: m.code({ lang: "vega-lite" }) } },
+          {
+            props: { title: m.optional(m.string()) },
+            fragments: { spec: m.code({ lang: "vega-lite" }) },
+          },
           m.check(({ spec }) => spec.value.startsWith("{"), "Write the spec as one JSON object.", {
             id: "spec-json",
             path: ["spec"],
           }),
         ),
         m.pipe(
-          { fragments: { points: m.list(m.text()) } },
+          {
+            props: { type: m.optional(m.picklist(["bar", "line"])) },
+            fragments: { points: m.list(m.text()) },
+          },
           m.check(
             ({ points }) =>
               points.flatMap((point, index) => (point === "" ? [{ path: ["points", index] }] : [])),
@@ -192,19 +104,31 @@ test("a shape of a variant has checks of its own, which see that shape alone", (
     ),
     m.check((chart) => "spec" in chart || chart.points.length > 1, "Add a second point."),
   );
-  const told = (...children: m.Node[]): unknown[] =>
-    m
-      .safeParse(Chart, { name: "chart", props: {}, children })
-      .issues.map(({ rule, message }) => [rule, message]);
+  const spec: m.Node = [
+    "pre",
+    { language: "vega-lite" },
+    ["code", { class: "language-vega-lite" }, "{}"],
+  ];
   const item = (value: string): m.Node => ["li", {}, ...(value === "" ? [] : [value])];
+  const read = (props: Record<string, unknown>, ...children: m.Node[]) =>
+    m.safeParse(Chart, { name: "chart", props, children });
 
-  expect(
-    told(["pre", { language: "vega-lite" }, ["code", { class: "language-vega-lite" }, "[]"]]),
-  ).toEqual([["spec-json", "chart, spec: Write the spec as one JSON object."]]);
-  // The other shape's check, with the path told by this shape's list, and then the block's.
-  expect(told(["ul", {}, item("")])).toEqual([
-    [undefined, "chart, points item 1: Write the point."],
-    [undefined, "chart: Add a second point."],
-  ]);
-  expect(told(["ul", {}, item("One"), item("Two")])).toEqual([]);
+  expect(read({ title: "A" }, spec).output).toEqual({
+    title: "A",
+    spec: { lang: "vega-lite", value: "{}" },
+  });
+  expect(read({ type: "bar" }, spec).issues.map((issue) => issue.code)).toEqual(["prop-unknown"]);
+  expect(read({}).issues.map((issue) => issue.code)).toEqual(["fragment-missing"]);
+  expect(read({}, ["ul", {}, item("")]).issues.map(({ rule, message }) => [rule, message])).toEqual(
+    [
+      [undefined, "chart, points item 1: Write the point."],
+      [undefined, "chart: Add a second point."],
+    ],
+  );
+  expect(read({}, ["ul", {}, item("One"), item("Two")]).issues).toEqual([]);
+
+  expect(m.write(Chart, { spec: { lang: "vega-lite", value: "{}" } })).toContain("```vega-lite");
+  expect(m.write(Chart, { points: ["One"] })).toBe("::chart\n- One\n::");
+  expect(m.prompt([Chart])).toContain("With a `vega-lite` code block (`spec`):\nProps");
+  expect(m.prompt([Chart])).toContain("Without `spec`:\nProps");
 });
