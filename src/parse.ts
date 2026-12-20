@@ -259,24 +259,20 @@ function pickShape(
   return undefined;
 }
 
-/** The props of a block as its adapter gave them. */
 interface Written {
   readonly props: ReadonlyMap<string, unknown>;
   readonly unbound: ReadonlyMap<string, unknown>;
   readonly unsafe: ReadonlyMap<string, unknown>;
-  /** The props written as a binding to a path. */
   readonly bound: ReadonlyMap<string, unknown>;
-  /** The attribute names in source order, a bound one with its colon. */
   readonly written: readonly string[] | undefined;
 }
 
-/** The `missing` of a pipe: the sentence and the rule of the issue when the value is missing. */
 function ownMissing(atom: AtomView): { fix?: string; rule?: string } {
   const actions: readonly ActionView[] = atom.pipe ?? [];
   const own = actions.find((action) => action.type === "missing");
   return {
     ...(typeof own?.fix === "string" ? { fix: own.fix } : {}),
-    ...(own?.id === undefined ? {} : { rule: own.id }),
+    ...(own?.id !== undefined && { rule: own.id }),
   };
 }
 
@@ -289,145 +285,124 @@ function readProps(
   report: Emit,
 ): void {
   const known = shape.props;
-  // Issues are told in the order the props are written, so each is kept with its prop until the end.
-  let found: [key: string, parts: Parameters<Emit>][] | undefined;
+  // Collect per-prop issues so they can be reported in source order.
+  const found: [key: string, parts: Parameters<Emit>][] = [];
   let current = "";
   const propPlace = (): Place => ({ path: [current], words: current });
   const emit: Emit = (code, place, problem, fix, received, more) => {
-    found ??= [];
     found.push([current, [code, resolvePlace(place), problem, fix, received, more]]);
   };
   const missing = (key: string, atom?: AtomView): void => {
     if (partial) return addPending(key);
     const { fix, rule } = atom ? ownMissing(atom) : {};
-    emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, {
-      rule,
-    });
+    emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, { rule });
   };
 
-  if (unbound.size > 0) {
-    for (const [key, path] of unbound) {
-      current = key;
-      // A binding that names nothing would render as its own path, or as nothing at all.
-      emit(
-        "prop-unbound",
-        propPlace,
-        `\`:${key}\` points at ${String(path)}, which is not in the data.`,
-        `Fix the path, or write ${key}="…" with the value.`,
-        path,
-      );
-    }
+  for (const [key, path] of unbound) {
+    current = key;
+    emit(
+      "prop-unbound",
+      propPlace,
+      `\`:${key}\` points at ${String(path)}, which is not in the data.`,
+      `Fix the path, or write ${key}="…" with the value.`,
+      path,
+    );
   }
 
-  if (unsafe.size > 0) {
-    for (const [key, value] of unsafe) {
-      current = key;
-      // Without the adapter's note of how it was written, the value came from a binding.
-      const fixed = written?.includes(key) === true && !written.includes(`:${key}`);
-      // The adapter left the value out, as a page would, so the prop reads what else was written.
-      emit(
-        "prop-unsafe",
-        propPlace,
-        `\`${fixed ? "" : ":"}${key}\` ${fixed ? "is" : "gives"} ${quoted(value)}, which Comark leaves out as unsafe.`,
-        `${fixed ? "Write" : "Bind"} an http or https URL, or a path.`,
-        value,
-      );
-    }
+  for (const [key, value] of unsafe) {
+    current = key;
+    const fixed = written?.includes(key) === true && !written.includes(`:${key}`);
+    emit(
+      "prop-unsafe",
+      propPlace,
+      `\`${fixed ? "" : ":"}${key}\` ${fixed ? "is" : "gives"} ${quoted(value)}, which Comark leaves out as unsafe.`,
+      `${fixed ? "Write" : "Bind"} an http or https URL, or a path.`,
+      value,
+    );
   }
 
-  if (known) {
-    for (const key in known) {
-      if (!Object.hasOwn(known, key)) continue;
-      const prop = known[key];
-      if (!prop) continue;
-      current = key;
-      const raw = props.get(key);
-      if (unbound.size > 0 && unbound.has(key)) continue;
-      // Refused and written nowhere else: that issue says it, and the prop is not also missing.
-      if (unsafe.size > 0 && unsafe.has(key) && raw === undefined) continue;
-      if (raw === UNREADABLE) {
+  for (const [key, prop] of Object.entries(known ?? {})) {
+    current = key;
+    const raw = props.get(key);
+    if (unbound.has(key) || (unsafe.has(key) && raw === undefined)) continue;
+    if (raw === UNREADABLE) {
+      emit("prop-invalid", propPlace, "its value cannot be read.", "Write the value in the block.");
+      continue;
+    }
+    if (isStandardSchema(prop)) {
+      let result: ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined;
+      try {
+        result = prop["~standard"].validate(raw);
+      } catch {
+        // Another library's validator met an unreadable value such as a revoked proxy.
+      }
+      if (result === undefined) {
         emit(
           "prop-invalid",
           propPlace,
-          "its value cannot be read.",
-          "Write the value in the block.",
+          "its validator threw.",
+          "Write a value the validator can read.",
         );
-        continue;
-      }
-      if (isStandardSchema(prop)) {
-        const result = validated(prop, raw);
-        if (result === undefined) {
-          emit(
-            "prop-invalid",
-            propPlace,
-            "its validator threw.",
-            "Write a value the validator can read.",
-          );
-        } else if (isPromiseLike(result)) {
-          emit(
-            "prop-invalid",
-            propPlace,
-            "its validator is async, and a block is read in one go.",
-            "Use a validator that is not async.",
-          );
-        } else if (result.issues) {
-          const [first] = result.issues;
-          const reason = first?.message ?? "the validator refused it";
-          if (raw === undefined) missing(key);
-          else {
-            const inner = inside(propPlace(), raw, first?.path ?? []);
-            emit(
-              "prop-invalid",
-              inner.place,
-              inner.value === undefined
-                ? sentence(reason)
-                : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${sentence(reason)}`,
-              undefined,
-              inner.value,
-            );
-          }
-        } else if (result.value !== undefined) {
-          output[key] = result.value;
-        }
-        continue;
-      }
-      const atom = view(prop);
-      if (raw === undefined || raw === null) {
-        if (atom.optional) {
-          if (atom.fallback !== undefined) output[key] = atom.fallback;
-        } else if (atom.type !== "array") missing(key, atom);
-        // A list that is not written is an empty one, and its limits count it as that.
-        else if (!atom.pipe || runPipe(atom, [], propPlace, partial ? () => {} : emit)) {
-          output[key] = [];
-        } else if (partial) addPending(key);
-        continue;
-      }
-      if (atom.type === "bound" && !bound.has(key)) {
+      } else if (isPromiseLike(result)) {
         emit(
-          "prop-literal",
+          "prop-invalid",
           propPlace,
-          `${quoted(raw)} is written as a value, and the prop takes a binding.`,
-          `Write :${key}="…" with a path into the data, such as frontmatter.${key}.`,
-          raw,
+          "its validator is async, and a block is read in one go.",
+          "Use a validator that is not async.",
         );
-        continue;
+      } else if (result.issues) {
+        const [first] = result.issues;
+        const reason = first?.message ?? "the validator refused it";
+        if (raw === undefined) missing(key);
+        else {
+          const inner = inside(propPlace(), raw, first?.path ?? []);
+          const end = ENDS_SENTENCE.test(reason) ? reason : `${reason}.`;
+          emit(
+            "prop-invalid",
+            inner.place,
+            inner.value === undefined
+              ? end
+              : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${end}`,
+            undefined,
+            inner.value,
+          );
+        }
+      } else if (result.value !== undefined) {
+        output[key] = result.value;
       }
-      const value = readScalar(atom, raw, propPlace, emit, "prop-invalid");
-      if (
-        value !== undefined &&
-        (!atom.pipe || runPipe(atom, value, propPlace, emit, textOf(raw)))
-      ) {
-        output[key] = value;
-      }
+      continue;
+    }
+    const atom = view(prop);
+    if (raw === undefined || raw === null) {
+      if (atom.optional) {
+        if (atom.fallback !== undefined) output[key] = atom.fallback;
+      } else if (atom.type !== "array") missing(key, atom);
+      else if (!atom.pipe || runPipe(atom, [], propPlace, partial ? () => {} : emit))
+        output[key] = [];
+      else if (partial) addPending(key);
+      continue;
+    }
+    if (atom.type === "bound" && !bound.has(key)) {
+      emit(
+        "prop-literal",
+        propPlace,
+        `${quoted(raw)} is written as a value, and the prop takes a binding.`,
+        `Write :${key}="…" with a path into the data, such as frontmatter.${key}.`,
+        raw,
+      );
+      continue;
+    }
+    const value = readScalar(atom, raw, propPlace, emit, "prop-invalid");
+    if (value !== undefined && (!atom.pipe || runPipe(atom, value, propPlace, emit, textOf(raw)))) {
+      output[key] = value;
     }
   }
 
-  if (props.size > 0 && shape.loose !== true) {
-    let names: string[] | undefined;
+  if (shape.loose !== true) {
+    const names = known ? Object.keys(known) : [];
     for (const key of props.keys()) {
       if ((known && Object.hasOwn(known, key)) || PASS_THROUGH.test(key)) continue;
       current = key;
-      names ??= known ? Object.keys(known) : [];
       const near = nearest(key, names);
       emit(
         "prop-unknown",
@@ -442,13 +417,7 @@ function readProps(
     }
   }
 
-  if (!found || found.length === 0) return;
-  if (found.length === 1) {
-    const first = found[0];
-    if (first) report(...first[1]);
-    return;
-  }
-  // A prop that is not written, which can only be missing, comes after the written ones.
+  if (found.length === 0) return;
   const order = written?.map((name) => name.replace(/^:/, "")) ?? [
     ...props.keys(),
     ...unbound.keys(),
@@ -458,28 +427,13 @@ function readProps(
     const index = order.indexOf(key);
     return index < 0 ? order.length : index;
   };
-  // `sort` is stable, so the issues of one prop, and the missing props, keep the order they were found in.
   for (const [, parts] of found.sort(([a], [b]) => rank(a) - rank(b))) report(...parts);
 }
 
-/** The text a value was read from, for a check that needs to tell `+5` from `5`. */
 function textOf(raw: unknown): string | undefined {
   return typeof raw === "string" ? raw : undefined;
 }
 
-function validated(
-  prop: StandardSchemaV1,
-  raw: unknown,
-): ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined {
-  try {
-    return prop["~standard"].validate(raw);
-  } catch {
-    // Another library's validator met a value it cannot read, such as a revoked proxy.
-    return undefined;
-  }
-}
-
-/** Where a validator's issue is under its prop, as `links item 2, to`, and the value it found there. */
 function inside(
   prop: Place,
   raw: unknown,
@@ -493,16 +447,11 @@ function inside(
       place = at(place, key, `${place.words} item ${key + 1}`);
       value = value[key];
     } else {
-      // A validator names a key of a `Map` or a symbol too: both read as the text of the key.
       place = at(place, String(key), `${place.words}, ${String(key)}`);
       value = entriesOf(value).get(String(key));
     }
   }
   return { place, value };
-}
-
-function sentence(text: string): string {
-  return ENDS_SENTENCE.test(text) ? text : `${text}.`;
 }
 
 function readScalar(
