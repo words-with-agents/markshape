@@ -6,15 +6,14 @@ navigation.group: Tasks
 icon: i-lucide-scroll-text
 ---
 
-`m.prompt(blocks)` returns Markdown that tells an agent how to write each block.
+`m.prompt(blocks)` returns Markdown instructing an agent how to write each block: its `description`, `title`, props, fragments with limits, [`m.meta`](/guide/schemas#labels-for-an-editor) labels, and an example.
 
 ```ts [prompt.ts]
 import * as m from "markshape";
 import { Hut } from "./hut.ts";
 import { TrailCard } from "./trail-card.ts";
 
-const blocks = [TrailCard, Hut];
-console.log(m.prompt(blocks));
+console.log(m.prompt([TrailCard, Hut]));
 ```
 
 ````txt [Output]
@@ -29,26 +28,13 @@ Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: valu
 - Distance: **8** km
 ::
 ```
-
-### `::hut`
-Props: `beds` (number).
-Fragments, in this order: level 2 heading (`title`), paragraph of up to 5 words (`intro`), numbered items (`steps`), optional table with the columns `item`, `grams` (`gear`), optional `ts` code block (`src`).
-```md
-::hut{:beds="1"}
-## Title
-
-Text
-
-1. Text
-::
-```
 ````
 
-Each section has the block's `description`, one line for the props, one for the fragments, and the example. A block with no `example` gets a placeholder built from its atoms: the first option of a picklist, the `placeholder` of a [`m.meta`](/guide/schemas#labels-for-an-editor) or a short word for a text, `1` for a number, and one item of each list. Optional props and fragments are left out, and a `regex`, a `check` or a limit may not be met, because only an `example` is parsed before it is printed. Limits from `m.pipe` are in the text: `1 to 4 bullet items`, `paragraph of up to 5 words`. A block with no description leaves that line out. A block with a `title` has it after its name, and a prop or a fragment with [`m.meta`](/guide/schemas#labels-for-an-editor) gets a line of its own with its title, its description and its examples.
+A block without an `example` prints a placeholder built from its atoms (first picklist option, `meta.placeholder`, `1` for numbers, one item per list, omitting optionals). Placeholders satisfy atom types but may not meet custom checks or limits.
 
 ## Add an example
 
-Give the schema an `example`, written as data of its output type. `m.prompt` writes it as Markdown with [`m.write`](/guide/writing).
+Add `example` as typed data on the schema; `m.prompt` formats it with [`m.write`](/guide/writing) and validates it immediately, throwing if it breaks the schema:
 
 ```ts [trail-card.ts]
 export const TrailCard = m.block("trail-card", {
@@ -57,62 +43,34 @@ export const TrailCard = m.block("trail-card", {
     href: "/routes/marmot-ridge",
     variant: "outline",
     title: "Marmot Ridge",
-    stats: [
-      {
-        label: "Distance",
-        value: [["strong", {}, "8"], " km"],
-      },
-    ],
+    stats: [{ label: "Distance", value: [["strong", {}, "8"], " km"] }],
     body: [],
   },
 });
 ```
 
-`m.prompt` parses every example when you call it, and throws when one breaks its own schema. An agent never reads an example that fails the check.
-
 ```txt
 The example of short does not parse. short "Too long", title: it has 8 characters and the limit is 3. Remove 5.
 ```
 
-## Print some blocks
+## Filter and format
 
-`only` takes block names.
-
-```ts
-m.prompt(blocks, { only: ["trail-card"] });
-```
-
-## Blocks that are files
-
-By default the heading and the example use Comark fence syntax. Pass an adapter and both follow it. With the [Markdown adapter](/integrations/markdown) the heading is the plain name and the example is a file with front matter:
+Pass `only` to print named blocks, or `adapter` to change the heading and example syntax (e.g. front matter for whole files with [`markdown()`](/integrations/markdown)):
 
 ```ts
 import { markdown } from "markshape/markdown";
 
+m.prompt(blocks, { only: ["trail-card"] });
 m.prompt(blocks, { only: ["trail-card"], adapter: markdown({ name: "trail-card" }) });
 ```
 
-````txt [Output]
-### `trail-card`
-Trail name, then one stat per line as Label: value.
-Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).
-Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
-```md
----
-href: /routes/marmot-ridge
-variant: outline
----
+## Blocks that are files
 
-## Marmot Ridge
-
-- Distance: **8** km
-
-```
-````
+With `markdown({ name: "trail-card" })`, the heading uses `trail-card` instead of `::trail-card` and the example uses YAML front matter instead of a fence.
 
 ## Variants
 
-A block made with [`m.variant`](/guide/schemas#variants) gets one group of lines per shape.
+A [`m.variant`](/guide/schemas#variants) block prints one `When <key> is ...:` section per shape with its own props, fragments and example:
 
 ````txt [Output]
 ### `::notice`
@@ -125,15 +83,6 @@ Fragments, in this order: paragraph (`reason`), bullet items (`detours`).
 Text
 
 - Text
-::
-```
-When `type` is `"weather"` or `"tip"`:
-A weather warning or a tip: one heading.
-Props: `type` (`"weather"` | `"tip"`).
-Fragments: heading (`title`).
-```md
-::notice{type="weather"}
-## Title
 ::
 ```
 ````

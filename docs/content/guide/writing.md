@@ -6,31 +6,18 @@ navigation.group: Tasks
 icon: i-lucide-pen-line
 ---
 
-`m.write(schema, data)` is the reverse of `safeParse`. It takes data of the schema's output type and returns Markdown that parses back to the same data. Here a script reads a card, adds a stat and writes it back.
+`m.write(schema, data)` is the reverse of `safeParse`: it takes `m.InferInput<typeof Schema>` (output data, accepting plain node arrays such as `body: []` for `m.richText()`) and writes Markdown in schema order that parses back to the same data, omitting props equal to their fallback.
 
 ```ts [write.ts]
 import * as m from "markshape";
 import { comark } from "markshape/comark";
 import { TrailCard, type Trail } from "./trail-card.ts";
 
-const [block] = await comark().read(`::trail-card{variant="outline" href="/routes/marmot-ridge"}
-## Marmot Ridge
-
-Download [the map](/maps/marmot.pdf) before you lose signal.
-
-- Distance: **8** km
-- Climb: 320 m
-::`);
+const [block] = await comark().read(source);
 const result = m.safeParse(TrailCard, block);
-
 if (result.success) {
-  const { output } = result;
-  const stats: Trail["stats"] = [
-    ...output.stats,
-    { label: "Time", value: ["4 h"] },
-  ];
-
-  console.log(m.write(TrailCard, { ...output, variant: "plain", stats }));
+  const stats: Trail["stats"] = [...result.output.stats, { label: "Time", value: ["4 h"] }];
+  console.log(m.write(TrailCard, { ...result.output, variant: "plain", stats }));
 }
 ```
 
@@ -46,19 +33,11 @@ Download [the map](/maps/marmot.pdf) before you lose signal.
 ::
 ```
 
-Props and fragments are written in schema order, so the body now comes after the list. `variant` is left out because `"plain"` is its fallback. Reading the output with `comark().read` and `safeParse` gives the same data again.
-
-::note
-`write` takes the type `m.InferInput<typeof TrailCard>`: the output, with a plain list of nodes for the `m.richText()` key. A body from a parsed block fits, and so does one you build by hand, such as `body: []`.
-::
-
 ## Props that are not strings
 
-A fence attribute is a string, so `write` uses Comark's `:key` form for a number or `false`, and a bare attribute for `true`. A list or an object goes in the YAML props between `---` lines under the opening line.
+Fence attributes are strings, so `m.write` writes numbers and `false` as `:key="..."`, `true` as a bare attribute, lists and objects in the fence's YAML block, and `m.bound` props as `:key="key"`.
 
 ```ts
-import * as v from "valibot";
-
 const Rated = m.block("rated", {
   props: {
     stars: m.number(),
@@ -68,13 +47,7 @@ const Rated = m.block("rated", {
   },
 });
 
-m.write(Rated, {
-  stars: 4,
-  featured: true,
-  tags: ["hut", "pass"],
-  title: "Marmot Ridge",
-  body: [],
-});
+m.write(Rated, { stars: 4, featured: true, tags: ["hut", "pass"], title: "Marmot Ridge", body: [] });
 ```
 
 ```md [Output]
@@ -87,11 +60,9 @@ tags:
 ::
 ```
 
-A prop declared with `m.bound` is written as a binding to its own name. `m.write(Signed, { guide: "Ada", body: [] })` gives `::signed{:guide="guide"}`, which reads back when the same object is passed as `data`.
-
 ## Write a file
 
-`write` returns a Comark fence by default, and you do not need to import the Comark adapter for it. Pass another adapter to change where the block goes. The [Markdown adapter](/integrations/markdown) writes the props as front matter and the fragments as the body.
+`m.write` outputs a Comark fence by default without importing `markshape/comark`. Pass `{ adapter: markdown({ name: "trail-card" }) }` from [`markshape/markdown`](/integrations/markdown) to write YAML front matter and body instead:
 
 ```ts
 import { markdown } from "markshape/markdown";
@@ -99,48 +70,18 @@ import { markdown } from "markshape/markdown";
 m.write(TrailCard, { ...output, stats }, { adapter: markdown({ name: "trail-card" }) });
 ```
 
-```md [Output]
----
-href: /routes/marmot-ridge
-variant: outline
----
-
-## Marmot Ridge
-
-- Distance: **8** km
-- Climb: 320 m
-- Time: 4 h
-
-Download [the map](/maps/marmot.pdf) before you lose signal.
-```
-
 ## Nodes to Markdown
 
-`m.stringify(nodes)` turns a list of nodes into Markdown text. A node is a string or a Comark element, `[tag, attrs, ...children]`. Use it for the output of `m.richText()`, `m.quote()` or `m.richText()` when you need text and not a rendered component, such as a search index or a plain-text preview.
+`m.stringify(nodes)` turns a node tuple list (`string | [tag, attrs, ...children]`) into Markdown text for search indexes, previews or migrations:
 
 ```ts
 m.stringify([
-  [
-    "p",
-    {},
-    "Download ",
-    ["a", { href: "/maps/marmot.pdf" }, "the map"],
-    " before you lose ",
-    ["strong", {}, "signal"],
-    ".",
-  ],
+  ["p", {}, "Download ", ["a", { href: "/maps/marmot.pdf" }, "the map"], " before you lose ", ["strong", {}, "signal"], "."],
 ]);
+// "Download [the map](/maps/marmot.pdf) before you lose **signal**."
 ```
 
-```md [Output]
-Download [the map](/maps/marmot.pdf) before you lose **signal**.
-```
-
-## Where it is used
-
-- [`prompt()`](/guide/prompt) writes each schema's `example` with `write`, so the example an agent reads is Markdown the schema accepts.
-- An agent that returns data as JSON can have its answer written as Markdown and stored in a file a person can edit.
-- A migration can read old Markdown with one schema and write it with another.
+[`prompt()`](/guide/prompt) also uses `m.write` to render each schema's checked `example`.
 
 ## Next
 
