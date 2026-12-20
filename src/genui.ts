@@ -391,6 +391,30 @@ function blockOf(element: Element, library: Library, found: Block[]): Block {
   return block;
 }
 
+/** Reserve ids first so a generated key cannot take the id of a later sibling. */
+export function elementKeys(root: Element) {
+  const owners = new Map<string, Element>();
+  const reserve = (element: Element): void => {
+    if (element.id !== undefined && !owners.has(element.id)) owners.set(element.id, element);
+    for (const children of Object.values(element.slots)) children.forEach(reserve);
+  };
+  reserve(root);
+
+  const counts = new Map<string, number>();
+  return (element: Element, preferred: string | undefined, prefix: string): string => {
+    if (preferred !== undefined && (!owners.has(preferred) || owners.get(preferred) === element)) {
+      owners.set(preferred, element);
+      return preferred;
+    }
+    let count = (counts.get(prefix) ?? 0) + 1;
+    while (owners.has(prefix + count)) count++;
+    counts.set(prefix, count);
+    const key = prefix + count;
+    owners.set(key, element);
+    return key;
+  };
+}
+
 /** The tree of a block: what `safeParse` reads from it, with each nested block as a component of its own. */
 export function toElement(block: Block, library: Library): Element {
   const type = componentName(block.name);

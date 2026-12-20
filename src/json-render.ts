@@ -7,6 +7,7 @@ import {
   MARKDOWN_DESCRIPTION,
   MARKDOWN_PROPS,
   describe,
+  elementKeys,
   exampleOf,
   fieldsOf,
   libraryOf,
@@ -190,15 +191,14 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
     read: (source, options) => load(source, options?.partial).blocks,
     errors: (source) => load(source).errors,
     write(block) {
-      const elements: Record<string, unknown> = {};
+      const elements: Record<string, unknown> = Object.create(null);
       const state: Record<string, unknown> = {};
-      const counts = new Map<string, number>();
+      const tree = toElement(block, library);
+      const keyOf = elementKeys(tree);
       const add = (element: Element): string => {
         const schema = library.get(element.type);
         const name = schema?.name ?? "markdown";
-        const count = (counts.get(name) ?? 0) + 1;
-        if (element.id === undefined) counts.set(name, count);
-        const key = element.id ?? `${name}-${count}`;
+        const key = keyOf(element, element.id, `${name}-`);
         const props = { ...element.props };
         for (const [prop, path] of Object.entries(element.bound ?? {})) {
           const keys = path.split(".");
@@ -224,7 +224,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
         if (Object.keys(slots).length > 0) entry.slots = slots;
         return key;
       };
-      const root = add(toElement(block, library));
+      const root = add(tree);
       const data = Object.keys(state).length > 0 ? { state } : {};
       return JSON.stringify({ root, elements, ...data }, null, 2);
     },
