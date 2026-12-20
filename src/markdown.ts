@@ -5,7 +5,7 @@ import { gfm } from "micromark-extension-gfm";
 import { parse, stringify as stringifyYaml } from "yaml";
 import { defined, isRecord } from "./attrs.ts";
 import { richProps, type BlockSchema } from "./model.ts";
-import { childrenOf, withoutNotes } from "./nodes.ts";
+import { childrenOf, linesIn, taskItem, withoutNotes } from "./nodes.ts";
 import { stringifyPlain } from "./stringify.ts";
 import type { Adapter, Block, Element, Node } from "./types.ts";
 
@@ -156,22 +156,12 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
         }
         case "listItem": {
           const blocks = kids();
-          if (typeof node.checked !== "boolean") return [el(node, "li", {}, ...blocks)];
-          const box = el(node, "input", {
-            class: "task-list-item-checkbox",
-            type: "checkbox",
-            ":disabled": "true",
-            ...(node.checked && { ":checked": "true" }),
-          });
-          const [first, ...rest] = blocks;
-          if (!first || typeof first === "string" || first[0] !== "p") {
-            return [el(node, "li", { class: "task-list-item" }, el(node, "p", {}, box), ...blocks)];
-          }
-          const [text, ...inline] = childrenOf(first);
-          const label =
-            typeof text === "string" ? [` ${text}`, ...inline] : [" ", ...childrenOf(first)];
           return [
-            el(node, "li", { class: "task-list-item" }, ["p", first[1], box, ...label], ...rest),
+            typeof node.checked === "boolean"
+              ? taskItem(node.checked, blocks, {
+                  $: { start: (node.position?.start.line ?? 1) + offset },
+                })
+              : el(node, "li", {}, ...blocks),
           ];
         }
         case "table": {
@@ -281,16 +271,8 @@ function codeAttrs(lang: string | null | undefined, meta: string | null | undefi
   if (lang) attrs.language = lang;
   let rest = (meta ?? "").trim();
   for (let match; (match = /^(?:\{([\d,\s-]+)\}|\[([^[\]]*)\])/.exec(rest));) {
-    if (match[1] !== undefined) {
-      attrs.highlights = match[1].split(",").flatMap((span) => {
-        const [start = Number.NaN, end = start] = span.split("-").map(Number);
-        return Number.isInteger(start) && Number.isInteger(end)
-          ? Array.from({ length: Math.max(end - start + 1, 0) }, (_, i) => start + i)
-          : [];
-      });
-    } else if (match[2] !== undefined) {
-      attrs.filename = match[2];
-    }
+    if (match[1] !== undefined) attrs.highlights = linesIn(match[1]);
+    else if (match[2] !== undefined) attrs.filename = match[2];
     rest = rest.slice(match[0].length).trim();
   }
   if (rest) attrs.meta = rest;

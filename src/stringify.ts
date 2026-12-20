@@ -9,6 +9,7 @@ import {
   deepText,
   inlineOf,
   isInline,
+  rowsOf,
   slotOf,
   typeOf,
 } from "./nodes.ts";
@@ -175,10 +176,6 @@ function item(node: Node, scope: Scope, bullet: string, number: number): string 
   return `${mark} ${task}${body}`
     .replace(/\n(?=[^\n])/g, `\n${" ".repeat(mark.length + 1)}`)
     .trimEnd();
-}
-
-function rowsOf(node: Node): Node[] {
-  return childrenOf(node).flatMap((child) => (child[0] === "tr" ? [child] : rowsOf(child)));
 }
 
 function table(rows: Nodes, scope: Scope): string {

@@ -48,6 +48,7 @@ import {
   isElement,
   lineOf,
   plainText,
+  rowsOf,
   slotOf,
   soundNodes,
   tidyInline,
@@ -1188,12 +1189,6 @@ function readNested(
 
 function cellsOf(row: Node | undefined): readonly Node[] {
   return row === undefined ? [] : childrenOf(row).filter((child) => typeOf(child) === "cell");
-}
-
-function rowsOf(table: Node): Node[] {
-  return childrenOf(table).flatMap((child) =>
-    typeOf(child) === "row" ? [child] : childrenOf(child).filter((row) => typeOf(row) === "row"),
-  );
 }
 
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
