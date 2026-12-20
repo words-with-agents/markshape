@@ -22,16 +22,7 @@ export { typeOf } from "./nodes.ts";
 /** What `comark()` returns. Comark parses asynchronously, so `read` answers with a promise. */
 export interface ComarkAdapter extends Adapter {
   /** Bound props read from the file's own `frontmatter` and `meta`, and from `data` when given. */
-  read(
-    source: string,
-    options?: {
-      file?: string;
-      partial?: boolean;
-      data?: Data;
-      blocks?: readonly BlockSchema[];
-      whole?: BlockSchema;
-    },
-  ): Promise<Block[]>;
+  read(...args: Parameters<Adapter["read"]>): Promise<Block[]>;
   /**
    * The block of a component node a renderer already holds, without parsing again. `data` is what
    * its bound props read from, as Comark's renderers resolve them: `frontmatter`, `meta`, `data`, `props`.
@@ -93,13 +84,11 @@ interface StreamCache {
  */
 function findSafeSplit(source: string, start: number, openerColons: number): number {
   let pos = start;
-  let codeChar = "";
-  let codeLen = 0;
+  let code = "";
   let nestedDepth = 0;
   let sawBlank = false;
   let prevCandidate = -1;
   let lastCandidate = -1;
-  let firstLine = true;
 
   while (pos < source.length) {
     const nl = source.indexOf("\n", pos);
@@ -107,23 +96,11 @@ function findSafeSplit(source: string, start: number, openerColons: number): num
     const line = source.slice(pos, end);
     const trimmed = line.trim();
 
-    if (firstLine) {
-      firstLine = false;
-      // Frontmatter-style YAML props inside a fence (`::block\n---\n...`) cannot be split away.
-      if (trimmed === "---") return -1;
-    }
-
-    if (codeLen > 0) {
-      const closeFence = CODE_FENCE_OPEN.exec(line);
-      if (
-        closeFence?.[1] &&
-        closeFence[1][0] === codeChar &&
-        closeFence[1].length >= codeLen &&
-        line.slice(closeFence[0].length).trim() === ""
-      ) {
-        codeChar = "";
-        codeLen = 0;
-      }
+    // Frontmatter-style YAML props inside a fence (`::block\n---\n...`) cannot be split away.
+    if (pos === start && trimmed === "---") return -1;
+    const fence = CODE_FENCE_OPEN.exec(line)?.[1];
+    if (code) {
+      if (fence?.startsWith(code) && trimmed === fence) code = "";
       sawBlank = false;
     } else if (trimmed === "") {
       sawBlank = true;
@@ -135,10 +112,8 @@ function findSafeSplit(source: string, start: number, openerColons: number): num
       sawBlank = false;
 
       if (trimmed.startsWith("<")) return -1;
-      const codeOpen = CODE_FENCE_OPEN.exec(line);
-      if (codeOpen?.[1]) {
-        codeChar = codeOpen[1][0] ?? "";
-        codeLen = codeOpen[1].length;
+      if (fence) {
+        code = fence;
       } else if (FENCE_ANY_OPEN.test(line)) {
         nestedDepth++;
       } else if (CLOSER_LINE.test(line)) {
@@ -162,94 +137,29 @@ export function comark(): ComarkAdapter {
   let cache: StreamCache | undefined;
   let cachedFor: readonly BlockSchema[] | undefined;
 
-  async function readFresh(
-    source: string,
-    file: string | undefined,
-    partial: boolean,
-    data: Data | undefined,
-    page?: BlockSchema,
-  ): Promise<Block[]> {
-    // A finished file is read as written. Only a block a model is still writing gets Comark's
-    // auto-close, which also ends the half-typed bold or link at its tail.
-    let document;
-    if (partial) {
-      streamed ??= createSerializedMarkdownParser(PARSER);
-      document = await streamed(source, { streaming: true });
-    } else {
-      whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
-      document = await whole(source);
-    }
-    const nodes = document.nodes;
-    register(nodes, { frontmatter: document.frontmatter, meta: document.meta, ...data });
-    const blocks: Block[] = [];
-    collect(nodes, file, blocks);
-    if (partial) markOpen(nodes, closers(autoCloseMarkdown(source)) - closers(source));
-    if (page) {
-      blocks.unshift({
-        name: page.name,
-        props: { ...document.frontmatter },
-        children: nodes,
-        ...(file !== undefined && { file }),
-        line: 1,
-      });
-    }
-    return blocks;
+  // A finished file is read as written. Only a block a model is still writing gets Comark's
+  // auto-close, which also ends the half-typed bold or link at its tail.
+  async function parse(source: string, partial: boolean, data: Data | undefined | null) {
+    const parser = partial
+      ? (streamed ??= createSerializedMarkdownParser(PARSER))
+      : (whole ??= createMarkdownParser({ ...PARSER, autoClose: false }));
+    const { nodes, frontmatter, meta } = await parser(
+      source,
+      partial ? { streaming: true } : undefined,
+    );
+    register(nodes, data === null ? {} : { frontmatter, meta, ...data });
+    return { nodes, frontmatter };
   }
 
-  async function readWithCache(
-    active: StreamCache,
+  async function prefix(
     source: string,
-    file: string | undefined,
-    data: Data | undefined,
-  ): Promise<Block[] | undefined> {
-    const tailSource = active.opener + source.slice(active.committedPrefix.length);
-    streamed ??= createSerializedMarkdownParser(PARSER);
-    const tailDoc = await streamed(tailSource, { streaming: true });
-    const tailRoot = tailDoc.nodes[0];
-    register(tailDoc.nodes, { frontmatter: tailDoc.frontmatter, meta: tailDoc.meta, ...data });
-    const tailBlock = tailRoot && blockOf(tailRoot);
-    if (!tailRoot || !isElement(tailRoot) || !tailBlock) return undefined;
-    // Comark reuses the nodes of an earlier parse, so the root is not changed: a new one holds the
-    // committed children before the tail's.
-    const [tag, attrs] = tailRoot;
-    const outer: Element = [tag, attrs, ...active.children, ...childrenOf(tailRoot)];
-    tailBlock.children = childrenOf(outer).slice();
-    registerBlock(outer, tailBlock);
-    const nodes = [outer];
-    const blocks: Block[] = [];
-    collect(nodes, file, blocks);
-    markOpen(nodes, closers(autoCloseMarkdown(tailSource)) - closers(tailSource));
-    return blocks;
-  }
-
-  async function commitChunk(
-    opener: string,
-    openerColons: number,
-    chunk: string,
-    data: Data | undefined,
-  ): Promise<Node[] | undefined> {
-    const close = ":".repeat(openerColons);
-    whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
-    const chunkDoc = await whole(`${opener}${chunk}\n${close}\n`);
-    const chunkRoot = chunkDoc.nodes[0];
-    if (!chunkRoot || !isElement(chunkRoot) || chunkDoc.nodes.length !== 1) return undefined;
-    register(chunkDoc.nodes, { frontmatter: chunkDoc.frontmatter, meta: chunkDoc.meta, ...data });
-    return blockOf(chunkRoot) ? childrenOf(chunkRoot).slice() : undefined;
-  }
-
-  async function blocksIn(
-    source: string,
-    file: string | undefined,
-    partial: boolean,
-    data: Data | undefined,
-  ): Promise<Block[]> {
+    file?: string,
+    data?: Data,
+  ): Promise<StreamCache | undefined> {
     // Reference link definitions anywhere in the document can affect earlier text.
-    if (!partial || source.includes("]:")) {
-      cache = undefined;
-      return readFresh(source, file, partial, data);
-    }
+    if (source.includes("]:")) return;
     // A concurrent read may replace the cache while this one parses a chunk.
-    let active =
+    const active =
       cache &&
       cache.data === data &&
       cache.file === file &&
@@ -260,56 +170,72 @@ export function comark(): ComarkAdapter {
     const match = active ? undefined : FENCE_OPENER.exec(source);
     const opener = active?.opener ?? match?.[0];
     const openerColons = active?.openerColons ?? match?.[1]?.length;
-    if (opener && openerColons) {
-      const start = active?.committedPrefix.length ?? opener.length;
-      if (source.length - start >= STREAM_COMMIT_THRESHOLD) {
-        const split = findSafeSplit(source, start, openerColons);
-        if (split > start) {
-          const part = await commitChunk(opener, openerColons, source.slice(start, split), data);
-          if (part) {
-            active = {
-              opener,
-              openerColons,
-              data,
-              file,
-              committedPrefix: source.slice(0, split),
-              children: active ? [...active.children, ...part] : part,
-            };
-          }
-        }
-      }
-    }
-    cache = active;
-    if (active) {
-      const blocks = await readWithCache(active, source, file, data);
-      if (blocks) return blocks;
-      if (cache === active) cache = undefined;
-    }
-    return readFresh(source, file, true, data);
+    if (!opener || !openerColons) return;
+    const start = active?.committedPrefix.length ?? opener.length;
+    if (source.length - start < STREAM_COMMIT_THRESHOLD) return active;
+    const split = findSafeSplit(source, start, openerColons);
+    if (split <= start) return active;
+    const chunk = source.slice(start, split);
+    const { nodes } = await parse(`${opener}${chunk}\n${":".repeat(openerColons)}\n`, false, data);
+    const [root] = nodes;
+    if (!root || nodes.length !== 1 || !blockOf(root)) return active;
+    return {
+      opener,
+      openerColons,
+      data,
+      file,
+      committedPrefix: source.slice(0, split),
+      children: [...(active?.children ?? []), ...childrenOf(root)],
+    };
   }
 
   return {
     name: "comark",
     async read(source, options) {
-      const { file, partial, data, whole: page } = options ?? {};
+      const { file, partial = false, data, whole: page } = options ?? {};
       const schemas = page ? [page, ...(options?.blocks ?? [])] : options?.blocks;
       // A block kept from an earlier increment holds the rich props of the schemas it was read with.
       if (!sameItems(cachedFor, schemas)) cache = undefined;
       cachedFor = schemas;
       // The stream cache keeps the inside of one fence, and a page is every node of the file.
-      const blocks = page
-        ? await readFresh(source, file, partial === true, data, page)
-        : await blocksIn(source, file, partial === true, data);
+      const active = partial && !page ? await prefix(source, file, data) : undefined;
+      if (!page) cache = active;
+      let text = active ? active.opener + source.slice(active.committedPrefix.length) : source;
+      let { nodes, frontmatter } = await parse(text, partial, data);
+      if (active) {
+        const [root] = nodes;
+        const block = root && blockOf(root);
+        if (root && isElement(root) && block) {
+          // Comark reuses earlier nodes, so make a new root for the committed children and the tail.
+          block.children = [...active.children, ...block.children];
+          const outer: Element = [root[0], root[1], ...block.children];
+          registerBlock(outer, block);
+          nodes = [outer];
+        } else {
+          if (cache === active) cache = undefined;
+          text = source;
+          ({ nodes, frontmatter } = await parse(text, partial, data));
+        }
+      }
+      const blocks: Block[] = [];
+      if (page)
+        blocks.push({
+          name: page.name,
+          props: { ...frontmatter },
+          children: nodes,
+          ...(file !== undefined && { file }),
+          line: 1,
+        });
+      collect(nodes, file, blocks);
+      if (partial) markOpen(nodes, closers(autoCloseMarkdown(text)) - closers(text));
       if (!schemas || schemas.length === 0) return blocks;
       for (const block of blocks) {
         for (const key of richProps(schemas, block.name)) {
           const value = block.props[key];
           if (typeof value !== "string") continue;
-          whole ??= createMarkdownParser({ ...PARSER, autoClose: false });
           // One line of Markdown is one paragraph. Anything else stays the text it was written as.
-          const [line, ...rest] = (await whole(value)).nodes;
+          const [line, ...rest] = (await parse(value, false, null)).nodes;
           if (line !== undefined && typeOf(line) === "paragraph" && rest.length === 0) {
-            register([line], {});
             block.props[key] = childrenOf(line);
           }
         }
