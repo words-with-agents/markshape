@@ -684,3 +684,17 @@ test("a check gets the file of the block, on a prop and in a nested block too", 
   m.safeParse(Guide, { name: "guide", props: {}, children: [step] });
   expect(seen.slice(3)).toEqual([undefined, undefined, undefined]);
 });
+
+test("empty text nodes do not satisfy a rich text content check", () => {
+  const Card = m.block("card", {
+    fragments: {
+      body: m.pipe(
+        m.richText(),
+        m.check((nodes) => nodes.length > 0, "Add content."),
+      ),
+    },
+  });
+  const result = m.safeParse(Card, { name: "card", props: {}, children: [""] });
+  expect(result.success).toBe(false);
+  expect(m.nodesOf(result.output, "body")).toEqual([]);
+});
