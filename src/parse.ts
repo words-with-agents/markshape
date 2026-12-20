@@ -1,5 +1,3 @@
-// `safeParse`: reads a block against its schema. It never throws, and it keeps every value that is
-// valid, so a page still renders what it can.
 import {
   at,
   blockName,
@@ -86,8 +84,6 @@ const PASS_THROUGH = /^(?:id|class|style|data-.+|aria-.+)$/;
 const ENDS_SENTENCE = /[.!?]$/;
 const HAS_SPACE = /\s/;
 const URL_SCHEME = /^([a-z][a-z0-9+.-]*):/i;
-const EMPTY_ISSUES: Issue[] = [];
-const EMPTY_PENDING: string[] = [];
 const ADD_PROP = "Add it to the block.";
 
 /** What a fragment read. `whole` is false when an item was dropped, so its limits would miscount. */
@@ -111,10 +107,8 @@ export function safeParse<S extends BlockSchema>(
   return { success: false, output: output as InferFailed<S>, issues, pending };
 }
 
-// The file of the block being read, which a check gets beside `raw`.
 let reading: string | undefined;
 
-/** What `safeParse` finds, before it is typed. A block's own `~standard` reads any value with it. */
 export function readBlock(
   schema: BlockSchema,
   input: unknown,
@@ -123,100 +117,79 @@ export function readBlock(
   tag?: string,
 ): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
   const outer = reading;
-  // A nested block has no file of its own: it is in its parent's.
   if (isRecord(input) && typeof input.file === "string") reading = input.file;
   try {
-    return within(schema, () => readIn(schema, input, partial, trustedChildren, tag));
+    return within(schema, () => {
+      const source = isRecord(input) ? input : undefined;
+      const props = entriesOf(source?.props);
+      // SAFETY: Only list items and nested blocks reuse children from a tree checked by soundNodes.
+      const children: Node[] =
+        schema.type !== "block"
+          ? []
+          : trustedChildren && Array.isArray(source?.children)
+            ? (source.children as Node[])
+            : soundNodes(source?.children);
+
+      let cachedContext: Context | undefined;
+      const getContext = (): Context =>
+        (cachedContext ??= {
+          name: schema.name,
+          label: labelOf(
+            schema.type === "block" ? children : soundNodes(source?.children),
+            props.get("title"),
+          ),
+          file: typeof source?.file === "string" ? source.file : undefined,
+          line: typeof source?.line === "number" ? source.line : undefined,
+        });
+
+      const issues: Issue[] = [];
+      const pending: string[] = [];
+      const output: Record<string, unknown> = tag === undefined ? {} : { block: tag };
+      const emit: Emit = (code, place, problem, fix, received, more) => {
+        issues.push(issue(getContext(), code, resolvePlace(place), problem, fix, received, more));
+      };
+      const shape = pickShape(schema, props, children, partial, pending, emit);
+      if (shape) {
+        readProps(
+          shape,
+          {
+            props,
+            unbound: entriesOf(source?.unbound),
+            unsafe: entriesOf(source?.unsafe),
+            bound: entriesOf(source?.bound),
+            written: Array.isArray(source?.written) ? source.written.map(String) : undefined,
+          },
+          output,
+          partial,
+          pending,
+          emit,
+        );
+        if (schema.type === "block") {
+          readFragments(
+            shape,
+            children,
+            output,
+            partial,
+            () => pending,
+            getContext,
+            () => issues,
+          );
+        }
+        if (issues.length > 0) {
+          const ownRefused = new Set<unknown>();
+          for (const found of issues) {
+            if (deep.has(found)) nestedRefused.add(output);
+            else ownRefused.add(found.path[0]);
+          }
+          if (ownRefused.size > 0) refused.set(output, ownRefused);
+        }
+        if (pending.length === 0) runChecks(schema, shape, output, emit);
+      }
+      return { output, issues, pending };
+    });
   } finally {
     reading = outer;
   }
-}
-
-function readIn(
-  schema: BlockSchema,
-  input: unknown,
-  partial: boolean,
-  trustedChildren: boolean,
-  tag: string | undefined,
-): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
-  // A block can come from an adapter outside this package or from a model's half-written output,
-  // so its shape is checked once here and the readers below trust it.
-  const source = isRecord(input) ? input : undefined;
-  const props = entriesOf(source?.props);
-  let children: Node[];
-  if (schema.type !== "block") {
-    children = [];
-  } else if (trustedChildren && Array.isArray(source?.children)) {
-    // SAFETY: `readNested` passes `node.children` from a tree already validated by `soundNodes`.
-    children = source.children as Node[];
-  } else {
-    children = soundNodes(source?.children);
-  }
-
-  let cachedContext: Context | undefined;
-  const getContext = (): Context => {
-    if (cachedContext) return cachedContext;
-    const nodes = schema.type === "block" ? children : soundNodes(source?.children);
-    cachedContext = {
-      name: schema.name,
-      label: labelOf(nodes, props.get("title")),
-      file: typeof source?.file === "string" ? source.file : undefined,
-      line: typeof source?.line === "number" ? source.line : undefined,
-    };
-    return cachedContext;
-  };
-
-  let issues: Issue[] | undefined;
-  let pending: string[] | undefined;
-  // An item of `array([A, B])` says which of the blocks it is.
-  const output: Record<string, unknown> = tag === undefined ? {} : { block: tag };
-  const emit: Emit = (code, place, problem, fix, received, more) => {
-    issues ??= [];
-    issues.push(issue(getContext(), code, resolvePlace(place), problem, fix, received, more));
-  };
-  const addPending = (key: string): void => {
-    pending ??= [];
-    pending.push(key);
-  };
-  const unbound = entriesOf(source?.unbound);
-  const unsafe = entriesOf(source?.unsafe);
-  const bound = entriesOf(source?.bound);
-  const written = Array.isArray(source?.written) ? source.written.map(String) : undefined;
-
-  const shape = pickShape(schema, props, children, partial, addPending, emit);
-  if (shape) {
-    readProps(shape, { props, unbound, unsafe, bound, written }, output, partial, addPending, emit);
-    if (schema.type === "block") {
-      readFragments(
-        shape,
-        children,
-        output,
-        partial,
-        () => (pending ??= []),
-        getContext,
-        () => (issues ??= []),
-      );
-    }
-    // While a model is still writing, the key a check reads may be a token away.
-    // Taken before the first check, so every check runs whatever the others found. What is wrong
-    // inside a nested block is refused there, key by key, and not here.
-    if (issues && issues.length > 0) {
-      let ownRefused: Set<unknown> | undefined;
-      let hasDeep = false;
-      for (const found of issues) {
-        if (deep.has(found)) {
-          hasDeep = true;
-        } else {
-          ownRefused ??= new Set();
-          ownRefused.add(found.path[0]);
-        }
-      }
-      if (ownRefused) refused.set(output, ownRefused);
-      if (hasDeep) nestedRefused.add(output);
-    }
-    if (!pending || pending.length === 0) runChecks(schema, shape, output, emit);
-  }
-  return { output, issues: issues ?? EMPTY_ISSUES, pending: pending ?? EMPTY_PENDING };
 }
 
 function pickShape(
@@ -224,20 +197,22 @@ function pickShape(
   props: ReadonlyMap<string, unknown>,
   children: readonly Node[],
   partial: boolean,
-  addPending: (key: string) => void,
+  pending: string[],
   emit: Emit,
 ): Shape | undefined {
   if (!schema.variant) return schema;
   const { key, shapes } = schema.variant;
   if (byFragment(schema.variant)) {
-    // The first shape whose fragment finds its node, else the first one without that fragment.
-    const fits = (shape: Shape): boolean => {
-      const fragment = shape.fragments?.[key];
-      return children.some(
-        (child) => fragment !== undefined && matches(view(fragment), child, true),
-      );
-    };
-    return shapes.find(fits) ?? shapes.find((shape) => !shape.fragments?.[key]) ?? shapes[0];
+    return (
+      shapes.find((shape) => {
+        const fragment = shape.fragments?.[key];
+        return (
+          fragment !== undefined && children.some((child) => matches(view(fragment), child, true))
+        );
+      }) ??
+      shapes.find((shape) => !shape.fragments?.[key]) ??
+      shapes[0]
+    );
   }
   const value = props.get(key);
   const found = shapes.find((shape) =>
@@ -245,38 +220,33 @@ function pickShape(
   );
   if (found) return found;
   if (partial && value === undefined) {
-    addPending(key);
+    pending.push(key);
     return undefined;
   }
-  const all = oneOf(shapes.flatMap((shape) => variantOptions(shape, key)));
   emit(
     "variant-unknown",
     { path: [key], words: key },
     value === undefined ? "the prop is missing." : `${quoted(value)} matches no variant.`,
-    `Write ${all}.`,
+    `Write ${oneOf(shapes.flatMap((shape) => variantOptions(shape, key)))}.`,
     value,
   );
   return undefined;
 }
 
-/** The props of a block as its adapter gave them. */
 interface Written {
   readonly props: ReadonlyMap<string, unknown>;
   readonly unbound: ReadonlyMap<string, unknown>;
   readonly unsafe: ReadonlyMap<string, unknown>;
-  /** The props written as a binding to a path. */
   readonly bound: ReadonlyMap<string, unknown>;
-  /** The attribute names in source order, a bound one with its colon. */
   readonly written: readonly string[] | undefined;
 }
 
-/** The `missing` of a pipe: the sentence and the rule of the issue when the value is missing. */
 function ownMissing(atom: AtomView): { fix?: string; rule?: string } {
   const actions: readonly ActionView[] = atom.pipe ?? [];
   const own = actions.find((action) => action.type === "missing");
   return {
     ...(typeof own?.fix === "string" ? { fix: own.fix } : {}),
-    ...(own?.id === undefined ? {} : { rule: own.id }),
+    ...(own?.id !== undefined && { rule: own.id }),
   };
 }
 
@@ -285,149 +255,129 @@ function readProps(
   { props, unbound, unsafe, bound, written }: Written,
   output: Record<string, unknown>,
   partial: boolean,
-  addPending: (key: string) => void,
+  pending: string[],
   report: Emit,
 ): void {
   const known = shape.props;
-  // Issues are told in the order the props are written, so each is kept with its prop until the end.
-  let found: [key: string, parts: Parameters<Emit>][] | undefined;
+  // Collect per-prop issues so they can be reported in source order.
+  const found: [key: string, parts: Parameters<Emit>][] = [];
   let current = "";
   const propPlace = (): Place => ({ path: [current], words: current });
   const emit: Emit = (code, place, problem, fix, received, more) => {
-    found ??= [];
     found.push([current, [code, resolvePlace(place), problem, fix, received, more]]);
   };
   const missing = (key: string, atom?: AtomView): void => {
-    if (partial) return addPending(key);
+    if (partial) {
+      pending.push(key);
+      return;
+    }
     const { fix, rule } = atom ? ownMissing(atom) : {};
-    emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, {
-      rule,
-    });
+    emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, { rule });
   };
 
-  if (unbound.size > 0) {
-    for (const [key, path] of unbound) {
-      current = key;
-      // A binding that names nothing would render as its own path, or as nothing at all.
-      emit(
-        "prop-unbound",
-        propPlace,
-        `\`:${key}\` points at ${String(path)}, which is not in the data.`,
-        `Fix the path, or write ${key}="…" with the value.`,
-        path,
-      );
-    }
+  for (const [key, path] of unbound) {
+    current = key;
+    emit(
+      "prop-unbound",
+      propPlace,
+      `\`:${key}\` points at ${String(path)}, which is not in the data.`,
+      `Fix the path, or write ${key}="…" with the value.`,
+      path,
+    );
   }
 
-  if (unsafe.size > 0) {
-    for (const [key, value] of unsafe) {
-      current = key;
-      // Without the adapter's note of how it was written, the value came from a binding.
-      const fixed = written?.includes(key) === true && !written.includes(`:${key}`);
-      // The adapter left the value out, as a page would, so the prop reads what else was written.
-      emit(
-        "prop-unsafe",
-        propPlace,
-        `\`${fixed ? "" : ":"}${key}\` ${fixed ? "is" : "gives"} ${quoted(value)}, which Comark leaves out as unsafe.`,
-        `${fixed ? "Write" : "Bind"} an http or https URL, or a path.`,
-        value,
-      );
-    }
+  for (const [key, value] of unsafe) {
+    current = key;
+    const fixed = written?.includes(key) === true && !written.includes(`:${key}`);
+    emit(
+      "prop-unsafe",
+      propPlace,
+      `\`${fixed ? "" : ":"}${key}\` ${fixed ? "is" : "gives"} ${quoted(value)}, which Comark leaves out as unsafe.`,
+      `${fixed ? "Write" : "Bind"} an http or https URL, or a path.`,
+      value,
+    );
   }
 
-  if (known) {
-    for (const key in known) {
-      if (!Object.hasOwn(known, key)) continue;
-      const prop = known[key];
-      if (!prop) continue;
-      current = key;
-      const raw = props.get(key);
-      if (unbound.size > 0 && unbound.has(key)) continue;
-      // Refused and written nowhere else: that issue says it, and the prop is not also missing.
-      if (unsafe.size > 0 && unsafe.has(key) && raw === undefined) continue;
-      if (raw === UNREADABLE) {
+  for (const [key, prop] of Object.entries(known ?? {})) {
+    current = key;
+    const raw = props.get(key);
+    if (unbound.has(key) || (unsafe.has(key) && raw === undefined)) continue;
+    if (raw === UNREADABLE) {
+      emit("prop-invalid", propPlace, "its value cannot be read.", "Write the value in the block.");
+      continue;
+    }
+    if (isStandardSchema(prop)) {
+      let result: ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined;
+      try {
+        result = prop["~standard"].validate(raw);
+      } catch {
+        // Another library's validator met an unreadable value such as a revoked proxy.
+      }
+      if (result === undefined) {
         emit(
           "prop-invalid",
           propPlace,
-          "its value cannot be read.",
-          "Write the value in the block.",
+          "its validator threw.",
+          "Write a value the validator can read.",
         );
-        continue;
-      }
-      if (isStandardSchema(prop)) {
-        const result = validated(prop, raw);
-        if (result === undefined) {
-          emit(
-            "prop-invalid",
-            propPlace,
-            "its validator threw.",
-            "Write a value the validator can read.",
-          );
-        } else if (isPromiseLike(result)) {
-          emit(
-            "prop-invalid",
-            propPlace,
-            "its validator is async, and a block is read in one go.",
-            "Use a validator that is not async.",
-          );
-        } else if (result.issues) {
-          const [first] = result.issues;
-          const reason = first?.message ?? "the validator refused it";
-          if (raw === undefined) missing(key);
-          else {
-            const inner = inside(propPlace(), raw, first?.path ?? []);
-            emit(
-              "prop-invalid",
-              inner.place,
-              inner.value === undefined
-                ? sentence(reason)
-                : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${sentence(reason)}`,
-              undefined,
-              inner.value,
-            );
-          }
-        } else if (result.value !== undefined) {
-          output[key] = result.value;
-        }
-        continue;
-      }
-      const atom = view(prop);
-      if (raw === undefined || raw === null) {
-        if (atom.optional) {
-          if (atom.fallback !== undefined) output[key] = atom.fallback;
-        } else if (atom.type !== "array") missing(key, atom);
-        // A list that is not written is an empty one, and its limits count it as that.
-        else if (!atom.pipe || runPipe(atom, [], propPlace, partial ? () => {} : emit)) {
-          output[key] = [];
-        } else if (partial) addPending(key);
-        continue;
-      }
-      if (atom.type === "bound" && !bound.has(key)) {
+      } else if (isPromiseLike(result)) {
         emit(
-          "prop-literal",
+          "prop-invalid",
           propPlace,
-          `${quoted(raw)} is written as a value, and the prop takes a binding.`,
-          `Write :${key}="…" with a path into the data, such as frontmatter.${key}.`,
-          raw,
+          "its validator is async, and a block is read in one go.",
+          "Use a validator that is not async.",
         );
-        continue;
+      } else if (result.issues) {
+        const [first] = result.issues;
+        const reason = first?.message ?? "the validator refused it";
+        if (raw === undefined) missing(key);
+        else {
+          const inner = inside(propPlace(), raw, first?.path ?? []);
+          const end = ENDS_SENTENCE.test(reason) ? reason : `${reason}.`;
+          emit(
+            "prop-invalid",
+            inner.place,
+            inner.value === undefined
+              ? end
+              : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${end}`,
+            undefined,
+            inner.value,
+          );
+        }
+      } else if (result.value !== undefined) {
+        output[key] = result.value;
       }
-      const value = readScalar(atom, raw, propPlace, emit, "prop-invalid");
-      if (
-        value !== undefined &&
-        (!atom.pipe || runPipe(atom, value, propPlace, emit, textOf(raw)))
-      ) {
-        output[key] = value;
-      }
+      continue;
     }
+    const atom = view(prop);
+    if (raw === undefined || raw === null) {
+      if (atom.optional) {
+        if (atom.fallback !== undefined) output[key] = atom.fallback;
+      } else if (atom.type !== "array") missing(key, atom);
+      else if (!atom.pipe || runPipe(atom, [], propPlace, partial ? () => {} : emit))
+        output[key] = [];
+      else if (partial) pending.push(key);
+      continue;
+    }
+    if (atom.type === "bound" && !bound.has(key)) {
+      emit(
+        "prop-literal",
+        propPlace,
+        `${quoted(raw)} is written as a value, and the prop takes a binding.`,
+        `Write :${key}="…" with a path into the data, such as frontmatter.${key}.`,
+        raw,
+      );
+      continue;
+    }
+    const value = readInner(atom, raw, propPlace, emit, "prop-invalid");
+    if (value !== undefined) output[key] = value;
   }
 
-  if (props.size > 0 && shape.loose !== true) {
-    let names: string[] | undefined;
+  if (shape.loose !== true) {
+    const names = known ? Object.keys(known) : [];
     for (const key of props.keys()) {
       if ((known && Object.hasOwn(known, key)) || PASS_THROUGH.test(key)) continue;
       current = key;
-      names ??= known ? Object.keys(known) : [];
       const near = nearest(key, names);
       emit(
         "prop-unknown",
@@ -442,13 +392,7 @@ function readProps(
     }
   }
 
-  if (!found || found.length === 0) return;
-  if (found.length === 1) {
-    const first = found[0];
-    if (first) report(...first[1]);
-    return;
-  }
-  // A prop that is not written, which can only be missing, comes after the written ones.
+  if (found.length === 0) return;
   const order = written?.map((name) => name.replace(/^:/, "")) ?? [
     ...props.keys(),
     ...unbound.keys(),
@@ -458,28 +402,9 @@ function readProps(
     const index = order.indexOf(key);
     return index < 0 ? order.length : index;
   };
-  // `sort` is stable, so the issues of one prop, and the missing props, keep the order they were found in.
   for (const [, parts] of found.sort(([a], [b]) => rank(a) - rank(b))) report(...parts);
 }
 
-/** The text a value was read from, for a check that needs to tell `+5` from `5`. */
-function textOf(raw: unknown): string | undefined {
-  return typeof raw === "string" ? raw : undefined;
-}
-
-function validated(
-  prop: StandardSchemaV1,
-  raw: unknown,
-): ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined {
-  try {
-    return prop["~standard"].validate(raw);
-  } catch {
-    // Another library's validator met a value it cannot read, such as a revoked proxy.
-    return undefined;
-  }
-}
-
-/** Where a validator's issue is under its prop, as `links item 2, to`, and the value it found there. */
 function inside(
   prop: Place,
   raw: unknown,
@@ -493,16 +418,11 @@ function inside(
       place = at(place, key, `${place.words} item ${key + 1}`);
       value = value[key];
     } else {
-      // A validator names a key of a `Map` or a symbol too: both read as the text of the key.
       place = at(place, String(key), `${place.words}, ${String(key)}`);
       value = entriesOf(value).get(String(key));
     }
   }
   return { place, value };
-}
-
-function sentence(text: string): string {
-  return ENDS_SENTENCE.test(text) ? text : `${text}.`;
 }
 
 function readScalar(
@@ -512,10 +432,13 @@ function readScalar(
   emit: Emit,
   code: "prop-invalid" | "fragment-invalid",
 ): unknown {
-  // A rich text prop: the nodes an adapter parsed, or the string as one text node.
-  if (atom.type === "richText" && typeof raw === "string") return raw === "" ? [] : [raw];
-  if (atom.type === "richText" && Array.isArray(raw) && soundNodes(raw).length === raw.length)
-    return soundNodes(raw);
+  if (atom.type === "richText") {
+    if (typeof raw === "string") return raw === "" ? [] : [raw];
+    if (Array.isArray(raw)) {
+      const sound = soundNodes(raw);
+      if (sound.length === raw.length) return sound;
+    }
+  }
   if (atom.type === "string" || atom.type === "richText") {
     if (typeof raw === "string") return raw;
     if (raw === true) emit(code, place, "it has no value.", "Write one after it.");
@@ -524,14 +447,14 @@ function readScalar(
     else emit(code, place, `${quoted(raw)} is not text.`, "Put it in quotes.", raw);
     return undefined;
   }
-  if (atom.type === "flag" && atom.of) {
+  if (atom.type === "flag" || atom.type === "boolean") {
     if (raw === true || raw === "true") return true;
-    // Written off, as in `log="false"`, the flag is off.
     if (raw === false || raw === "false") return false;
-    return readInner(view(atom.of), raw, place, emit, code);
+    if (atom.type === "flag" && atom.of) return readInner(view(atom.of), raw, place, emit, code);
+    emit(code, place, `${quoted(raw)} is neither true nor false.`, "Write true or false.", raw);
+    return undefined;
   }
   if (atom.type === "array" && atom.item) return readItems(view(atom.item), raw, place, emit, code);
-  // Whether it was written as a binding is the block's to say; the value it gave is read here.
   if (atom.type === "bound")
     return atom.of ? readInner(view(atom.of), raw, place, emit, code) : raw;
   if (atom.type === "number") {
@@ -545,16 +468,8 @@ function readScalar(
     emit(code, place, `${quoted(raw)} is not a number.`, "Write a number such as 8.", raw);
     return undefined;
   }
-  if (atom.type === "boolean") {
-    if (raw === true || raw === "true") return true;
-    if (raw === false || raw === "false") return false;
-    emit(code, place, `${quoted(raw)} is neither true nor false.`, "Write true or false.", raw);
-    return undefined;
-  }
   const options = atom.options ?? [];
-  for (const option of options) {
-    if (option === raw) return raw;
-  }
+  if (options.some((option) => option === raw)) return raw;
   const near = nearest(raw, options);
   emit(
     code,
@@ -574,12 +489,12 @@ function readInner(
   code: "prop-invalid" | "fragment-invalid",
 ): unknown {
   const value = readScalar(inner, raw, place, emit, code);
-  return value !== undefined && (!inner.pipe || runPipe(inner, value, place, emit, textOf(raw)))
+  const text = typeof raw === "string" ? raw : undefined;
+  return value !== undefined && (!inner.pipe || runPipe(inner, value, place, emit, text))
     ? value
     : undefined;
 }
 
-/** A list in a prop, each item read by the scalar. An item with an issue leaves the prop out. */
 function readItems(
   item: AtomView,
   raw: unknown,
@@ -600,16 +515,20 @@ function readItems(
     return undefined;
   }
   const kept: unknown[] = [];
-  for (let index = 0; index < raw.length; index++) {
-    const where = at(base, index, `${base.words} item ${index + 1}`);
-    const value = readInner(item, raw[index], where, emit, code);
+  for (const [index, entry] of raw.entries()) {
+    const value = readInner(
+      item,
+      entry,
+      at(base, index, `${base.words} item ${index + 1}`),
+      emit,
+      code,
+    );
     if (value !== undefined) kept.push(value);
   }
   return kept.length === raw.length ? kept : undefined;
 }
 
-// What a person writes for a number: digits, with a sign or a fraction. `Number()` would also read
-// `0x10`, `1e3` and `Infinity`, which a check after it could not tell from what was meant.
+// Reject `0x10`, `1e3`, and `Infinity` that `Number()` would accept.
 const DECIMAL = /^\s*[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*$/;
 
 function readPart(
@@ -649,38 +568,23 @@ function readPart(
 }
 
 function readEntry(atom: AtomView, nodes: readonly Node[], place: PlaceInput, emit: Emit): unknown {
-  const shape = atom.shape;
-  const parts: [string, AtomView][] = [];
-  if (shape) {
-    for (const key in shape) {
-      if (Object.hasOwn(shape, key)) {
-        const part = shape[key];
-        if (part) parts.push([key, view(part)]);
-      }
-    }
-  }
+  const parts = Object.entries(atom.shape ?? {}).map(([key, part]) => [key, view(part)] as const);
   const separator = atom.separator ?? ":";
-  // Only text at the top level splits, so a colon inside a link or bold text stays in its piece.
+  // Only split top-level text so separators inside links or marks stay intact.
   const pieces: Node[][] = [[]];
   for (const node of nodes) {
     let current = node;
     while (pieces.length < parts.length && typeof current === "string") {
       const index = current.indexOf(separator);
       if (index < 0) break;
-      pieces[pieces.length - 1]?.push(current.slice(0, index));
+      pieces.at(-1)!.push(current.slice(0, index));
       pieces.push([]);
       current = current.slice(index + separator.length);
     }
-    pieces[pieces.length - 1]?.push(current);
+    pieces.at(-1)!.push(current);
   }
 
-  let needed = 0;
-  for (let i = parts.length - 1; i >= 0; i--) {
-    if (!parts[i]?.[1].optional) {
-      needed = i + 1;
-      break;
-    }
-  }
+  const needed = parts.findLastIndex(([, part]) => !part.optional) + 1;
   if (pieces.length < needed) {
     const text = plainText(nodes).trim();
     const name = separatorName(separator);
@@ -702,23 +606,21 @@ function readEntry(atom: AtomView, nodes: readonly Node[], place: PlaceInput, em
 
   const out: Record<string, unknown> = {};
   let valid = true;
-  let curKey = "";
-  let resolvedBase: Place | undefined;
-  const partPlace = (): Place => {
-    resolvedBase ??= resolvePlace(place);
-    return at(resolvedBase, curKey, `${resolvedBase.words}, ${curKey}`);
-  };
-  for (let index = 0; index < parts.length; index++) {
-    const entry = parts[index];
-    if (!entry) continue;
-    const [key, part] = entry;
+  for (const [index, [key, part]] of parts.entries()) {
     const piece = pieces[index];
     if (!piece) {
       if (part.fallback !== undefined) out[key] = part.fallback;
       continue;
     }
-    curKey = key;
-    const value = readPart(part, piece, partPlace, emit);
+    const value = readPart(
+      part,
+      piece,
+      () => {
+        const base = resolvePlace(place);
+        return at(base, key, `${base.words}, ${key}`);
+      },
+      emit,
+    );
     if (value === undefined) valid = false;
     else out[key] = value;
   }
@@ -975,41 +877,30 @@ function isSafeUrl(value: string): boolean {
   return lower === "http" || lower === "https" || lower === "mailto";
 }
 
-/** The one image or link that some inline content holds and nothing else, blank text aside. */
 function sole(nodes: readonly Node[], type: NodeType): Element | undefined {
-  const [first, ...others] = nodes.filter(
-    (child) => typeof child !== "string" || child.trim() !== "",
-  );
+  const [first, ...others] = nodes.filter((n) => typeof n !== "string" || n.trim() !== "");
   return first !== undefined && isElement(first) && typeOf(first) === type && others.length === 0
     ? first
     : undefined;
 }
 
-/** What `image()` and `link()` give for their node, as a fragment and as a part. */
 function figure(type: "image" | "link", inner: Element): object {
   const { src, alt, href, title } = inner[1];
   const text = plainText(childrenOf(inner));
   const end = typeof title === "string" ? { title } : {};
   return type === "image"
-    ? { src: asText(src), alt: typeof alt === "string" ? alt : text, ...end }
-    : { href: asText(href), text, ...end };
+    ? { src: typeof src === "string" ? src : "", alt: typeof alt === "string" ? alt : text, ...end }
+    : { href: typeof href === "string" ? href : "", text, ...end };
 }
 
-function tagOf(node: Node): string | undefined {
-  return typeof node === "string" ? undefined : (node[0] ?? undefined);
-}
-
-/** The level of a heading, from its tag: `h2` is 2. */
 function depthOf(node: Node): number | undefined {
-  return typeOf(node) === "heading" ? Number(tagOf(node)?.slice(1)) : undefined;
+  return typeOf(node) === "heading" && isElement(node) ? Number(node[0].slice(1)) : undefined;
 }
 
-/** Whether a node may stay in rich text that takes only the named blocks. */
 function fits(node: Node, allowed: readonly string[]): boolean {
   return typeOf(node) !== "block" || allowed.some((name) => name === blockName(node));
 }
 
-/** Whether a fragment can claim a node. Not `exact` ignores the options, to report them instead. */
 function matches(atom: AtomView, node: Node, exact: boolean): boolean {
   const type = typeOf(node);
   if (atom.type === "heading") {
@@ -1020,7 +911,9 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
   if (atom.type === "list") {
     return (
       type === "list" &&
-      (!exact || atom.ordered === undefined || (tagOf(node) === "ol") === atom.ordered)
+      (!exact ||
+        atom.ordered === undefined ||
+        (isElement(node) && node[0] === "ol") === atom.ordered)
     );
   }
   if (atom.type === "code") {
@@ -1041,13 +934,10 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
   return type === atom.type;
 }
 
-/** Every node an `array` of a fragment claimed, each read as that fragment with its own limits. */
 function readEvery(item: AtomView, nodes: readonly Node[], place: Place, emit: Emit): Read {
   const kept: unknown[] = [];
   let whole = true;
-  for (let index = 0; index < nodes.length; index++) {
-    const node = nodes[index];
-    if (!node) continue;
+  for (const [index, node] of nodes.entries()) {
     const inner: Place = {
       path: [...place.path, index],
       words: `${place.words} item ${index + 1}`,
@@ -1056,7 +946,6 @@ function readEvery(item: AtomView, nodes: readonly Node[], place: Place, emit: E
     const read = readFragment(item, node, inner, emit);
     const sound = read?.whole === true && (!item.pipe || runPipe(item, read.value, inner, emit));
     whole &&= sound;
-    // As a fragment alone does, a list or a table keeps the items and rows that read.
     if (read && (sound || !read.whole)) kept.push(read.value);
   }
   return { value: kept, whole };
@@ -1077,31 +966,20 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
   if (part) {
     const kept: unknown[] = [];
     let total = 0;
-    let curIndex = 0;
-    let curItem: Node | undefined;
-    const itemPlace = (): Place =>
-      at(place, curIndex, `${place.words} item ${curIndex + 1}`, curItem);
     for (const child of childrenOf(node)) {
       if (typeOf(child) !== "item") continue;
-      curIndex = total;
-      curItem = child;
-      total++;
-      const within = childrenOf(child);
-      // An item is read as its one paragraph, so what follows it would be lost without a word.
-      if (!(within.length === 1 && typeOf(within[0] ?? "") === "paragraph")) {
-        for (const extra of besideText(child)) {
-          const inner = itemPlace();
-          emit(
-            "content-unexpected",
-            { ...inner, line: lineOf(extra) ?? inner.line },
-            `${describeNode(extra)} is inside the item, which takes one paragraph.`,
-            "Move it out of the list.",
-            undefined,
-            { node: nodePart(extra) },
-          );
-        }
+      const inner = at(place, total++, `${place.words} item ${total}`, child);
+      for (const extra of besideText(child)) {
+        emit(
+          "content-unexpected",
+          { ...inner, line: lineOf(extra) ?? inner.line },
+          `${describeNode(extra)} is inside the item, which takes one paragraph.`,
+          "Move it out of the list.",
+          undefined,
+          { node: nodePart(extra) },
+        );
       }
-      const value = readPart(part, inlineOf(child), itemPlace, emit);
+      const value = readPart(part, inlineOf(child), inner, emit);
       if (value !== undefined) kept.push(value);
     }
     return { value: kept, whole: kept.length === total };
@@ -1115,10 +993,37 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
   return { value: childrenOf(node), whole: true };
 }
 
-/**
- * Each item of a list read as a block: what it holds is the block's content, and its task box the
- * prop `checked`, for a schema that names it. Its issues are told from the list.
- */
+function forwardIssues(
+  issues: readonly Issue[],
+  pathPrefix: readonly (string | number)[],
+  words: string,
+  node: Node,
+  emit: Emit,
+  taskItem = false,
+): void {
+  for (const found of issues) {
+    // An item has no attribute to add: the box is the one way to write the prop.
+    const noBox =
+      taskItem &&
+      found.code === "prop-missing" &&
+      found.path.length === 1 &&
+      found.fix === ADD_PROP;
+    emit(
+      found.code,
+      {
+        path: [...pathPrefix, ...found.path],
+        words: found.where === "" ? words : `${words}, ${found.where}`,
+        node,
+        line: found.line,
+      },
+      noBox ? "the item has no task box." : found.problem,
+      noBox ? "Start it with [ ] or [x]." : found.fix,
+      found.received,
+      found,
+    );
+  }
+}
+
 function readItemBlocks(schema: BlockSchema, list: Node, place: Place, emit: Emit): Read {
   const boxed = shapesOf(schema).some((shape) => Object.hasOwn(shape.props ?? {}, "checked"));
   const kept: unknown[] = [];
@@ -1126,52 +1031,34 @@ function readItemBlocks(schema: BlockSchema, list: Node, place: Place, emit: Emi
   for (const item of childrenOf(list)) {
     if (typeOf(item) !== "item") continue;
     const checked = checkedOf(item);
+    const text = checked !== undefined ? inlineOf(item) : [];
+    const children: Node[] =
+      checked !== undefined
+        ? [...(text.length > 0 ? [["p", {}, ...text] satisfies Element] : []), ...besideText(item)]
+        : [...childrenOf(item)];
     const inner = readBlock(
       schema,
       {
         name: schema.name,
         props: boxed && checked !== undefined ? { checked } : {},
-        children: itemBlocks(item, checked !== undefined),
+        children,
         line: lineOf(item),
       },
       false,
       true,
     );
-    const words = `${place.words} item ${kept.length + 1}`;
-    for (const found of inner.issues) {
-      // An item has no attribute to add: the box is the one way to write the prop.
-      const noBox =
-        found.code === "prop-missing" && found.path.length === 1 && found.fix === ADD_PROP;
-      emit(
-        found.code,
-        {
-          path: [...place.path, kept.length, ...found.path],
-          words: found.where === "" ? words : `${words}, ${found.where}`,
-          node: item,
-          line: found.line,
-        },
-        noBox ? "the item has no task box." : found.problem,
-        noBox ? "Start it with [ ] or [x]." : found.fix,
-        found.received,
-        found,
-      );
-    }
+    forwardIssues(
+      inner.issues,
+      [...place.path, kept.length],
+      `${place.words} item ${kept.length + 1}`,
+      item,
+      emit,
+      true,
+    );
     whole &&= inner.issues.length === 0;
-    // What is valid in an item stays, as in a nested block: its issues say what is not.
     kept.push(inner.output);
   }
   return { value: kept, whole };
-}
-
-/** What an item holds as a block's content: its task box, which is the prop `checked`, is not part of it. */
-function itemBlocks(item: Node, boxed: boolean): Node[] {
-  if (!boxed) return [...childrenOf(item)];
-  const text = inlineOf(item);
-  return [...(text.length > 0 ? [["p", {}, ...text] satisfies Element] : []), ...besideText(item)];
-}
-
-function asText(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }
 
 function wrongOption(
@@ -1197,7 +1084,6 @@ function wrongOption(
   ];
 }
 
-/** What a missing fragment is, as the words of a fix: `a bullet list`, `a \`\`\`ts code block`. */
 function wanted(atom: AtomView): string {
   switch (atom.type) {
     case "heading":
@@ -1222,8 +1108,11 @@ function wanted(atom: AtomView): string {
 }
 
 function kindName(atom: AtomView): string {
-  if (atom.type === "code") return "code block";
-  return atom.type === "block" ? `${nameOf(atom)} block` : atom.type;
+  return atom.type === "code"
+    ? "code block"
+    : atom.type === "block"
+      ? `${nameOf(atom)} block`
+      : atom.type;
 }
 
 // The `block` nodes a parent's schema read, so a caller with every fence of a file reads each once.
@@ -1234,25 +1123,17 @@ export function readAsNested(node: Node): boolean {
   return isElement(node) && nested.has(node);
 }
 
-/**
- * The block an element is, as its adapter read it. An element with no block, one built by hand or
- * by `write`, gives its attributes as written: `$` is left out and `:n="2"` is the number.
- */
 function blockInput(node: Element, name: string): Block {
   const block = componentOf(node);
   const line = lineOf(node) ?? block.line;
   // Comark puts an empty paragraph before the list or code an alert opens with: it is no content.
   const children = childrenOf(node).filter(
-    (child) => alertOf(node) === undefined || !isEmptyParagraph(child),
+    (child) =>
+      alertOf(node) === undefined || typeOf(child) !== "paragraph" || childrenOf(child).length > 0,
   );
   return { ...block, name, children, ...(line !== undefined && { line }) };
 }
 
-function isEmptyParagraph(node: Node): boolean {
-  return typeOf(node) === "paragraph" && childrenOf(node).length === 0;
-}
-
-/** One nested block per node, read by its own schema. Its issues are told from the parent. */
 function readNested(
   atom: AtomView,
   nodes: readonly Node[],
@@ -1264,10 +1145,9 @@ function readNested(
   const kept: unknown[] = [];
   let pending = false;
   const many = atom.type === "array";
-  for (let index = 0; index < nodes.length; index++) {
-    const node = nodes[index];
-    const schema = schemaOf(atom) ?? schemas?.find((one) => one.name === (node && blockName(node)));
-    if (!node || !isElement(node) || !schema) continue;
+  for (const [index, node] of nodes.entries()) {
+    const schema = schemaOf(atom) ?? schemas?.find((one) => one.name === blockName(node));
+    if (!isElement(node) || !schema) continue;
     nested.add(node);
     const inner = readBlock(
       schema,
@@ -1277,30 +1157,14 @@ function readNested(
       schemas && schema.name,
     );
     if (inner.issues.length > 0) {
-      // Among blocks of several names the number is the item's, and the name says which block it is.
       const name = schemas
         ? `${place.words} item ${index + 1} (${schema.name})`
         : many
           ? `${schema.name} ${index + 1}`
           : schema.name;
-      for (const found of inner.issues) {
-        emit(
-          found.code,
-          {
-            path: [...place.path, ...(many ? [index] : []), ...found.path],
-            words: found.where === "" ? name : `${name}, ${found.where}`,
-            node,
-            line: found.line,
-          },
-          found.problem,
-          found.fix,
-          found.received,
-          found,
-        );
-      }
+      forwardIssues(inner.issues, [...place.path, ...(many ? [index] : [])], name, node, emit);
     }
     pending ||= inner.pending.length > 0;
-    // What is valid in a nested block stays, as in any block: its issues say what is not.
     kept.push(inner.output);
   }
   return { value: many ? kept : kept[0], whole: true, pending };
@@ -1310,7 +1174,6 @@ function cellsOf(row: Node | undefined): readonly Node[] {
   return row === undefined ? [] : childrenOf(row).filter((child) => typeOf(child) === "cell");
 }
 
-/** The rows of a table in order, whether `thead` and `tbody` hold them or the table does. */
 function rowsOf(table: Node): Node[] {
   return childrenOf(table).flatMap((child) =>
     typeOf(child) === "row" ? [child] : childrenOf(child).filter((row) => typeOf(row) === "row"),
@@ -1318,75 +1181,51 @@ function rowsOf(table: Node): Node[] {
 }
 
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
-  const rows = rowsOf(node);
-  const headerCells = cellsOf(rows[0]);
-  const written: string[] = [];
-  const headers: string[] = [];
-  for (const cell of headerCells) {
-    const text = plainText(inlineOf(cell)).trim();
-    written.push(text);
-    headers.push(text.toLowerCase());
-  }
+  const [headerRow, ...bodyRows] = rowsOf(node);
+  const written = cellsOf(headerRow).map((cell) => plainText(inlineOf(cell)).trim());
+  const headers = written.map((text) => text.toLowerCase());
 
   const columns: [string, AtomView, number][] = [];
-  const atomColumns = atom.columns;
-  let absentCount = 0;
-  if (atomColumns) {
-    for (const key in atomColumns) {
-      if (!Object.hasOwn(atomColumns, key)) continue;
-      const part = atomColumns[key];
-      if (!part) continue;
-      const viewed = view(part);
-      const index = headers.indexOf(key.toLowerCase());
-      if (index < 0 && !viewed.optional) {
-        absentCount++;
-        emit(
-          "fragment-invalid",
-          at(place, key, `${place.words}, column ${key}`),
-          `the table has no ${quoted(key)} column.`,
-          "Add a column with that header.",
-        );
-      } else {
-        columns.push([key, viewed, index]);
-      }
+  let absent = false;
+  for (const [key, part] of Object.entries(atom.columns ?? {})) {
+    const viewed = view(part);
+    const index = headers.indexOf(key.toLowerCase());
+    if (index < 0 && !viewed.optional) {
+      absent = true;
+      emit(
+        "fragment-invalid",
+        at(place, key, `${place.words}, column ${key}`),
+        `the table has no ${quoted(key)} column.`,
+        "Add a column with that header.",
+      );
+    } else {
+      columns.push([key, viewed, index]);
     }
   }
-  if (absentCount > 0) return undefined;
+  if (absent) return undefined;
 
-  // The columns no key names. A row keeps them by header, so each needs one of its own.
   const free = atom.rest ? view(atom.rest) : undefined;
   const others: [index: number, header: string][] = [];
   if (free) {
-    const named = columns.length > 0 ? new Set(columns.map(([, , index]) => index)) : undefined;
+    const named = new Set(columns.map(([, , index]) => index));
     let sound = true;
-    for (let index = 0; index < written.length; index++) {
-      if (named?.has(index)) continue;
-      const header = written[index] ?? "";
-      if (header === "") {
-        emit(
-          "fragment-invalid",
-          at(
-            at(place, "headers", place.words),
-            index,
-            `${place.words}, column ${index + 1}`,
-            rows[0],
-          ),
-          "the column has no header.",
-          "Name it in the first row.",
+    for (const [index, header] of written.entries()) {
+      if (named.has(index)) continue;
+      if (header === "" || written.indexOf(header) !== index) {
+        const where = at(
+          at(place, "headers", place.words),
+          index,
+          `${place.words}, column ${index + 1}`,
+          headerRow,
         );
-        sound = false;
-      } else if (written.indexOf(header) !== index) {
         emit(
           "fragment-invalid",
-          at(
-            at(place, "headers", place.words),
-            index,
-            `${place.words}, column ${index + 1}`,
-            rows[0],
-          ),
-          `the table has two columns named ${quoted(header)}.`,
-          "Give each column its own header.",
-          header,
+          where,
+          header === ""
+            ? "the column has no header."
+            : `the table has two columns named ${quoted(header)}.`,
+          header === "" ? "Name it in the first row." : "Give each column its own header.",
+          header || undefined,
         );
         sound = false;
       } else {
@@ -1397,29 +1236,16 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
   }
 
   const kept: Record<string, unknown>[] = [];
-  const bodyLength = Math.max(rows.length - 1, 0);
-  let curRowIndex = 0;
-  let curRow: Node | undefined;
-  let curColKey = "";
-  const cellPlace = (): Place => {
-    const rowWords = `${place.words} row ${curRowIndex + 1}`;
-    return {
-      path: [...place.path, curRowIndex, curColKey],
-      words: `${rowWords}, ${curColKey}`,
-      node: place.node,
-      line: (curRow ? lineOf(curRow) : undefined) ?? place.line,
-    };
-  };
-
-  for (let r = 1; r < rows.length; r++) {
-    const row = rows[r];
-    if (!row) continue;
-    const rowIndex = r - 1;
-    curRowIndex = rowIndex;
-    curRow = row;
+  for (const [rowIndex, row] of bodyRows.entries()) {
     const rowCells = cellsOf(row);
     const out: Record<string, unknown> = {};
     let valid = true;
+    const cellPlace = (col: string): Place => ({
+      path: [...place.path, rowIndex, col],
+      words: `${place.words} row ${rowIndex + 1}, ${col}`,
+      node: place.node,
+      line: lineOf(row) ?? place.line,
+    });
     for (const [key, part, index] of columns) {
       const cell = index >= 0 ? rowCells[index] : undefined;
       if (!cell) {
@@ -1427,18 +1253,13 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
         continue;
       }
       const inline = inlineOf(cell);
-      let precomputed: string | undefined;
-      // An optional column with nothing in its cell reads as a column left out of the table.
-      if (part.optional) {
-        precomputed = plainText(inline).trim();
-        // An image with no alt text has no text and is still a cell that was written.
-        if (precomputed === "" && !(part.type === "image" && sole(inline, "image"))) {
-          if (part.fallback !== undefined) out[key] = part.fallback;
-          continue;
-        }
+      const trimmed = part.optional ? plainText(inline).trim() : undefined;
+      // An optional empty cell reads as omitted, except an image with no alt text.
+      if (trimmed === "" && !(part.type === "image" && sole(inline, "image"))) {
+        if (part.fallback !== undefined) out[key] = part.fallback;
+        continue;
       }
-      curColKey = key;
-      const value = readPart(part, inline, cellPlace, emit, precomputed);
+      const value = readPart(part, inline, () => cellPlace(key), emit, trimmed);
       if (value === undefined) valid = false;
       else out[key] = value;
     }
@@ -1449,10 +1270,8 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
         if (!cell) continue;
         const inline = inlineOf(cell);
         const trimmed = plainText(inline).trim();
-        // An empty cell of a free column is a value left out, as in a chart with a gap.
         if (trimmed === "") continue;
-        curColKey = header;
-        const value = readPart(free, inline, cellPlace, emit, trimmed);
+        const value = readPart(free, inline, () => cellPlace(header), emit, trimmed);
         if (value === undefined) valid = false;
         else rest[header] = value;
       }
@@ -1460,36 +1279,12 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
     }
     if (valid) kept.push(out);
   }
-  const whole = kept.length === bodyLength;
+  const whole = kept.length === bodyRows.length;
   return free ? { value: { headers: written, rows: kept }, whole } : { value: kept, whole };
 }
 
 type Fragments = NonNullable<Shape["fragments"]>;
 
-/** The fragments of a shape outside its slots, and those of each slot. Built once per shape. */
-interface Layout {
-  own: Fragments;
-  slots: readonly (readonly [key: string, fragments: Fragments])[];
-}
-
-const layouts = new WeakMap<Shape, Layout>();
-
-function layoutOf(shape: Shape, slots: readonly string[]): Layout {
-  const known = layouts.get(shape);
-  if (known) return known;
-  const all = Object.entries(shape.fragments ?? {});
-  const layout: Layout = {
-    own: Object.fromEntries(all.filter(([key]) => !slots.includes(key))),
-    slots: all.filter(([key]) => slots.includes(key)).map(([key, one]) => [key, { [key]: one }]),
-  };
-  layouts.set(shape, layout);
-  return layout;
-}
-
-/**
- * The fragments of a shape. One the shape lists in `slots` reads what its `#key` holds, by the
- * same rules as the block's own content, and the others read the nodes outside those slots.
- */
 function readFragments(
   shape: Shape,
   children: readonly Node[],
@@ -1501,45 +1296,32 @@ function readFragments(
     getIssues: () => Issue[],
   ]
 ): void {
-  if (!shape.slots || shape.slots.length === 0) {
+  if (!shape.slots?.length) {
     return claim(shape.fragments, shape.sections, undefined, children, true, ...rest);
   }
-  const { own, slots } = layoutOf(shape, shape.slots);
+  const all = Object.entries(shape.fragments ?? {});
+  const own = Object.fromEntries(all.filter(([key]) => !shape.slots!.includes(key)));
+  const slots = all.filter(([key]) => shape.slots!.includes(key));
   const found = slots.map(([key]) => children.find((child) => slotOf(child) === key));
   const outside = children.filter((child) => !found.includes(child));
-  // Only what ends the block may be half-written, so each call is told whether its nodes do.
-  const last = children[children.length - 1];
-  claim(own, shape.sections, undefined, outside, outside[outside.length - 1] === last, ...rest);
-  for (const [index, [key, fragments]] of slots.entries()) {
+  const last = children.at(-1);
+  claim(own, shape.sections, undefined, outside, outside.at(-1) === last, ...rest);
+  for (const [index, [key, one]] of slots.entries()) {
     const slot = found[index];
     claim(
-      fragments,
+      { [key]: one },
       undefined,
       key,
-      slot === undefined ? [] : childrenOf(slot),
-      slot !== undefined && slot === last,
+      slot ? childrenOf(slot) : [],
+      slot === last && slot !== undefined,
       ...rest,
     );
   }
 }
 
-// The key of the fragment each section belongs to, by the node that stands for the section.
 type Owners = Map<Node, string>;
-
 const ROOT: Place = { path: [], words: "" };
 const quiet: Emit = () => {};
-
-/**
- * The nodes of a block with each section as one `block` node, which holds its heading and every
- * node up to the next heading of that depth or above. A fragment that takes one section gets the
- * first heading its own `heading` reads with no issue, wherever it is, and an `array` every other
- * heading of its depth.
- */
-// A section is at the line of its heading.
-function sectionNotes(heading: Node): Element[1] {
-  const start = lineOf(heading);
-  return start === undefined ? {} : { $: { start } };
-}
 
 function grouped(
   fragments: Fragments,
@@ -1549,15 +1331,13 @@ function grouped(
   const wanted = keys.flatMap((key) => {
     const atom = Object.hasOwn(fragments, key) ? fragments[key] && view(fragments[key]) : undefined;
     const schema = atom?.schema;
-    // `block()` refuses a key that names no block schema, so only a shape built by hand has one.
     if (!schema) return [];
     const heading = Object.values(schema.fragments)
       .map(view)
       .find((one) => one.type === "heading");
-    return [{ key, schema, heading, depth: sectionDepth(schema), every: atom?.type === "array" }];
+    return [{ key, schema, heading, depth: sectionDepth(schema), every: atom.type === "array" }];
   });
   const filled = new Set<string>();
-  // Whether the heading of a section's schema reads this heading with no issue.
   const reads = (heading: AtomView | undefined, node: Node): boolean => {
     const read = heading && readFragment(heading, node, ROOT, quiet);
     return read !== undefined && heading !== undefined && runPipe(heading, read.value, ROOT, quiet);
@@ -1574,7 +1354,8 @@ function grouped(
       const taker =
         same.find((one) => !one.every && !filled.has(one.key) && reads(one.heading, child)) ??
         same.find((one) => one.every);
-      open = taker && [taker.schema.name, sectionNotes(child)];
+      const start = lineOf(child);
+      open = taker && [taker.schema.name, start === undefined ? {} : { $: { start } }];
       if (taker && open) {
         openDepth = depth;
         filled.add(taker.key);
@@ -1601,64 +1382,49 @@ function claim(
 ): void {
   const { fragments, claimers, order, sided, kinds, specific, hasRest, allowed } =
     planOf(shapeFragments);
-  // A rest takes inline nodes as they are; the other fragments read them as one paragraph.
   let children = hasRest ? given : blockChildren(given);
   let owners: Owners | undefined;
-  if (shapeFragments && sections && sections.length > 0) {
+  if (shapeFragments && sections?.length) {
     ({ nodes: children, owners } = grouped(shapeFragments, sections, children));
   }
-  /** The nodes of the source a claimed node stands for: itself, or what its section holds. */
   const behind = (node: Node): readonly Node[] => (owners?.has(node) ? childrenOf(node) : [node]);
 
-  // Two rounds, so a fragment whose options fit claims its node before one that would only report it.
+  // Two rounds so a fragment whose options match claims before one that would only report a mismatch.
   const claimed = new Map<string, Node>();
   const nested = new Map<string, Node[]>();
-  const taken = new Uint8Array(children.length);
-  let takenCount = 0;
-  let needFallbackRound = false;
-  // Per fragment, the index of the first and of the last node it claimed.
-  const spans = sided ? new Int32Array(fragments.length * 2).fill(-1) : undefined;
+  const taken = new Set<number>();
+  const spans: ([number, number] | undefined)[] | undefined = sided ? [] : undefined;
 
-  for (let round = 0; round < 2; round++) {
-    const exact = round === 0;
-    if (!exact && (!needFallbackRound || takenCount === children.length)) break;
+  for (const exact of [true, false]) {
+    if (!exact && taken.size === children.length) break;
     for (const index of order) {
-      const entry = fragments[index];
-      if (!entry) continue;
-      const [name, atom] = entry;
+      const [name, atom] = fragments[index]!;
       const every = atom.type === "array";
       if (!exact && (every || atom.optional || claimed.has(name))) continue;
       const by = claimers[index] ?? atom;
-      // A fragment of sections takes the sections found for it and nothing else, wherever they are.
       const sectioned = sections?.includes(name) === true;
       let low = 0;
       let high = children.length;
       if (spans && sided?.[index] && !sectioned) {
         for (let other = 0; other < fragments.length; other++) {
-          const first = spans[other * 2] ?? -1;
-          if (first < 0 || kinds[other] === kinds[index]) continue;
-          if (other < index) low = Math.max(low, (spans[other * 2 + 1] ?? -1) + 1);
-          else high = Math.min(high, first);
+          const span = spans[other];
+          if (!span || kinds[other] === kinds[index]) continue;
+          if (other < index) low = Math.max(low, span[1] + 1);
+          else high = Math.min(high, span[0]);
         }
       }
-      // Every nested block of the name, so the limits of its `pipe` count them all.
       const all: Node[] | undefined = every ? [] : undefined;
       for (let i = low; i < high; i++) {
-        if (taken[i] === 1) continue;
-        const child = children[i];
-        if (!child) continue;
+        if (taken.has(i)) continue;
+        const child = children[i]!;
         const owner = owners?.get(child);
         if (owner === undefined ? sectioned || !matches(by, child, exact) : owner !== name)
           continue;
-        // A paragraph that holds only a link is the link's, wherever the two are declared.
+        // A paragraph holding only a link or image belongs to that fragment regardless of order.
         if (exact && by.type === "paragraph" && specific.some((one) => matches(one, child, true)))
           continue;
-        taken[i] = 1;
-        takenCount++;
-        if (spans) {
-          if (spans[index * 2] === -1) spans[index * 2] = i;
-          spans[index * 2 + 1] = i;
-        }
+        taken.add(i);
+        if (spans) spans[index] = [spans[index]?.[0] ?? i, i];
         if (!all) {
           claimed.set(name, child);
           break;
@@ -1666,72 +1432,42 @@ function claim(
         all.push(child);
       }
       if (all) nested.set(name, all);
-      else if (!atom.optional && !claimed.has(name)) needFallbackRound = true;
     }
   }
 
-  const last = ends ? children[children.length - 1] : undefined;
-  const left: Node[] = [];
-  if (takenCount < children.length) {
-    for (let i = 0; i < children.length; i++) {
-      if (taken[i] === 0) {
-        const child = children[i];
-        if (child) left.push(child);
-      }
-    }
-  }
-  // Rich text that names its blocks keeps only those: any other block is reported and left out.
-  let unknown: Node[] | undefined;
-  let kept = left;
-  if (allowed && left.length > 0) {
-    for (const node of left) {
-      if (!fits(node, allowed)) {
-        unknown ??= [];
-        unknown.push(node);
-      }
-    }
-    if (unknown) {
-      const bad = unknown;
-      kept = left.filter((node) => !bad.includes(node));
-    }
-  }
+  const last = ends ? children.at(-1) : undefined;
+  const left = children.filter((node, i) => node !== "" && !taken.has(i));
+  const unknown = allowed ? left.filter((node) => !fits(node, allowed)) : [];
+  const kept = unknown.length > 0 ? left.filter((node) => !unknown.includes(node)) : left;
 
   if (fragments.length > 0) {
-    const map = new Map<string, readonly Node[]>();
+    const map = new Map(claims.get(output));
     for (const [name, atom] of fragments) {
-      if (atom.type === "richText") {
-        map.set(name, kept);
-      } else {
-        const one = claimed.get(name);
-        map.set(name, (nested.get(name) ?? (one ? [one] : [])).flatMap(behind));
-      }
+      const nodes =
+        atom.type === "richText"
+          ? kept
+          : (nested.get(name) ?? (claimed.has(name) ? [claimed.get(name)!] : [])).flatMap(behind);
+      map.set(name, nodes);
     }
-    // A block with slots claims once for its own content and once per slot.
-    const before = claims.get(output);
-    claims.set(output, before ? new Map([...before, ...map]) : map);
+    claims.set(output, map);
   }
 
-  for (let index = 0; index < fragments.length; index++) {
-    const entry = fragments[index];
-    if (!entry) continue;
-    const [name, atom] = entry;
+  for (const [index, [name, atom]] of fragments.entries()) {
     const blocks = nested.get(name);
-    const node = atom.type === "array" ? blocks?.[blocks.length - 1] : claimed.get(name);
+    const node = atom.type === "array" ? blocks?.at(-1) : claimed.get(name);
     const place: Place = { path: [name], words: name, node };
-    let found: Issue[] | undefined;
+    const found: Issue[] = [];
     const emit: Emit = (code, where, problem, fix, received, more) => {
-      found ??= [];
       found.push(issue(getContext(), code, resolvePlace(where), problem, fix, received, more));
     };
 
     let read: Read | undefined;
     if (atom.type === "richText") {
-      if (unknown) {
-        const names: string[] = [];
-        for (const [, other] of fragments) {
-          for (const one of nestedOf(other)) names.push(one.name);
-        }
-        if (allowed) names.push(...allowed);
+      if (unknown.length > 0) {
+        const names = [
+          ...fragments.flatMap(([, other]) => nestedOf(other).map((one) => one.name)),
+          ...(allowed ?? []),
+        ];
         for (const one of unknown) {
           const written = blockName(one);
           const near = nearest(written, names);
@@ -1743,7 +1479,7 @@ function claim(
               ? `Did you mean \`${near}\`?`
               : names.length === 0
                 ? "Remove it: this block takes no nested block."
-                : `Remove it, or use ${names.length === 1 ? `the ${names[0] ?? ""} block` : `one of the blocks ${names.join(", ")}`}.`,
+                : `Remove it, or use ${names.length === 1 ? `the ${names[0]!} block` : `one of the blocks ${names.join(", ")}`}.`,
             written,
             { node: nodePart(one) },
           );
@@ -1760,14 +1496,10 @@ function claim(
         partial,
         (...parts) => {
           emit(...parts);
-          const emitted = found?.[found.length - 1];
-          if (emitted) deep.add(emitted);
+          deep.add(found.at(-1)!);
         },
       );
-      if (inner.pending) {
-        const pending = getPending();
-        if (!pending.includes(name)) pending.push(name);
-      }
+      if (inner.pending && !getPending().includes(name)) getPending().push(name);
       read = inner;
     } else if (node) {
       read = readFragment(atom, node, place, emit);
@@ -1777,20 +1509,16 @@ function claim(
       } else if (partial) {
         getPending().push(name);
       } else {
-        // The fix says where it goes: beside the nearest fragment of the schema that is there.
-        const there = ([other]: readonly [string, AtomView]): boolean => claimed.has(other);
-        const before = fragments.slice(0, index).findLast(there);
-        const after = fragments.slice(index + 1).find(there);
-        const beside = before ?? after;
+        const before = fragments.slice(0, index).findLast(([other]) => claimed.has(other));
+        const beside = before ?? fragments.slice(index + 1).find(([other]) => claimed.has(other));
         const where = beside ? ` ${before ? "after" : "before"} the ${kindName(beside[1])}` : "";
-        // Beside one of its own kind, as the second code block of a diff, it is one more of them.
         const what =
           beside && kindName(beside[1]) === kindName(atom)
             ? wanted(atom).replace(/^an? /, "another ")
             : wanted(atom);
         const { fix, rule } = ownMissing(atom);
         const depth =
-          sections?.includes(name) === true && atom.schema ? sectionDepth(atom.schema) : undefined;
+          sections?.includes(name) && atom.schema ? sectionDepth(atom.schema) : undefined;
         getIssues().push(
           issue(
             getContext(),
@@ -1798,7 +1526,7 @@ function claim(
             place,
             depth === undefined
               ? `the ${kindName(atom)} is missing.`
-              : `the ${atom.schema?.name ?? ""} section is missing.`,
+              : `the ${atom.schema!.name} section is missing.`,
             fix ??
               (depth === undefined
                 ? `Add ${what}${where}${slot === undefined ? "" : ` under #${slot}`}.`
@@ -1815,18 +1543,12 @@ function claim(
     const passed =
       read?.whole === true &&
       (!atom.pipe || runPipe(atom, inside ? guard(read.value) : read.value, place, emit));
-    // While a model is still writing, the last node is unfinished: its problems may be gone a token later.
     const held =
-      partial &&
-      found !== undefined &&
-      found.length > 0 &&
-      (atom.type === "richText" ? left[left.length - 1] : node) === last;
+      partial && found.length > 0 && (atom.type === "richText" ? left.at(-1) : node) === last;
     if (held) getPending().push(name);
-    else if (found && found.length > 0) getIssues().push(...found);
-    // A nested block that did not read leaves no value, and a key set to `undefined` is not a valid one.
-    if (read && read.value !== undefined && (passed || held || !read.whole)) {
+    else if (found.length > 0) getIssues().push(...found);
+    if (read && read.value !== undefined && (passed || held || !read.whole))
       output[name] = read.value;
-    }
   }
 
   if (hasRest) return;
@@ -1848,46 +1570,39 @@ function claim(
   }
 }
 
-/** How the fragments of one shape claim. It depends on the shape alone, so it is built once. */
 interface Plan {
   fragments: readonly (readonly [string, AtomView])[];
-  /** What each fragment claims as: itself, or for an `array` of a fragment that fragment. */
   claimers: readonly AtomView[];
-  /** The fragments that claim, by index: first those alone of their kind, whose node the others are held to. */
   order: readonly number[];
-  /** The fragments that share their kind with another, and so keep their side. None when no kind is declared twice. */
   sided: readonly boolean[] | undefined;
   kinds: readonly string[];
-  /** The `link` and `image` fragments, whose paragraphs a `paragraph` leaves to them. */
   specific: readonly AtomView[];
   hasRest: boolean;
   allowed: readonly string[] | undefined;
 }
 
-const NO_FRAGMENTS: Plan = {
-  fragments: [],
-  claimers: [],
-  order: [],
-  sided: undefined,
-  kinds: [],
-  specific: [],
-  hasRest: false,
-  allowed: undefined,
-};
-
 const plans = new WeakMap<object, Plan>();
 
 function planOf(shapeFragments: Shape["fragments"]): Plan {
-  if (!shapeFragments) return NO_FRAGMENTS;
+  if (!shapeFragments) {
+    return {
+      fragments: [],
+      claimers: [],
+      order: [],
+      sided: undefined,
+      kinds: [],
+      specific: [],
+      hasRest: false,
+      allowed: undefined,
+    };
+  }
   const known = plans.get(shapeFragments);
   if (known) return known;
-  const fragments = Object.entries(shapeFragments).map(
-    ([name, fragment]) => [name, view(fragment)] as const,
-  );
-  const atoms = fragments.map(([, atom]) =>
+  const fragments = Object.entries(shapeFragments).map(([name, f]) => [name, view(f)] as const);
+  const claimers = fragments.map(([, atom]) =>
     atom.type === "array" && atom.item ? view(atom.item) : atom,
   );
-  const kinds = atoms.map((atom) =>
+  const kinds = claimers.map((atom) =>
     atom.type === "richText"
       ? ""
       : atom.schema || atom.ref !== undefined || atom.schemas
@@ -1897,18 +1612,17 @@ function planOf(shapeFragments: Shape["fragments"]): Plan {
         : atom.type,
   );
   const sided = kinds.map((kind) => kind !== "" && kinds.indexOf(kind) !== kinds.lastIndexOf(kind));
-  const claiming = kinds.flatMap((kind, index) => (kind === "" ? [] : [index]));
-  const rest = atoms.find((atom) => atom.type === "richText");
+  const rest = claimers.find((atom) => atom.type === "richText");
   // Paragraphs claim after the rest of their group: of all the kinds, theirs marks a side the least.
-  const late = (index: number): number =>
-    (sided[index] ? 2 : 0) + (atoms[index]?.type === "paragraph" ? 1 : 0);
+  const late = (i: number): number =>
+    (sided[i] ? 2 : 0) + (claimers[i]?.type === "paragraph" ? 1 : 0);
   const plan: Plan = {
     fragments,
-    claimers: atoms,
-    order: claiming.toSorted((a, b) => late(a) - late(b)),
+    claimers,
+    order: kinds.flatMap((kind, i) => (kind ? [i] : [])).toSorted((a, b) => late(a) - late(b)),
     sided: sided.includes(true) ? sided : undefined,
     kinds,
-    specific: atoms.filter((atom) => atom.type === "link" || atom.type === "image"),
+    specific: claimers.filter((atom) => atom.type === "link" || atom.type === "image"),
     hasRest: rest !== undefined,
     allowed: rest?.blocks,
   };
@@ -1916,7 +1630,6 @@ function planOf(shapeFragments: Shape["fragments"]): Plan {
   return plan;
 }
 
-// The nodes each fragment of an output claimed. Beside the output, which stays the plain data `write` takes.
 const claims = new WeakMap<object, ReadonlyMap<string, readonly Node[]>>();
 
 type KeyOf<O> = O extends unknown ? keyof O & string : never;

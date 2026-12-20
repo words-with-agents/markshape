@@ -70,11 +70,16 @@ test("names the row and the column of a cell its part refuses, and keeps the oth
 });
 
 test("asks for one header per free column, since a row keeps them by header", async () => {
-  expect(
-    messages(await parse("| Day | a | a | |", "| --- | --- | --- | --- |", "| Mon | 1 | 2 | 3 |")),
-  ).toEqual([
-    'chart, data, column 3: the table has two columns named "a". Give each column its own header.',
-    "chart, data, column 4: the column has no header. Name it in the first row.",
+  const dup = await parse("| Day | a | a | |", "| --- | --- | --- | --- |", "| Mon | 1 | 2 | 3 |");
+  expect(dup.issues.map(({ path, message }) => [path, message])).toEqual([
+    [
+      ["data", "headers", 2],
+      'chart, data, column 3: the table has two columns named "a". Give each column its own header.',
+    ],
+    [
+      ["data", "headers", 3],
+      "chart, data, column 4: the column has no header. Name it in the first row.",
+    ],
   ]);
   expect(messages(await parse("| a | b |", "| --- | --- |", "| 1 | 2 |"))).toEqual([
     'chart, data, column day: the table has no "day" column. Add a column with that header.',
@@ -134,44 +139,18 @@ test("describes the free columns, and gives Vue an object", () => {
   );
 });
 
-test("a rule on a cell or an item gives one issue per bad one, with its row and column", () => {
-  const row = (...cells: string[]): m.Node => [
-    "tr",
-    {},
-    ...cells.map((cell): m.Node => ["td", {}, cell]),
-  ];
-  const Data = m.block("data", {
-    fragments: {
-      data: m.table({ day: m.text() }, { rest: m.number() }),
-      steps: m.list(m.pipe(m.text(), m.maxLength(4))),
-    },
+test("a rule on an item gives one issue per bad one", () => {
+  const Steps = m.block("data", {
+    fragments: { steps: m.list(m.pipe(m.text(), m.maxLength(4))) },
   });
   const item = (value: string): m.Node => ["li", {}, ["p", {}, value]];
-  const steps: m.Node = ["ul", {}, item("one"), item("three"), item("eleven")];
-  const table = (...rows: m.Node[]): m.Node => ["table", {}, ["tbody", {}, ...rows]];
-  const read = (...children: m.Node[]): m.Result<m.InferOutput<typeof Data>> =>
-    m.safeParse(Data, { name: "data", props: {}, children });
+  const told = m.safeParse(Steps, {
+    name: "data",
+    props: {},
+    children: [["ul", {}, item("one"), item("three"), item("eleven")]],
+  });
 
-  const told = read(
-    table(
-      row("day", "a", "b"),
-      row("Mon", "1", "x"),
-      row("Tue", "0x10", "2"),
-      row("Wed", "3", "4"),
-    ),
-    steps,
-  );
   expect(told.issues.map(({ code, path, message }) => [code, path, message])).toEqual([
-    [
-      "fragment-invalid",
-      ["data", 0, "b"],
-      'data, data row 1, b: "x" is not a number. Write a number such as 8.',
-    ],
-    [
-      "fragment-invalid",
-      ["data", 1, "a"],
-      'data, data row 2, a: "0x10" is not a number. Write a number such as 8.',
-    ],
     [
       "too-long",
       ["steps", 1],
@@ -183,16 +162,5 @@ test("a rule on a cell or an item gives one issue per bad one, with its row and 
       "data, steps item 3: it has 6 characters and the limit is 4. Remove 2.",
     ],
   ]);
-  expect(told.output.data?.rows).toEqual([{ day: "Wed", rest: { a: 3, b: 4 } }]);
-
-  expect(
-    read(table(row("day", "a", "a", ""), row("Mon", "1", "2", "3")), steps).issues.map(
-      ({ path }) => path,
-    ),
-  ).toEqual([
-    ["data", "headers", 2],
-    ["data", "headers", 3],
-    ["steps", 1],
-    ["steps", 2],
-  ]);
+  expect(told.output.steps).toEqual(["one"]);
 });

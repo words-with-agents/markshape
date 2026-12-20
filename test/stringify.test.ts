@@ -393,6 +393,11 @@ test("an image's text is escaped for CommonMark", () => {
   expect(throughMarkdown(nodes)).toEqual(nodes);
 });
 
+test("code fences handle many separate backtick runs", () => {
+  const value = "`x".repeat(200_000) + "```";
+  expect(stringify([["pre", {}, ["code", {}, value]]])).toBe(["````", value, "````"].join("\n"));
+});
+
 test("inline code gets the shortest run of backticks its value does not hold", () => {
   const nodes = [
     paragraph(text("Run "), ["code", {}, "a ` b `` c"], text(" or "), ["code", {}, "``"]),

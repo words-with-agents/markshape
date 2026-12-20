@@ -112,6 +112,11 @@ describe("tidyInline and plainText", () => {
 });
 
 describe("soundNodes", () => {
+  test("drops undefined entries even before another repair", () => {
+    expect(soundNodes(["a", undefined, null, "b"])).toEqual(["a", "b"]);
+    expect(soundNodes([["p", {}, undefined]])).toEqual([["p", {}]]);
+  });
+
   test("returns a sound list unchanged and drops invalid nodes recursively", () => {
     const nodes: Node[] = ["a", ["p", {}, "b", ["em", {}, "c"]], [null, {}, "x"]];
     expect(soundNodes(nodes)).toBe(nodes);
@@ -189,6 +194,7 @@ describe("componentOf and codeOf", () => {
   test("codeOf handles bare fences and highlights after title in meta", () => {
     expect(codeOf(["pre", {}, ["code", {}, "x"]])).toEqual({ value: "x" });
     expect(codeOf(["pre", {}])).toEqual({ value: "" });
+    expect(codeOf(["pre", { meta: "" }])).toEqual({ value: "" });
     expect(
       codeOf(["pre", { language: "ts", meta: 'title="a.ts" {1,3-4}' }, ["code", {}, "x"]]),
     ).toMatchObject({ filename: "a.ts", highlights: [1, 3, 4], meta: 'title="a.ts" {1,3-4}' });

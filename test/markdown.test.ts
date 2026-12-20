@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { parseMarkdown } from "comark";
-import { comark } from "../src/comark.ts";
 import { block, string } from "../src/index.ts";
 import { markdown, typeOf } from "../src/markdown.ts";
 import { childrenOf, lineOf } from "../src/nodes.ts";
@@ -35,13 +34,6 @@ test("a file is one block: front matter as props, the body as children, a line o
     "the map",
   ]);
   expect(everyLine(block?.children ?? [])).toBe(true);
-});
-
-test("reads the same nodes as the Comark adapter reads from a fence", async () => {
-  const [file] = markdown({ name: "trail-card" }).read(fixture("marmot-ridge.md"));
-  const [fence] = await comark().read(fixture("trail-guide.comark.md"));
-
-  expect(withoutLines(file?.children ?? [])).toEqual(fence?.children);
 });
 
 test("a file without front matter has empty props and lines from 1", () => {

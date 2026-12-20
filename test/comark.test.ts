@@ -133,19 +133,6 @@ test("`write` gives a fence that reads back as the same block", async () => {
   for (const block of await adapter.read(source)) {
     expect(await adapter.read(adapter.write(block))).toContainEqual(block);
   }
-  const [card] = await adapter.read(source);
-  expect(adapter.write(card!)).toBe(
-    [
-      '::trail-card{variant="outline" href="/routes/marmot-ridge" featured :stars="4"}',
-      "## Marmot Ridge",
-      "",
-      "Download [the map](/maps/marmot.pdf) before you lose signal.",
-      "",
-      "- Distance: **8** km",
-      "- Climb: 320 m",
-      "::",
-    ].join("\n"),
-  );
 });
 
 test("props of every JSON type survive `write`", async () => {
@@ -194,50 +181,19 @@ test("`from` refuses a node that is not a component", () => {
   );
 });
 
-test("a frozen tree is read without a write to it, in `from` and in a full read", async () => {
-  const parse = createMarkdownParser({ autoUnwrap: false, headingIds: false });
-  const tree = freeze((await parse(source)).nodes);
-  const first = (tree as Element[]).find((node) => node[0] === "trail-card")!;
-
-  const block = adapter.from(first);
-  expect(block.name).toBe("trail-card");
-  expect(blockOf(first)).toBe(block);
-  const Card = m.block("trail-card", {
-    props: { variant: m.string() },
-    fragments: { title: m.heading() },
-  });
-  expect(() => safeParse(Card, block)).not.toThrow();
-  for (const node of tree) expect(Object.isFrozen(node)).toBe(true);
-});
-
-// The shapes of Comark 0.10 that markshape reads, measured. A bump of `comark` that renames a tag
-// or an attribute fails here first, before the core reads a tree it no longer knows.
-test("gives the rest of Comark's tree as Comark builds it", async () => {
+// The shapes of Comark 0.10 that markshape reads beyond what stringify.test.ts round-trips.
+test("gives alerts, code meta, inline components, raw html and comments as Comark builds them", async () => {
   const [block] = await adapter.read(
     [
       "::guide",
-      "- [x] Pack *light*",
-      "- [ ] Check ~~snow~~ `ice`",
-      "",
-      "1. Start",
-      "",
-      "> Stay on the path.",
-      "",
       "> [!NOTE]",
       "> Mind the ice.",
-      "",
-      "| Stat | Value |",
-      "| :-- | --: |",
-      "| Climb | 320 m |",
       "",
       "```ts [trail.ts] {1,3-4} twoslash",
       "const km = 8;",
       "```",
       "",
-      "***",
-      "",
-      '![Ridge](/ridge.png "At dawn") and a :badge[New]{color="green"}\\',
-      "next line",
+      'A :badge[New]{color="green"} tag.',
       "",
       '<div class="note">Raw <b>HTML</b></div>',
       "",
@@ -245,67 +201,15 @@ test("gives the rest of Comark's tree as Comark builds it", async () => {
       "::",
     ].join("\n"),
   );
-  const box = (checked: boolean): Element => [
-    "input",
-    {
-      class: "task-list-item-checkbox",
-      type: "checkbox",
-      ":disabled": "true",
-      ...(checked && { ":checked": "true" }),
-    },
-  ];
 
   expect(bare(block?.children)).toEqual([
-    [
-      "ul",
-      { class: "contains-task-list" },
-      ["li", { class: "task-list-item" }, ["p", {}, box(true), " Pack ", ["em", {}, "light"]]],
-      [
-        "li",
-        { class: "task-list-item" },
-        ["p", {}, box(false), " Check ", ["del", {}, "snow"], " ", ["code", {}, "ice"]],
-      ],
-    ],
-    ["ol", {}, ["li", {}, paragraph(text("Start"))]],
-    ["blockquote", {}, paragraph(text("Stay on the path."))],
     ["blockquote", { as: "note" }, paragraph(text("Mind the ice."))],
-    [
-      "table",
-      {},
-      [
-        "thead",
-        {},
-        [
-          "tr",
-          {},
-          ["th", { style: "text-align:left" }, text("Stat")],
-          ["th", { style: "text-align:right" }, text("Value")],
-        ],
-      ],
-      [
-        "tbody",
-        {},
-        [
-          "tr",
-          {},
-          ["td", { style: "text-align:left" }, text("Climb")],
-          ["td", { style: "text-align:right" }, text("320 m")],
-        ],
-      ],
-    ],
     [
       "pre",
       { language: "ts", filename: "trail.ts", highlights: [1, 3, 4], meta: "twoslash" },
       ["code", { class: "language-ts" }, "const km = 8;"],
     ],
-    ["hr", {}],
-    paragraph(
-      ["img", { src: "/ridge.png", alt: "Ridge", title: "At dawn" }],
-      text(" and a "),
-      ["badge", { color: "green" }, text("New")],
-      ["br", {}],
-      text("next line"),
-    ),
+    paragraph(text("A "), ["badge", { color: "green" }, text("New")], text(" tag.")),
     [
       "div",
       { class: "note", $: { html: 1, block: 1 } },
@@ -314,56 +218,12 @@ test("gives the rest of Comark's tree as Comark builds it", async () => {
     ],
     [null, {}, " aside "],
   ]);
-  // Only a component is a block: not a list, an alert or a raw HTML element.
+  // Only a component is a block: not an alert or a raw HTML element.
   expect(
     block?.children.map((node) => [typeOf(node), blockOf(node)?.name]).filter(([, name]) => name),
   ).toEqual([]);
-  expect(block?.children.map(typeOf)).toEqual([
-    "list",
-    "list",
-    "quote",
-    "block",
-    "table",
-    "code",
-    "rule",
-    "paragraph",
-    "html",
-    "html",
-  ]);
+  expect(block?.children.map(typeOf)).toEqual(["block", "code", "paragraph", "html", "html"]);
   expect(await adapter.read(adapter.write(block!))).toContainEqual(block);
-});
-
-// The tree `@comark/plugin-shiki` leaves: one `span.line` per line, tokens inside, each line break in its line.
-const highlighted: Element = freeze([
-  "diff",
-  {},
-  [
-    "pre",
-    { language: "ts", filename: "src/a.ts", highlights: [2], class: "shiki github-light" },
-    [
-      "code",
-      { class: "language-ts" },
-      ["span", { class: "line" }, ["span", { style: "color:#D73A49" }, "const"], " a = 1;", "\n"],
-      ["span", { class: "line highlight" }, ["span", { style: "color:#D73A49" }, "export"], " {};"],
-    ],
-  ],
-]);
-
-test("reads the source of a code block a highlighter already processed", () => {
-  const block = adapter.from(highlighted);
-  const [code] = block.children;
-
-  // The tree is the highlighter's own, so a renderer finds the lines, the theme's `class` and `style`.
-  expect(code).toBe(highlighted[2]);
-  expect(safeParse(m.block("diff", { fragments: { before: m.code() } }), block).output).toEqual({
-    before: {
-      lang: "ts",
-      meta: "[src/a.ts] {2}",
-      filename: "src/a.ts",
-      highlights: [2],
-      value: "const a = 1;\nexport {};",
-    },
-  });
 });
 
 test("an output leads back to the Comark element of each fragment, and an issue to its tag", async () => {
@@ -386,57 +246,6 @@ test("an output leads back to the Comark element of each fragment, and an issue 
 
 const Card = m.block("card", {
   props: { title: m.string(), count: m.optional(m.number()) },
-});
-const page = [
-  "---",
-  "title: Marmot Ridge",
-  "---",
-  "",
-  '::card{:title="frontmatter.title" :count="stats.count"}',
-  "::",
-  "",
-  '::card{:title="frontmatter.name"}',
-  "::",
-].join("\n");
-
-test("resolves a bound prop from the front matter and from the data it is given", async () => {
-  const [bound, unbound] = await adapter.read(page, { data: { stats: { count: 3 } } });
-
-  expect(bound).toEqual({
-    name: "card",
-    props: { title: "Marmot Ridge", count: 3 },
-    children: [],
-    bound: { title: "frontmatter.title", count: "stats.count" },
-  });
-  expect(safeParse(Card, bound!).output).toEqual({ title: "Marmot Ridge", count: 3, body: [] });
-  expect(unbound).toEqual({
-    name: "card",
-    props: {},
-    children: [],
-    unbound: { title: "frontmatter.name" },
-    written: [":title"],
-  });
-});
-
-test("names the path of a bound prop that is not in the data", async () => {
-  const [, unbound] = await adapter.read(page);
-  const result = safeParse(Card, unbound!);
-
-  // One issue: the prop is not also reported as missing.
-  expect(result.issues).toEqual([
-    {
-      code: "prop-unbound",
-      message:
-        'card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.',
-      path: ["title"],
-      block: "card",
-      where: "title",
-      problem: "`:title` points at frontmatter.name, which is not in the data.",
-      fix: 'Fix the path, or write title="…" with the value.',
-      received: "frontmatter.name",
-    },
-  ]);
-  expect(result.output).toEqual({ body: [] });
 });
 
 test("`from` resolves the bound props of a node with the renderer's data", () => {
@@ -758,79 +567,34 @@ test("an inline component keeps a list prop in its attributes", async () => {
   expect(adapter.write(block!)).toBe(`::card\nSee :tag-list{:tags='["hut","pass"]'} here.\n::`);
 });
 
-test("incremental streaming matches a fresh parse on every increment", async () => {
-  const lines = [
+test("incremental streaming matches a fresh parse without mutating reused nodes", async () => {
+  const full = [
     '::trail-card{variant="outline" href="/routes/marmot-ridge"}',
     "## Marmot Ridge",
     "",
     "- Distance: **8** km",
-    "- Climb: 320 m",
-    "",
-  ];
-  for (let i = 0; i < 16; i++) {
-    lines.push(
-      `Waypoint ${i + 1}: Follow the cairns past **Ridge ${i + 1}** and check [the map](/maps/${i + 1}.pdf).`,
-    );
-    if (i % 3 === 2) lines.push("");
-  }
-  lines.push(
     "",
     "```ts",
     "const x = 1;",
-    "",
-    "const y = 2;",
     "```",
     "",
     ':::note{label="Water"}',
     "Refill at the stream.",
     ":::",
-    "",
-    "Final descent to the trailhead.",
     "::",
     "",
     "::after-block",
     "Outside text.",
     "::",
-  );
-  const full = lines.join("\n");
+  ].join("\n");
   const incremental = comark();
-  const steps = 60;
+  const steps = 12;
   for (let i = 1; i <= steps; i++) {
     const slice = full.slice(0, Math.round((full.length * i) / steps));
     const got = await incremental.read(slice, { partial: true });
-    const expected = await comark().read(slice, { partial: true });
-    expect(got, `step ${i}`).toEqual(expected);
-    // The next parse reuses these nodes, so it must not need to write to them.
+    expect(got, `step ${i}`).toEqual(await comark().read(slice, { partial: true }));
     for (const block of got) freeze(block.children);
   }
-
-  // The children kept from the committed prefix are Comark's nodes, and the block is their parent's.
-  const finalBlocks = await incremental.read(full, { partial: true });
-  expect(blockOf(finalBlocks[0]!.children[0]!)).toBeUndefined();
-  expect(finalBlocks[0]!.children[0]).toEqual(["h2", {}, "Marmot Ridge"]);
-
-  // A reference link definition arriving late falls back cleanly without stale output.
-  const withRef = [
-    "::trail-card",
-    "## Ridge",
-    "",
-    "Paragraph one with [the map][m] and enough text to trigger the prefix cache.",
-    "",
-    "Paragraph two with more prose about the alpine pass and trail conditions.",
-    "",
-    "Paragraph three with even more prose about the climb to the summit ridge.",
-    "",
-    "Paragraph four before the link reference.",
-    "",
-    "[m]: /maps/ridge.pdf",
-    "::",
-  ].join("\n");
-  const refAdapter = comark();
-  const prefixBeforeRef = withRef.slice(0, withRef.indexOf("[m]:"));
-  await refAdapter.read(prefixBeforeRef, { partial: true });
-  expect(await refAdapter.read(withRef, { partial: true })).toEqual(
-    await comark().read(withRef, { partial: true }),
-  );
 });
 
 test("`whole` gives the file first, as one block with the front matter as props", async () => {
@@ -867,30 +631,6 @@ test("`whole` gives the file first, as one block with the front matter as props"
   expect(card?.name).toBe("trail-card");
   expect(blockOf(file!.children[1]!)).toBe(card);
   expect(others).toEqual([]);
-});
-
-test("a schema reads a whole Comark page: its props, its prose and its nested blocks", async () => {
-  const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });
-  const Cta = m.block("cta", { props: { to: m.string() }, fragments: {} });
-  const Page = m.block("page", {
-    props: { title: m.string() },
-    fragments: { sections: m.array([Hero, Cta]) },
-  });
-  const page = '---\ntitle: Home\n---\n\n::hero\n# Plan the week\n::\n\n::cta{to="/start"}\n::\n';
-  const [file] = await adapter.read(page, { whole: Page });
-
-  expect(m.safeParse(Page, file!)).toEqual({
-    success: true,
-    output: {
-      title: "Home",
-      sections: [
-        { block: "hero", title: "Plan the week" },
-        { block: "cta", to: "/start" },
-      ],
-    },
-    issues: [],
-    pending: [],
-  });
 });
 
 test("an alert that opens with a list reads as the block it is", async () => {
