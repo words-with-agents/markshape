@@ -26,7 +26,7 @@ export type PropOptions<T> = {
     : { type: PropType<Value<T, K>>; required: true };
 };
 
-const RUNTIME_TYPES: Record<string, PropType<unknown>> = {
+const RUNTIME_TYPES = {
   string: String,
   picklist: String,
   text: String,
@@ -38,7 +38,7 @@ const RUNTIME_TYPES: Record<string, PropType<unknown>> = {
   array: Array,
   quote: Array,
   object: Object,
-};
+} satisfies Record<string, PropType<unknown>>;
 
 function runtimeType(atom: AtomView): PropType<unknown> | null {
   if (atom.type === "bound") return atom.of ? runtimeType(view(atom.of)) : null;

@@ -54,7 +54,7 @@ type Expression =
   | { kind: "reference"; name: string };
 
 const NAME = /^[A-Za-z_]\w*$/;
-const ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" };
+const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" } satisfies Record<string, string>;
 
 /** Required before optional, and fragments before props in each half. */
 function paramsOf(schema: BlockSchema): Field[] {

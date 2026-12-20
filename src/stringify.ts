@@ -1,6 +1,6 @@
 // Markdown from Comark's tree. The core's `write` and both adapters' `write` end here, so what it
 // prints has to read back as the same tree in Comark and in CommonMark with GFM.
-import { isRecord } from "./attrs.ts";
+import { isRecord, own } from "./attrs.ts";
 import {
   alertOf,
   besideText,
@@ -45,7 +45,7 @@ const ALERT = /^\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\](?=\n|$)/i;
 const ALERT_KINDS = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
 const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr"]);
 const ALIGN = /text-align:\s*(left|right|center)/;
-const ALIGN_MARKS: Record<string, string> = { left: ":--", right: "--:", center: ":-:" };
+const ALIGN_MARKS = { left: ":--", right: "--:", center: ":-:" } satisfies Record<string, string>;
 const LOOSE_UNDERSCORE = /(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu;
 const HTML_ENTITY = /&(?=#?\w+;)/g;
 
@@ -203,7 +203,7 @@ function table(rows: Nodes, scope: Scope): string {
   const header = rows[0] ? childrenOf(rows[0]) : [];
   const rule = header.map((cell) => {
     const align = typeof cell !== "string" ? ALIGN.exec(str(cell[1].style))?.[1] : undefined;
-    return (align && ALIGN_MARKS[align]) || "---";
+    return (align && own(ALIGN_MARKS, align)) || "---";
   });
   const line = (cells: Nodes): string =>
     cells.length === 0 ? "|  |" : `| ${cells.map((cell) => cellText(cell, scope)).join(" | ")} |`;

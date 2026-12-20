@@ -35,14 +35,14 @@ const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 // Text after the marker on its own line is the first line of the alert, as in Comark.
 const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n?/i;
 const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
-const SIMPLE_TAGS: Record<string, string> = {
+const SIMPLE_TAGS = {
   paragraph: "p",
   strong: "strong",
   emphasis: "em",
   delete: "del",
   thematicBreak: "hr",
   break: "br",
-};
+} satisfies Record<string, string>;
 
 // mdast-util-gfm also links URLs it finds in text nodes after parsing, escaped ones included.
 // The syntax extension already links the bare ones, and `stringify` relies on the escape.

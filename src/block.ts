@@ -71,7 +71,7 @@ function define<N extends string>(
   shape: Shape | Variant,
 ): BlockSchema<N> {
   const variants = "shapes" in shape ? shape : undefined;
-  const plain: Shape = variants ? {} : (shape as Shape);
+  const plain: Shape = "shapes" in shape ? {} : shape;
   for (const one of variants ? variants.shapes : [plain]) {
     const { props, fragments } = one;
     if (props && fragments === undefined && Object.hasOwn(props, "body")) {

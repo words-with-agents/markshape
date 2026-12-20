@@ -28,7 +28,7 @@ export const MARKDOWN_PROPS: JsonSchema = {
   properties: { content: RICH },
   required: ["content"],
 };
-const OBJECT_SCHEMAS: Record<string, JsonSchema> = {
+const OBJECT_SCHEMAS = {
   code: {
     type: "object",
     properties: { lang: STRING, meta: STRING, value: STRING },
@@ -44,7 +44,7 @@ const OBJECT_SCHEMAS: Record<string, JsonSchema> = {
     properties: { src: STRING, alt: STRING, title: STRING },
     required: ["src", "alt"],
   },
-};
+} satisfies Record<string, JsonSchema>;
 
 export interface Element {
   type: string;

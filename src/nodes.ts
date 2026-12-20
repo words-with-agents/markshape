@@ -43,7 +43,9 @@ export function isElement(node: Node): node is Element {
 }
 
 export function childrenOf(node: Node): readonly Node[] {
-  return typeof node === "string" || node[0] === null ? EMPTY_NODES : (node.slice(2) as Node[]);
+  if (typeof node === "string" || node[0] === null) return EMPTY_NODES;
+  const [, , ...children] = node;
+  return children;
 }
 
 /**

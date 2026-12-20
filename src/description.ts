@@ -113,7 +113,10 @@ interface Walk {
 
 type Resolve = (name: string) => BlockSchema;
 type Built = Atom<Kind, unknown> | BlockSchema;
-const cast = (value: unknown): never => value as never;
+const cast = (value: unknown): never => {
+  // SAFETY: descriptions erase atom and action type parameters; callers re-wrap them by tag.
+  return value as never;
+};
 const mapValues = <T, U>(
   record: Readonly<Record<string, T>>,
   map: (value: T) => U,
@@ -224,7 +227,7 @@ function actionsOf(actions: readonly Action<never>[], walk: Walk): ActionDescrip
   );
 }
 
-const ACTION_BUILDERS: Record<string, (a: ActionDescription) => Action<never>> = {
+const ACTION_BUILDERS = {
   minLength: ({ value = 0 }) => cast(minLength(value)),
   maxLength: ({ value = 0 }) => cast(maxLength(value)),
   maxWords: ({ value = 0 }) => cast(maxWords(value)),
@@ -242,12 +245,9 @@ const ACTION_BUILDERS: Record<string, (a: ActionDescription) => Action<never>> =
     ),
   missing: ({ fix = "", id }) => cast(missing(fix, id === undefined ? undefined : { id })),
   meta: ({ meta: labels = {} }) => cast(meta(labels)),
-};
+} satisfies Record<string, (a: ActionDescription) => Action<never>>;
 
-const ATOM_BUILDERS: Record<
-  string,
-  (d: AtomDescription, from: (one: AtomDescription) => Built, resolve: Resolve) => Built
-> = {
+const ATOM_BUILDERS = {
   string,
   number,
   boolean,
@@ -283,7 +283,10 @@ const ATOM_BUILDERS: Record<
     if (d.of?.type === "block") return array(resolve(d.of.name ?? ""));
     return array(cast(d.of && from(d.of)));
   },
-};
+} satisfies Record<
+  string,
+  (d: AtomDescription, from: (one: AtomDescription) => Built, resolve: Resolve) => Built
+>;
 
 export function fromDescription(description: BlockDescription): BlockSchema {
   const built = new Map<string, BlockSchema>();

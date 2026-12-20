@@ -22,16 +22,16 @@ export interface Place {
   readonly line?: number | undefined;
 }
 
-const SEPARATOR_NAMES: Record<string, string> = {
+const SEPARATOR_NAMES = {
   ":": "colon",
   ";": "semicolon",
   ",": "comma",
   "=": "equals sign",
   "|": "bar",
   "-": "dash",
-};
+} satisfies Record<string, string>;
 
-const NODE_NAMES: Record<string, string> = {
+const NODE_NAMES = {
   heading: "heading",
   paragraph: "paragraph",
   list: "list",
@@ -41,7 +41,7 @@ const NODE_NAMES: Record<string, string> = {
   rule: "rule",
   html: "HTML",
   block: "block",
-};
+} satisfies Record<string, string>;
 
 const lineAt = (node: Node | undefined): number | undefined =>
   node === undefined ? undefined : (lineOf(node) ?? blockOf(node)?.line);

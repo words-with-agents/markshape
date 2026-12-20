@@ -1,5 +1,5 @@
 // `prompt`: the instructions an agent reads before it writes a block, including placeholder examples.
-import { isRecord } from "./attrs.ts";
+import { isRecord, own } from "./attrs.ts";
 import {
   byFragment,
   itemSchemaOf,
@@ -182,7 +182,8 @@ function describeProp(name: string, prop: Prop, fence: boolean): string {
   }
   const atom = view(prop);
   const read = atom.type === "bound" && atom.of ? view(atom.of) : atom;
-  const regex = ((read.pipe ?? []) as readonly ActionView[]).find((a) => a.type === "regex")?.regex;
+  const readActions: readonly ActionView[] = read.pipe ?? [];
+  const regex = readActions.find((a) => a.type === "regex")?.regex;
   const kind =
     atom.type === "bound"
       ? [`bound as \`:${name}="…"\``, ...(atom.of ? [describeScalar(read)] : [])].join(", ")
@@ -218,12 +219,12 @@ function describeScalar(atom: AtomView): string {
   return `${actions.some((a) => a.type === "url") ? "URL" : "text"}${size(atom)}`;
 }
 
-const PART_TEXT: Record<string, string> = {
+const PART_TEXT = {
   number: " as a number",
   boolean: " as `true` or `false`",
   link: " as one link, `[text](/path)`",
   image: " as one image, `![alt](/path.jpg)`",
-};
+} satisfies Record<string, string>;
 
 function describePart(part: AtomView): string {
   if (part.schema || part.ref !== undefined) return `, each a \`${nameOf(part)}\``;
@@ -232,7 +233,7 @@ function describePart(part: AtomView): string {
     return ` as \`${words.join(`${part.separator ?? ":"} `)}\``;
   }
   if (part.type === "picklist") return ` as ${(part.options ?? []).map(literal).join(" | ")}`;
-  return PART_TEXT[part.type] ?? size(part);
+  return own(PART_TEXT, part.type) ?? size(part);
 }
 
 function describeSection(atom: AtomView): string {
@@ -312,16 +313,17 @@ function placeholderOf(schema: BlockSchema, shape: Shape): unknown {
   return data;
 }
 
-const SAMPLE_LITERAL: Record<string, unknown> = {
+const SAMPLE_LITERAL = {
   number: 1,
   boolean: true,
   flag: true,
   image: { src: "/image.png", alt: "Image" },
   link: { href: "/", text: "Link" },
-};
+} satisfies Record<string, unknown>;
 
 function sampleValue(atom: AtomView, word: string): unknown {
-  if (Object.hasOwn(SAMPLE_LITERAL, atom.type)) return SAMPLE_LITERAL[atom.type];
+  const literalSample = own(SAMPLE_LITERAL, atom.type);
+  if (literalSample !== undefined) return literalSample;
   const { placeholder, examples } = metaOf(atom);
   const part = atom.part && view(atom.part);
   const sampleBlock = (s: BlockSchema | undefined): Record<string, unknown> => {

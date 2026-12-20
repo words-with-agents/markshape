@@ -122,6 +122,7 @@ export function safeParse<S extends BlockSchema>(
     // SAFETY: `output` holds one valid value per key of the schema, which is what `InferOutput` describes.
     return { success: true, output: output as InferOutput<S>, issues: [], pending: [] };
   }
+  // SAFETY: `output` holds the valid fragments and props parsed before failure, matching `InferFailed`.
   return { success: false, output: output as InferFailed<S>, issues, pending };
 }
 
@@ -150,12 +151,14 @@ function readIn(
 ): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
   const source = isRecord(input) ? input : undefined;
   const props = entriesOf(source?.props);
-  const children: Node[] =
-    schema.type !== "block"
-      ? []
-      : trustedChildren && Array.isArray(source?.children)
+  let children: Node[] = [];
+  if (schema.type === "block") {
+    // SAFETY: `trustedChildren` is set only by `readNested` for nodes already validated by `soundNodes`.
+    children =
+      trustedChildren && Array.isArray(source?.children)
         ? (source.children as Node[])
         : soundNodes(source?.children);
+  }
 
   let ctx: Context | undefined;
   const getContext = (): Context =>
@@ -225,7 +228,7 @@ function pickShape(
     return shapes.find(fits) ?? shapes.find((s) => !s.fragments?.[key]) ?? shapes[0];
   }
   const value = props.get(key);
-  const found = shapes.find((s) => variantOptions(s, key).includes(value as string));
+  const found = shapes.find((s) => variantOptions(s, key).some((option) => option === value));
   if (found) return found;
   if (partial && value === undefined) {
     pending.push(key);
@@ -250,7 +253,8 @@ interface Written {
 }
 
 function ownMissing(atom: AtomView): { fix?: string; rule?: string } {
-  const step = ((atom.pipe ?? []) as readonly ActionView[]).find((a) => a.type === "missing");
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  const step = actions.find((a) => a.type === "missing");
   return {
     ...(typeof step?.fix === "string" && { fix: step.fix }),
     ...(step?.id !== undefined && { rule: step.id }),
@@ -467,7 +471,7 @@ function readScalar(
     return undefined;
   }
   const options = atom.options ?? [];
-  if (options.includes(raw as string)) return raw;
+  if (options.some((option) => option === raw)) return raw;
   const near = nearest(raw, options);
   emit(
     code,
@@ -605,7 +609,8 @@ function readEntry(atom: AtomView, nodes: readonly Node[], place: Place, emit: E
 
 function runPipe(atom: AtomView, value: unknown, place: Place, emit: Emit, raw?: string): boolean {
   let passed = true;
-  for (const action of (atom.pipe ?? []) as readonly ActionView[]) {
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  for (const action of actions) {
     if (!act(atom, action, value, place, emit, raw)) passed = false;
   }
   return passed;
@@ -712,20 +717,25 @@ function below(
   return words;
 }
 
-const fixOf = (action: ActionView, value: unknown): string =>
-  typeof action.fix === "function" ? action.fix(value as never) : (action.fix ?? "");
+const fixOf = (action: ActionView, value: unknown): string => {
+  if (typeof action.fix !== "function") return action.fix ?? "";
+  // SAFETY: `action` came from the schema that just produced `value`.
+  return action.fix(value as never);
+};
 
 function checkCustom(
   action: ActionView,
   value: unknown,
   raw: string | undefined,
 ): Problem[] | undefined {
+  // SAFETY: `action` came from the schema that just produced `value`.
   const result = action.check?.(value as never, {
     ...(raw !== undefined && { raw }),
     ...(reading !== undefined && { file: reading }),
   });
   const found = result === false ? [{}] : Array.isArray(result) ? result : undefined;
   if (!found?.length) return undefined;
+  // SAFETY: `action` came from the schema that just produced `value`.
   const path = typeof action.path === "function" ? action.path(value as never) : action.path;
   return found.map((one: CheckIssue): Problem => [
     "check",
@@ -1368,12 +1378,11 @@ function claim(
           );
         }
       }
-      read = {
-        value: Object.defineProperty(kept, "~richText", { value: true }) as Node[] & {
-          "~richText": true;
-        },
-        whole: true,
+      // SAFETY: `~richText` marks a validated node list as `RichText` at runtime.
+      const richValue = Object.defineProperty(kept, "~richText", { value: true }) as Node[] & {
+        "~richText": true;
       };
+      read = { value: richValue, whole: true };
     } else if (atom.type === "array" && atom.item) {
       read = readEvery(view(atom.item), blocks ?? [], place, emit);
     } else if (atom.type === "array" || (atom.type === "block" && node)) {

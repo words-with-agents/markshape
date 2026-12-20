@@ -28,7 +28,7 @@ import type { Nodes } from "./types.ts";
 
 const freeze = Object.freeze;
 const makeAtom = <T extends object>(obj: T): Readonly<T> => freeze(obj);
-const makeAction = <I>(type: string, extra?: object): Action<I> =>
+const makeAction = <I>(type: string, extra?: Record<string, unknown>): Action<I> =>
   freeze({ kind: "action" as const, type, ...extra });
 
 const STRING: Scalar<string> = /* @__PURE__ */ makeAtom({ kind: "scalar", type: "string" });
@@ -208,6 +208,8 @@ export function table(
   });
 }
 
+const isBlockList = (item: unknown): item is readonly BlockSchema[] => Array.isArray(item);
+
 export function array<O>(item: Scalar<O>): Scalar<O[]>;
 export function array<S extends BlockSchema>(
   schema: S,
@@ -221,9 +223,8 @@ export function array(
   item: Atom<Kind, unknown> | BlockSchema | readonly BlockSchema[] | string,
 ): Atom<Kind, unknown> {
   if (typeof item === "string") return makeAtom({ kind: "fragment", type: "array", ref: item });
-  if (Array.isArray(item)) {
-    // SAFETY: `Array.isArray` narrows to `readonly BlockSchema[]` from the union above.
-    const schemas = item as readonly BlockSchema[];
+  if (isBlockList(item)) {
+    const schemas = item;
     const names = schemas.map(({ name }) => name);
     const twice = names.find((name, at) => names.indexOf(name) !== at);
     if (twice !== undefined) {
@@ -247,7 +248,7 @@ export function array(
     }
     return makeAtom({ kind: "fragment", type: "array", schemas: freeze([...schemas]) });
   }
-  const one = view(item as Atom<Kind, unknown> | BlockSchema);
+  const one = view(item);
   if (one.schema) return makeAtom({ kind: "fragment", type: "array", schema: one.schema });
   if (one.type === "array") {
     throw new TypeError(

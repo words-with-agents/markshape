@@ -132,7 +132,8 @@ function valueSchema(atom: AtomView): JsonSchema {
     atom.type === "picklist"
       ? { type: "string", enum: atom.options ?? [] }
       : { type: atom.type === "number" || atom.type === "boolean" ? atom.type : "string" };
-  for (const { type, value, regex } of (atom.pipe ?? []) as readonly ActionView[]) {
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  for (const { type, value, regex } of actions) {
     if (type === "minLength" && value !== undefined) out.minLength = value;
     else if (type === "maxLength" && value !== undefined) out.maxLength = value;
     else if (type === "regex" && regex) out.pattern = regex.source;
