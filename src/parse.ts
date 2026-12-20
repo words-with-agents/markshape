@@ -86,8 +86,6 @@ const PASS_THROUGH = /^(?:id|class|style|data-.+|aria-.+)$/;
 const ENDS_SENTENCE = /[.!?]$/;
 const HAS_SPACE = /\s/;
 const URL_SCHEME = /^([a-z][a-z0-9+.-]*):/i;
-const EMPTY_ISSUES: Issue[] = [];
-const EMPTY_PENDING: string[] = [];
 const ADD_PROP = "Add it to the block.";
 
 /** What a fragment read. `whole` is false when an item was dropped, so its limits would miscount. */
@@ -111,10 +109,8 @@ export function safeParse<S extends BlockSchema>(
   return { success: false, output: output as InferFailed<S>, issues, pending };
 }
 
-// The file of the block being read, which a check gets beside `raw`.
 let reading: string | undefined;
 
-/** What `safeParse` finds, before it is typed. A block's own `~standard` reads any value with it. */
 export function readBlock(
   schema: BlockSchema,
   input: unknown,
@@ -123,7 +119,6 @@ export function readBlock(
   tag?: string,
 ): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
   const outer = reading;
-  // A nested block has no file of its own: it is in its parent's.
   if (isRecord(input) && typeof input.file === "string") reading = input.file;
   try {
     return within(schema, () => readIn(schema, input, partial, trustedChildren, tag));
@@ -139,84 +134,76 @@ function readIn(
   trustedChildren: boolean,
   tag: string | undefined,
 ): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
-  // A block can come from an adapter outside this package or from a model's half-written output,
-  // so its shape is checked once here and the readers below trust it.
   const source = isRecord(input) ? input : undefined;
   const props = entriesOf(source?.props);
-  let children: Node[];
-  if (schema.type !== "block") {
-    children = [];
-  } else if (trustedChildren && Array.isArray(source?.children)) {
-    // SAFETY: `readNested` passes `node.children` from a tree already validated by `soundNodes`.
-    children = source.children as Node[];
-  } else {
-    children = soundNodes(source?.children);
-  }
+  // SAFETY: Only list items and nested blocks reuse children from a tree checked by soundNodes.
+  const children: Node[] =
+    schema.type !== "block"
+      ? []
+      : trustedChildren && Array.isArray(source?.children)
+        ? (source.children as Node[])
+        : soundNodes(source?.children);
 
   let cachedContext: Context | undefined;
-  const getContext = (): Context => {
-    if (cachedContext) return cachedContext;
-    const nodes = schema.type === "block" ? children : soundNodes(source?.children);
-    cachedContext = {
+  const getContext = (): Context =>
+    (cachedContext ??= {
       name: schema.name,
-      label: labelOf(nodes, props.get("title")),
+      label: labelOf(
+        schema.type === "block" ? children : soundNodes(source?.children),
+        props.get("title"),
+      ),
       file: typeof source?.file === "string" ? source.file : undefined,
       line: typeof source?.line === "number" ? source.line : undefined,
-    };
-    return cachedContext;
-  };
+    });
 
-  let issues: Issue[] | undefined;
-  let pending: string[] | undefined;
-  // An item of `array([A, B])` says which of the blocks it is.
+  const issues: Issue[] = [];
+  const pending: string[] = [];
   const output: Record<string, unknown> = tag === undefined ? {} : { block: tag };
   const emit: Emit = (code, place, problem, fix, received, more) => {
-    issues ??= [];
     issues.push(issue(getContext(), code, resolvePlace(place), problem, fix, received, more));
   };
   const addPending = (key: string): void => {
-    pending ??= [];
     pending.push(key);
   };
-  const unbound = entriesOf(source?.unbound);
-  const unsafe = entriesOf(source?.unsafe);
-  const bound = entriesOf(source?.bound);
   const written = Array.isArray(source?.written) ? source.written.map(String) : undefined;
-
   const shape = pickShape(schema, props, children, partial, addPending, emit);
   if (shape) {
-    readProps(shape, { props, unbound, unsafe, bound, written }, output, partial, addPending, emit);
+    readProps(
+      shape,
+      {
+        props,
+        unbound: entriesOf(source?.unbound),
+        unsafe: entriesOf(source?.unsafe),
+        bound: entriesOf(source?.bound),
+        written,
+      },
+      output,
+      partial,
+      addPending,
+      emit,
+    );
     if (schema.type === "block") {
       readFragments(
         shape,
         children,
         output,
         partial,
-        () => (pending ??= []),
+        () => pending,
         getContext,
-        () => (issues ??= []),
+        () => issues,
       );
     }
-    // While a model is still writing, the key a check reads may be a token away.
-    // Taken before the first check, so every check runs whatever the others found. What is wrong
-    // inside a nested block is refused there, key by key, and not here.
-    if (issues && issues.length > 0) {
-      let ownRefused: Set<unknown> | undefined;
-      let hasDeep = false;
+    if (issues.length > 0) {
+      const ownRefused = new Set<unknown>();
       for (const found of issues) {
-        if (deep.has(found)) {
-          hasDeep = true;
-        } else {
-          ownRefused ??= new Set();
-          ownRefused.add(found.path[0]);
-        }
+        if (deep.has(found)) nestedRefused.add(output);
+        else ownRefused.add(found.path[0]);
       }
-      if (ownRefused) refused.set(output, ownRefused);
-      if (hasDeep) nestedRefused.add(output);
+      if (ownRefused.size > 0) refused.set(output, ownRefused);
     }
-    if (!pending || pending.length === 0) runChecks(schema, shape, output, emit);
+    if (pending.length === 0) runChecks(schema, shape, output, emit);
   }
-  return { output, issues: issues ?? EMPTY_ISSUES, pending: pending ?? EMPTY_PENDING };
+  return { output, issues, pending };
 }
 
 function pickShape(
@@ -230,14 +217,16 @@ function pickShape(
   if (!schema.variant) return schema;
   const { key, shapes } = schema.variant;
   if (byFragment(schema.variant)) {
-    // The first shape whose fragment finds its node, else the first one without that fragment.
-    const fits = (shape: Shape): boolean => {
-      const fragment = shape.fragments?.[key];
-      return children.some(
-        (child) => fragment !== undefined && matches(view(fragment), child, true),
-      );
-    };
-    return shapes.find(fits) ?? shapes.find((shape) => !shape.fragments?.[key]) ?? shapes[0];
+    return (
+      shapes.find((shape) => {
+        const fragment = shape.fragments?.[key];
+        return (
+          fragment !== undefined && children.some((child) => matches(view(fragment), child, true))
+        );
+      }) ??
+      shapes.find((shape) => !shape.fragments?.[key]) ??
+      shapes[0]
+    );
   }
   const value = props.get(key);
   const found = shapes.find((shape) =>
@@ -248,12 +237,11 @@ function pickShape(
     addPending(key);
     return undefined;
   }
-  const all = oneOf(shapes.flatMap((shape) => variantOptions(shape, key)));
   emit(
     "variant-unknown",
     { path: [key], words: key },
     value === undefined ? "the prop is missing." : `${quoted(value)} matches no variant.`,
-    `Write ${all}.`,
+    `Write ${oneOf(shapes.flatMap((shape) => variantOptions(shape, key)))}.`,
     value,
   );
   return undefined;
