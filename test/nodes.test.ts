@@ -198,6 +198,11 @@ describe("plainText", () => {
 });
 
 describe("soundNodes", () => {
+  test("drops undefined entries even before another repair", () => {
+    expect(soundNodes(["a", undefined, null, "b"])).toEqual(["a", "b"]);
+    expect(soundNodes([["p", {}, undefined]])).toEqual([["p", {}]]);
+  });
+
   test("a sound list is returned as it is", () => {
     const nodes: Node[] = ["a", ["p", {}, "b", ["em", {}, "c"]], [null, {}, "x"]];
     expect(soundNodes(nodes)).toBe(nodes);
@@ -306,6 +311,7 @@ describe("code", () => {
   test("a bare fence has the text alone", () => {
     expect(codeOf(["pre", {}, ["code", {}, "x"]])).toEqual({ value: "x" });
     expect(codeOf(["pre", {}])).toEqual({ value: "" });
+    expect(codeOf(["pre", { meta: "" }])).toEqual({ value: "" });
   });
 });
 
