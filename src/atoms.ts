@@ -68,7 +68,7 @@ export function bound<O = unknown>(schema?: Scalar<O>): Scalar<O> {
 export const text = /* @__PURE__ */ fixed<Part<string>>({ kind: "part", type: "text" });
 
 // The output types are phantom fields, so a shared default carries no value of its own.
-function fragment(type: string, fields: object): Fragment<never> {
+function fragment(type: string, fields: Record<string, unknown>): Fragment<never> {
   return Object.freeze({ kind: "fragment", type, ...fields });
 }
 

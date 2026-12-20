@@ -33,7 +33,7 @@ export type PropOptions<T> = {
     : { type: PropType<Value<T, K>>; required: true };
 };
 
-const constructors: Record<string, PropType<unknown>> = {
+const constructors = {
   string: String,
   number: Number,
   integer: Number,
@@ -79,7 +79,7 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
       if (isStandardSchema(prop)) {
         const type = jsonSchemaOf(prop, "output")?.type;
         options[name] = {
-          type: typeof type === "string" ? (propOf(constructors, type) ?? null) : null,
+          type: typeof type === "string" ? (propOf<PropType<unknown>>(constructors, type) ?? null) : null,
         };
       }
       // Rich text is the slot as a fragment, and a list of nodes as a prop.
