@@ -31,11 +31,7 @@ interface Scope {
 const ALERT = /^\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\](?=\n|$)/i;
 const ALERT_KINDS = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
 const ALIGN = /text-align:\s*(left|right|center)/;
-const ALIGN_RULE = new Map([
-  ["left", ":--"],
-  ["right", "--:"],
-  ["center", ":-:"],
-]);
+const ALIGN_RULE: Record<string, string> = { left: ":--", right: "--:", center: ":-:" };
 const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr"]);
 const HTML_ENTITIES: Record<string, string> = {
   "&": "&amp;",
@@ -185,7 +181,7 @@ function table(rows: Nodes, scope: Scope): string {
   const header = rows[0] ? childrenOf(rows[0]) : [];
   const rule = header.map((cell) => {
     const align = typeof cell !== "string" ? ALIGN.exec(string(cell[1].style))?.[1] : undefined;
-    return ALIGN_RULE.get(align ?? "") ?? "---";
+    return (align && ALIGN_RULE[align]) || "---";
   });
   const line = (cells: Nodes): string =>
     cells.length === 0 ? "|  |" : `| ${cells.map((cell) => cellText(cell, scope)).join(" | ")} |`;
@@ -202,12 +198,11 @@ function cellBars(value: string, scope: Scope): string {
 
 function cellText(cell: Node, scope: Scope): string {
   const children = childrenOf(cell);
-  if (children.length === 0) return "";
   const text =
     children.length === 1 && typeof children[0] === "string"
       ? escape(children[0], false, true, scope.plain)
       : inline(children, { ...scope, cell: true }, false);
-  return text.replace(NEWLINE_GLOBAL, " ");
+  return text.replace(/\n/g, " ");
 }
 
 function inline(nodes: Nodes, scope: Scope, lineStart = true, parent?: Node): string {
@@ -225,22 +220,19 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
   if (typeof node === "string") return escape(node, atStart, next === undefined, scope.plain);
   const children = childrenOf(node);
   const attrs = node[1];
-  switch (typeOf(node)) {
+  const type = typeOf(node);
+  switch (type) {
     case "strong":
-      return wrap("**", inline(children, scope, false, node), mark(node, scope, []));
-    case "emphasis": {
+    case "emphasis":
+    case "delete": {
       // `***a***` reads back as emphasis around strong, whichever was outside.
       const besideStrong =
-        (parent !== undefined && typeOf(parent) === "strong") ||
-        [children[0], children.at(-1)].some((c) => c !== undefined && typeOf(c) === "strong");
-      return wrap(
-        besideStrong ? "_" : "*",
-        inline(children, scope, false, node),
-        mark(node, scope, []),
-      );
+        type === "emphasis" &&
+        ((parent !== undefined && typeOf(parent) === "strong") ||
+          [children[0], children.at(-1)].some((c) => c !== undefined && typeOf(c) === "strong"));
+      const delim = type === "strong" ? "**" : type === "delete" ? "~~" : besideStrong ? "_" : "*";
+      return wrap(delim, inline(children, scope, false, node), mark(node, scope, []));
     }
-    case "delete":
-      return wrap("~~", inline(children, scope, false, node), mark(node, scope, []));
     case "inlineCode": {
       const value = cellBars(deepText(children), scope);
       const runs = new Set(value.match(/`+/g)?.map((run) => run.length));
@@ -403,7 +395,6 @@ function longestBacktickRun(value: string): number {
   return longest;
 }
 
-const NEWLINE_GLOBAL = /\n/g;
 const LOOSE_UNDERSCORE = /(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu;
 const HTML_ENTITY = /&(?=#?\w+;)/g;
 
@@ -413,18 +404,25 @@ function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean)
     .replace(/(?<! ) +\n/g, "\n")
     .replace(plain ? /[\\*`[\]<~|]/g : /[\\*`[\]<~|{]/g, "\\$&");
   if (plain) text = text.replace(/\\\[(\^[\w-]+)\\\](?!\()/g, "[$1]");
-  text = text
+  const lines = text
     .replace(LOOSE_UNDERSCORE, "\\_")
     .replace(HTML_ENTITY, "\\&")
     .replace(/(?<![\p{L}\p{N}:]):(?=[A-Za-z])/gu, "\\:")
     .replace(/\b(https?):(?=\/\/)/gi, "$1\\:")
     .replace(/\bwww\.(?=\S)/gi, "www\\.")
-    .replace(/(?<=\w)@(?=\w)/g, "\\@");
-  const lines = text.split("\n");
+    .replace(/(?<=\w)@(?=\w)/g, "\\@")
+    .split("\n");
   return lines
-    .map((line, i) =>
-      i > 0 || atStart ? escapeLineStart(line, i < lines.length - 1 || atEnd) : line,
-    )
+    .map((line, i) => {
+      if (i === 0 && !atStart) return line;
+      const out = line
+        .replace(/^(\s*)([#>:])/, "$1\\$2")
+        .replace(/^(\s*)([+-])(?=\s|$)/, "$1\\$2")
+        .replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2");
+      return i < lines.length - 1 || atEnd
+        ? out.replace(/^(\s*)([=-])(?=[=\s-]*$)/, "$1\\$2")
+        : out;
+    })
     .join("\n");
 }
 
@@ -435,15 +433,7 @@ function escapeAlt(value: string, scope: Scope): string {
       .replace(marks, "\\$&")
       .replace(LOOSE_UNDERSCORE, "\\_")
       .replace(HTML_ENTITY, "\\&")
-      .replace(NEWLINE_GLOBAL, " "),
+      .replace(/\n/g, " "),
     scope,
   );
-}
-
-function escapeLineStart(line: string, whole: boolean): string {
-  const out = line
-    .replace(/^(\s*)([#>:])/, "$1\\$2")
-    .replace(/^(\s*)([+-])(?=\s|$)/, "$1\\$2")
-    .replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2");
-  return whole ? out.replace(/^(\s*)([=-])(?=[=\s-]*$)/, "$1\\$2") : out;
 }
