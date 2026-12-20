@@ -1,11 +1,6 @@
-// Node lists and the HTML every renderer gives for them, so the three bindings are held to one output.
+// Shared node lists and expected HTML for Vue, React and Svelte renderer tests.
 import type { Node } from "../../src/types.ts";
 
-/**
- * The server renderers spell the same HTML three ways: Vue and Svelte add comments where they will
- * hydrate, React and Svelte write `checked=""`, only some escape `>` in text, and React asks the browser
- * to preload an image. This is the one spelling.
- */
 export function plain(html: string): string {
   return html
     .replace(/<!--.*?-->|<link rel="preload"[^>]*>/g, "")
@@ -14,18 +9,16 @@ export function plain(html: string): string {
     .replace(/&gt;/g, ">");
 }
 
-const text = (value: string): Node => value;
-
 export const nodes: Record<string, { of: Node[]; html: string }> = {
   "bold, a link and inline code": {
     of: [
       [
         "p",
         {},
-        ["strong", {}, text("8")],
-        text(" km, see "),
-        ["a", { href: "/maps/marmot.pdf", title: "PDF" }, text("the map")],
-        text(" or run "),
+        ["strong", {}, "8"],
+        " km, see ",
+        ["a", { href: "/maps/marmot.pdf", title: "PDF" }, "the map"],
+        " or run ",
         ["code", {}, "trail <open>"],
       ],
     ],
@@ -33,8 +26,8 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
   },
   "emphasis, deleted text, a break and an image": {
     of: [
-      ["em", {}, text("steep")],
-      ["del", {}, text("closed")],
+      ["em", {}, "steep"],
+      ["del", {}, "closed"],
       ["br", {}],
       ["img", { src: "/img/ridge.jpg", alt: "The ridge" }],
     ],
@@ -45,17 +38,17 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
       [
         "ul",
         {},
-        ["li", {}, ["p", {}, text("Distance: "), ["strong", {}, text("8")]]],
-        ["li", {}, ["p", {}, text("Climb: 320 m")]],
+        ["li", {}, ["p", {}, "Distance: ", ["strong", {}, "8"]]],
+        ["li", {}, ["p", {}, "Climb: 320 m"]],
       ],
-      ["ol", {}, ["li", {}, ["p", {}, text("Start")]]],
+      ["ol", {}, ["li", {}, ["p", {}, "Start"]]],
     ],
     html: "<ul><li>Distance: <strong>8</strong></li><li>Climb: 320 m</li></ul><ol><li>Start</li></ol>",
   },
   "a heading anchor and a list continuing at step three": {
     of: [
-      ["h2", { id: "return", class: "extra" }, text("Return")],
-      ["ol", { start: "3" }, ["li", {}, ["p", {}, text("Turn left.")]]],
+      ["h2", { id: "return", class: "extra" }, "Return"],
+      ["ol", { start: "3" }, ["li", {}, ["p", {}, "Turn left."]]],
     ],
     html: '<h2 id="return">Return</h2><ol start="3"><li>Turn left.</li></ol>',
   },
@@ -72,15 +65,10 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
             {},
             [
               "input",
-              {
-                class: "task-list-item-checkbox",
-                type: "checkbox",
-                ":disabled": "true",
-                ":checked": "true",
-              },
+              { class: "task-list-item-checkbox", type: "checkbox", ":disabled": "true", ":checked": "true" },
             ],
             " ",
-            text("Map"),
+            "Map",
           ],
         ],
         [
@@ -91,7 +79,7 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
             {},
             ["input", { class: "task-list-item-checkbox", type: "checkbox", ":disabled": "true" }],
             " ",
-            text("Water"),
+            "Water",
           ],
         ],
       ],
@@ -100,8 +88,8 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
   },
   "a heading, a quote, a rule and code": {
     of: [
-      ["h2", {}, text("Marmot Ridge")],
-      ["blockquote", {}, ["p", {}, text("Bring water.")]],
+      ["h2", {}, "Marmot Ridge"],
+      ["blockquote", {}, ["p", {}, "Bring water."]],
       ["hr", {}],
       ["pre", { language: "ts" }, ["code", { class: "language-ts" }, "const km = 8 < 9;"]],
       ["pre", {}, ["code", {}, "plain"]],
@@ -113,39 +101,20 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
       [
         "table",
         {},
-        [
-          "thead",
-          {},
-          [
-            "tr",
-            {},
-            ["th", {}, text("Stat")],
-            ["th", { style: "text-align:right" }, text("Value")],
-          ],
-        ],
-        [
-          "tbody",
-          {},
-          [
-            "tr",
-            {},
-            ["td", {}, text("Climb")],
-            ["td", { style: "text-align:right" }, text("320 m")],
-          ],
-        ],
+        ["thead", {}, ["tr", {}, ["th", {}, "Stat"], ["th", { style: "text-align:right" }, "Value"]]],
+        ["tbody", {}, ["tr", {}, ["td", {}, "Climb"], ["td", { style: "text-align:right" }, "320 m"]]],
       ],
     ],
     html: '<table><thead><tr><th>Stat</th><th align="right">Value</th></tr></thead><tbody><tr><td>Climb</td><td align="right">320 m</td></tr></tbody></table>',
   },
   "a nested block through components": {
-    of: [["trail-card", { variant: "outline" }, ["p", {}, text("Download the map.")]]],
+    of: [["trail-card", { variant: "outline" }, ["p", {}, "Download the map."]]],
     html: '<article data-variant="outline"><p>Download the map.</p></article>',
   },
   "a block without a component as its content": {
     of: [
-      ["unknown", {}, text("Still ")],
-      // Every object has a `constructor`, which is not a component someone registered.
-      ["constructor", {}, text("here")],
+      ["unknown", {}, "Still "],
+      ["constructor", {}, "here"],
     ],
     html: "Still here",
   },
@@ -154,13 +123,8 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
       [
         "unknown",
         {},
-        ["p", {}, text("Pick one.")],
-        [
-          "trail-card",
-          { variant: "plain" },
-          ["p", {}, text("Marmot Ridge")],
-          ["p", {}, text("Heron Lake")],
-        ],
+        ["p", {}, "Pick one."],
+        ["trail-card", { variant: "plain" }, ["p", {}, "Marmot Ridge"], ["p", {}, "Heron Lake"]],
       ],
     ],
     html: '<p>Pick one.</p><article data-variant="plain"><p>Marmot Ridge</p><p>Heron Lake</p></article>',
@@ -171,8 +135,8 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
   },
   "no javascript: URL": {
     of: [
-      ["a", { href: "javascript:alert(1)" }, text("run")],
-      ["a", { href: " JaVa\nScript:alert(1)" }, text("run")],
+      ["a", { href: "javascript:alert(1)" }, "run"],
+      ["a", { href: " JaVa\nScript:alert(1)" }, "run"],
       ["img", { src: "javascript:alert(1)", alt: "run" }],
     ],
     html: '<a>run</a><a>run</a><img alt="run">',
