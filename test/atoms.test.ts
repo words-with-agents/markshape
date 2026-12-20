@@ -799,6 +799,17 @@ test("array reads every node its fragment can claim, in document order", () => {
   ]);
 });
 
+test("array issues fall back to the block line when an item has no line", () => {
+  const value = m.array(m.pipe(m.heading(m.text()), m.maxWords(2)));
+  const result = m.safeParse(m.block("demo", { fragments: { value } }), {
+    name: "demo",
+    props: {},
+    line: 1,
+    children: [heading("The first day"), ["h2", { $: { start: 9 } }, "Day two"]],
+  });
+  expect(result.issues).toMatchObject([{ path: ["value", 0], line: 1 }]);
+});
+
 test("array reads each item with its fragment's part and limits, and tells an issue by its index", () => {
   const days = read(
     m.array(m.pipe(m.heading(m.text()), m.maxWords(2))),

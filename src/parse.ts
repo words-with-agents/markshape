@@ -259,24 +259,20 @@ function pickShape(
   return undefined;
 }
 
-/** The props of a block as its adapter gave them. */
 interface Written {
   readonly props: ReadonlyMap<string, unknown>;
   readonly unbound: ReadonlyMap<string, unknown>;
   readonly unsafe: ReadonlyMap<string, unknown>;
-  /** The props written as a binding to a path. */
   readonly bound: ReadonlyMap<string, unknown>;
-  /** The attribute names in source order, a bound one with its colon. */
   readonly written: readonly string[] | undefined;
 }
 
-/** The `missing` of a pipe: the sentence and the rule of the issue when the value is missing. */
 function ownMissing(atom: AtomView): { fix?: string; rule?: string } {
   const actions: readonly ActionView[] = atom.pipe ?? [];
   const own = actions.find((action) => action.type === "missing");
   return {
     ...(typeof own?.fix === "string" ? { fix: own.fix } : {}),
-    ...(own?.id === undefined ? {} : { rule: own.id }),
+    ...(own?.id !== undefined && { rule: own.id }),
   };
 }
 
@@ -289,145 +285,124 @@ function readProps(
   report: Emit,
 ): void {
   const known = shape.props;
-  // Issues are told in the order the props are written, so each is kept with its prop until the end.
-  let found: [key: string, parts: Parameters<Emit>][] | undefined;
+  // Collect per-prop issues so they can be reported in source order.
+  const found: [key: string, parts: Parameters<Emit>][] = [];
   let current = "";
   const propPlace = (): Place => ({ path: [current], words: current });
   const emit: Emit = (code, place, problem, fix, received, more) => {
-    found ??= [];
     found.push([current, [code, resolvePlace(place), problem, fix, received, more]]);
   };
   const missing = (key: string, atom?: AtomView): void => {
     if (partial) return addPending(key);
     const { fix, rule } = atom ? ownMissing(atom) : {};
-    emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, {
-      rule,
-    });
+    emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, { rule });
   };
 
-  if (unbound.size > 0) {
-    for (const [key, path] of unbound) {
-      current = key;
-      // A binding that names nothing would render as its own path, or as nothing at all.
-      emit(
-        "prop-unbound",
-        propPlace,
-        `\`:${key}\` points at ${String(path)}, which is not in the data.`,
-        `Fix the path, or write ${key}="…" with the value.`,
-        path,
-      );
-    }
+  for (const [key, path] of unbound) {
+    current = key;
+    emit(
+      "prop-unbound",
+      propPlace,
+      `\`:${key}\` points at ${String(path)}, which is not in the data.`,
+      `Fix the path, or write ${key}="…" with the value.`,
+      path,
+    );
   }
 
-  if (unsafe.size > 0) {
-    for (const [key, value] of unsafe) {
-      current = key;
-      // Without the adapter's note of how it was written, the value came from a binding.
-      const fixed = written?.includes(key) === true && !written.includes(`:${key}`);
-      // The adapter left the value out, as a page would, so the prop reads what else was written.
-      emit(
-        "prop-unsafe",
-        propPlace,
-        `\`${fixed ? "" : ":"}${key}\` ${fixed ? "is" : "gives"} ${quoted(value)}, which Comark leaves out as unsafe.`,
-        `${fixed ? "Write" : "Bind"} an http or https URL, or a path.`,
-        value,
-      );
-    }
+  for (const [key, value] of unsafe) {
+    current = key;
+    const fixed = written?.includes(key) === true && !written.includes(`:${key}`);
+    emit(
+      "prop-unsafe",
+      propPlace,
+      `\`${fixed ? "" : ":"}${key}\` ${fixed ? "is" : "gives"} ${quoted(value)}, which Comark leaves out as unsafe.`,
+      `${fixed ? "Write" : "Bind"} an http or https URL, or a path.`,
+      value,
+    );
   }
 
-  if (known) {
-    for (const key in known) {
-      if (!Object.hasOwn(known, key)) continue;
-      const prop = known[key];
-      if (!prop) continue;
-      current = key;
-      const raw = props.get(key);
-      if (unbound.size > 0 && unbound.has(key)) continue;
-      // Refused and written nowhere else: that issue says it, and the prop is not also missing.
-      if (unsafe.size > 0 && unsafe.has(key) && raw === undefined) continue;
-      if (raw === UNREADABLE) {
+  for (const [key, prop] of Object.entries(known ?? {})) {
+    current = key;
+    const raw = props.get(key);
+    if (unbound.has(key) || (unsafe.has(key) && raw === undefined)) continue;
+    if (raw === UNREADABLE) {
+      emit("prop-invalid", propPlace, "its value cannot be read.", "Write the value in the block.");
+      continue;
+    }
+    if (isStandardSchema(prop)) {
+      let result: ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined;
+      try {
+        result = prop["~standard"].validate(raw);
+      } catch {
+        // Another library's validator met an unreadable value such as a revoked proxy.
+      }
+      if (result === undefined) {
         emit(
           "prop-invalid",
           propPlace,
-          "its value cannot be read.",
-          "Write the value in the block.",
+          "its validator threw.",
+          "Write a value the validator can read.",
         );
-        continue;
-      }
-      if (isStandardSchema(prop)) {
-        const result = validated(prop, raw);
-        if (result === undefined) {
-          emit(
-            "prop-invalid",
-            propPlace,
-            "its validator threw.",
-            "Write a value the validator can read.",
-          );
-        } else if (isPromiseLike(result)) {
-          emit(
-            "prop-invalid",
-            propPlace,
-            "its validator is async, and a block is read in one go.",
-            "Use a validator that is not async.",
-          );
-        } else if (result.issues) {
-          const [first] = result.issues;
-          const reason = first?.message ?? "the validator refused it";
-          if (raw === undefined) missing(key);
-          else {
-            const inner = inside(propPlace(), raw, first?.path ?? []);
-            emit(
-              "prop-invalid",
-              inner.place,
-              inner.value === undefined
-                ? sentence(reason)
-                : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${sentence(reason)}`,
-              undefined,
-              inner.value,
-            );
-          }
-        } else if (result.value !== undefined) {
-          output[key] = result.value;
-        }
-        continue;
-      }
-      const atom = view(prop);
-      if (raw === undefined || raw === null) {
-        if (atom.optional) {
-          if (atom.fallback !== undefined) output[key] = atom.fallback;
-        } else if (atom.type !== "array") missing(key, atom);
-        // A list that is not written is an empty one, and its limits count it as that.
-        else if (!atom.pipe || runPipe(atom, [], propPlace, partial ? () => {} : emit)) {
-          output[key] = [];
-        } else if (partial) addPending(key);
-        continue;
-      }
-      if (atom.type === "bound" && !bound.has(key)) {
+      } else if (isPromiseLike(result)) {
         emit(
-          "prop-literal",
+          "prop-invalid",
           propPlace,
-          `${quoted(raw)} is written as a value, and the prop takes a binding.`,
-          `Write :${key}="…" with a path into the data, such as frontmatter.${key}.`,
-          raw,
+          "its validator is async, and a block is read in one go.",
+          "Use a validator that is not async.",
         );
-        continue;
+      } else if (result.issues) {
+        const [first] = result.issues;
+        const reason = first?.message ?? "the validator refused it";
+        if (raw === undefined) missing(key);
+        else {
+          const inner = inside(propPlace(), raw, first?.path ?? []);
+          const end = ENDS_SENTENCE.test(reason) ? reason : `${reason}.`;
+          emit(
+            "prop-invalid",
+            inner.place,
+            inner.value === undefined
+              ? end
+              : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${end}`,
+            undefined,
+            inner.value,
+          );
+        }
+      } else if (result.value !== undefined) {
+        output[key] = result.value;
       }
-      const value = readScalar(atom, raw, propPlace, emit, "prop-invalid");
-      if (
-        value !== undefined &&
-        (!atom.pipe || runPipe(atom, value, propPlace, emit, textOf(raw)))
-      ) {
-        output[key] = value;
-      }
+      continue;
+    }
+    const atom = view(prop);
+    if (raw === undefined || raw === null) {
+      if (atom.optional) {
+        if (atom.fallback !== undefined) output[key] = atom.fallback;
+      } else if (atom.type !== "array") missing(key, atom);
+      else if (!atom.pipe || runPipe(atom, [], propPlace, partial ? () => {} : emit))
+        output[key] = [];
+      else if (partial) addPending(key);
+      continue;
+    }
+    if (atom.type === "bound" && !bound.has(key)) {
+      emit(
+        "prop-literal",
+        propPlace,
+        `${quoted(raw)} is written as a value, and the prop takes a binding.`,
+        `Write :${key}="…" with a path into the data, such as frontmatter.${key}.`,
+        raw,
+      );
+      continue;
+    }
+    const value = readScalar(atom, raw, propPlace, emit, "prop-invalid");
+    if (value !== undefined && (!atom.pipe || runPipe(atom, value, propPlace, emit, textOf(raw)))) {
+      output[key] = value;
     }
   }
 
-  if (props.size > 0 && shape.loose !== true) {
-    let names: string[] | undefined;
+  if (shape.loose !== true) {
+    const names = known ? Object.keys(known) : [];
     for (const key of props.keys()) {
       if ((known && Object.hasOwn(known, key)) || PASS_THROUGH.test(key)) continue;
       current = key;
-      names ??= known ? Object.keys(known) : [];
       const near = nearest(key, names);
       emit(
         "prop-unknown",
@@ -442,13 +417,7 @@ function readProps(
     }
   }
 
-  if (!found || found.length === 0) return;
-  if (found.length === 1) {
-    const first = found[0];
-    if (first) report(...first[1]);
-    return;
-  }
-  // A prop that is not written, which can only be missing, comes after the written ones.
+  if (found.length === 0) return;
   const order = written?.map((name) => name.replace(/^:/, "")) ?? [
     ...props.keys(),
     ...unbound.keys(),
@@ -458,28 +427,13 @@ function readProps(
     const index = order.indexOf(key);
     return index < 0 ? order.length : index;
   };
-  // `sort` is stable, so the issues of one prop, and the missing props, keep the order they were found in.
   for (const [, parts] of found.sort(([a], [b]) => rank(a) - rank(b))) report(...parts);
 }
 
-/** The text a value was read from, for a check that needs to tell `+5` from `5`. */
 function textOf(raw: unknown): string | undefined {
   return typeof raw === "string" ? raw : undefined;
 }
 
-function validated(
-  prop: StandardSchemaV1,
-  raw: unknown,
-): ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined {
-  try {
-    return prop["~standard"].validate(raw);
-  } catch {
-    // Another library's validator met a value it cannot read, such as a revoked proxy.
-    return undefined;
-  }
-}
-
-/** Where a validator's issue is under its prop, as `links item 2, to`, and the value it found there. */
 function inside(
   prop: Place,
   raw: unknown,
@@ -493,16 +447,11 @@ function inside(
       place = at(place, key, `${place.words} item ${key + 1}`);
       value = value[key];
     } else {
-      // A validator names a key of a `Map` or a symbol too: both read as the text of the key.
       place = at(place, String(key), `${place.words}, ${String(key)}`);
       value = entriesOf(value).get(String(key));
     }
   }
   return { place, value };
-}
-
-function sentence(text: string): string {
-  return ENDS_SENTENCE.test(text) ? text : `${text}.`;
 }
 
 function readScalar(
@@ -940,41 +889,30 @@ function isSafeUrl(value: string): boolean {
   return scheme === undefined || scheme === "http" || scheme === "https" || scheme === "mailto";
 }
 
-/** The one image or link that some inline content holds and nothing else, blank text aside. */
 function sole(nodes: readonly Node[], type: NodeType): Element | undefined {
-  const [first, ...others] = nodes.filter(
-    (child) => typeof child !== "string" || child.trim() !== "",
-  );
+  const [first, ...others] = nodes.filter((n) => typeof n !== "string" || n.trim() !== "");
   return first !== undefined && isElement(first) && typeOf(first) === type && others.length === 0
     ? first
     : undefined;
 }
 
-/** What `image()` and `link()` give for their node, as a fragment and as a part. */
 function figure(type: "image" | "link", inner: Element): object {
   const { src, alt, href, title } = inner[1];
   const text = plainText(childrenOf(inner));
   const end = typeof title === "string" ? { title } : {};
   return type === "image"
-    ? { src: asText(src), alt: typeof alt === "string" ? alt : text, ...end }
-    : { href: asText(href), text, ...end };
+    ? { src: typeof src === "string" ? src : "", alt: typeof alt === "string" ? alt : text, ...end }
+    : { href: typeof href === "string" ? href : "", text, ...end };
 }
 
-function tagOf(node: Node): string | undefined {
-  return typeof node === "string" ? undefined : (node[0] ?? undefined);
-}
-
-/** The level of a heading, from its tag: `h2` is 2. */
 function depthOf(node: Node): number | undefined {
-  return typeOf(node) === "heading" ? Number(tagOf(node)?.slice(1)) : undefined;
+  return typeOf(node) === "heading" && isElement(node) ? Number(node[0].slice(1)) : undefined;
 }
 
-/** Whether a node may stay in rich text that takes only the named blocks. */
 function fits(node: Node, allowed: readonly string[]): boolean {
   return typeOf(node) !== "block" || allowed.some((name) => name === blockName(node));
 }
 
-/** Whether a fragment can claim a node. Not `exact` ignores the options, to report them instead. */
 function matches(atom: AtomView, node: Node, exact: boolean): boolean {
   const type = typeOf(node);
   if (atom.type === "heading") {
@@ -985,7 +923,9 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
   if (atom.type === "list") {
     return (
       type === "list" &&
-      (!exact || atom.ordered === undefined || (tagOf(node) === "ol") === atom.ordered)
+      (!exact ||
+        atom.ordered === undefined ||
+        (isElement(node) && node[0] === "ol") === atom.ordered)
     );
   }
   if (atom.type === "code") {
@@ -1006,13 +946,10 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
   return type === atom.type;
 }
 
-/** Every node an `array` of a fragment claimed, each read as that fragment with its own limits. */
 function readEvery(item: AtomView, nodes: readonly Node[], place: Place, emit: Emit): Read {
   const kept: unknown[] = [];
   let whole = true;
-  for (let index = 0; index < nodes.length; index++) {
-    const node = nodes[index];
-    if (!node) continue;
+  for (const [index, node] of nodes.entries()) {
     const inner: Place = {
       path: [...place.path, index],
       words: `${place.words} item ${index + 1}`,
@@ -1021,7 +958,6 @@ function readEvery(item: AtomView, nodes: readonly Node[], place: Place, emit: E
     const read = readFragment(item, node, inner, emit);
     const sound = read?.whole === true && (!item.pipe || runPipe(item, read.value, inner, emit));
     whole &&= sound;
-    // As a fragment alone does, a list or a table keeps the items and rows that read.
     if (read && (sound || !read.whole)) kept.push(read.value);
   }
   return { value: kept, whole };
@@ -1042,31 +978,20 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
   if (part) {
     const kept: unknown[] = [];
     let total = 0;
-    let curIndex = 0;
-    let curItem: Node | undefined;
-    const itemPlace = (): Place =>
-      at(place, curIndex, `${place.words} item ${curIndex + 1}`, curItem);
     for (const child of childrenOf(node)) {
       if (typeOf(child) !== "item") continue;
-      curIndex = total;
-      curItem = child;
-      total++;
-      const within = childrenOf(child);
-      // An item is read as its one paragraph, so what follows it would be lost without a word.
-      if (!(within.length === 1 && typeOf(within[0] ?? "") === "paragraph")) {
-        for (const extra of besideText(child)) {
-          const inner = itemPlace();
-          emit(
-            "content-unexpected",
-            { ...inner, line: lineOf(extra) ?? inner.line },
-            `${describeNode(extra)} is inside the item, which takes one paragraph.`,
-            "Move it out of the list.",
-            undefined,
-            { node: nodePart(extra) },
-          );
-        }
+      const inner = at(place, total++, `${place.words} item ${total}`, child);
+      for (const extra of besideText(child)) {
+        emit(
+          "content-unexpected",
+          { ...inner, line: lineOf(extra) ?? inner.line },
+          `${describeNode(extra)} is inside the item, which takes one paragraph.`,
+          "Move it out of the list.",
+          undefined,
+          { node: nodePart(extra) },
+        );
       }
-      const value = readPart(part, inlineOf(child), itemPlace, emit);
+      const value = readPart(part, inlineOf(child), inner, emit);
       if (value !== undefined) kept.push(value);
     }
     return { value: kept, whole: kept.length === total };
@@ -1080,10 +1005,37 @@ function readFragment(atom: AtomView, node: Node, place: Place, emit: Emit): Rea
   return { value: childrenOf(node), whole: true };
 }
 
-/**
- * Each item of a list read as a block: what it holds is the block's content, and its task box the
- * prop `checked`, for a schema that names it. Its issues are told from the list.
- */
+function forwardIssues(
+  issues: readonly Issue[],
+  pathPrefix: readonly (string | number)[],
+  words: string,
+  node: Node,
+  emit: Emit,
+  taskItem = false,
+): void {
+  for (const found of issues) {
+    // An item has no attribute to add: the box is the one way to write the prop.
+    const noBox =
+      taskItem &&
+      found.code === "prop-missing" &&
+      found.path.length === 1 &&
+      found.fix === ADD_PROP;
+    emit(
+      found.code,
+      {
+        path: [...pathPrefix, ...found.path],
+        words: found.where === "" ? words : `${words}, ${found.where}`,
+        node,
+        line: found.line,
+      },
+      noBox ? "the item has no task box." : found.problem,
+      noBox ? "Start it with [ ] or [x]." : found.fix,
+      found.received,
+      found,
+    );
+  }
+}
+
 function readItemBlocks(schema: BlockSchema, list: Node, place: Place, emit: Emit): Read {
   const boxed = shapesOf(schema).some((shape) => Object.hasOwn(shape.props ?? {}, "checked"));
   const kept: unknown[] = [];
@@ -1091,52 +1043,34 @@ function readItemBlocks(schema: BlockSchema, list: Node, place: Place, emit: Emi
   for (const item of childrenOf(list)) {
     if (typeOf(item) !== "item") continue;
     const checked = checkedOf(item);
+    const text = checked !== undefined ? inlineOf(item) : [];
+    const children: Node[] =
+      checked !== undefined
+        ? [...(text.length > 0 ? [["p", {}, ...text] satisfies Element] : []), ...besideText(item)]
+        : [...childrenOf(item)];
     const inner = readBlock(
       schema,
       {
         name: schema.name,
         props: boxed && checked !== undefined ? { checked } : {},
-        children: itemBlocks(item, checked !== undefined),
+        children,
         line: lineOf(item),
       },
       false,
       true,
     );
-    const words = `${place.words} item ${kept.length + 1}`;
-    for (const found of inner.issues) {
-      // An item has no attribute to add: the box is the one way to write the prop.
-      const noBox =
-        found.code === "prop-missing" && found.path.length === 1 && found.fix === ADD_PROP;
-      emit(
-        found.code,
-        {
-          path: [...place.path, kept.length, ...found.path],
-          words: found.where === "" ? words : `${words}, ${found.where}`,
-          node: item,
-          line: found.line,
-        },
-        noBox ? "the item has no task box." : found.problem,
-        noBox ? "Start it with [ ] or [x]." : found.fix,
-        found.received,
-        found,
-      );
-    }
+    forwardIssues(
+      inner.issues,
+      [...place.path, kept.length],
+      `${place.words} item ${kept.length + 1}`,
+      item,
+      emit,
+      true,
+    );
     whole &&= inner.issues.length === 0;
-    // What is valid in an item stays, as in a nested block: its issues say what is not.
     kept.push(inner.output);
   }
   return { value: kept, whole };
-}
-
-/** What an item holds as a block's content: its task box, which is the prop `checked`, is not part of it. */
-function itemBlocks(item: Node, boxed: boolean): Node[] {
-  if (!boxed) return [...childrenOf(item)];
-  const text = inlineOf(item);
-  return [...(text.length > 0 ? [["p", {}, ...text] satisfies Element] : []), ...besideText(item)];
-}
-
-function asText(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }
 
 function wrongOption(
@@ -1162,7 +1096,6 @@ function wrongOption(
   ];
 }
 
-/** What a missing fragment is, as the words of a fix: `a bullet list`, `a \`\`\`ts code block`. */
 function wanted(atom: AtomView): string {
   switch (atom.type) {
     case "heading":
@@ -1187,8 +1120,11 @@ function wanted(atom: AtomView): string {
 }
 
 function kindName(atom: AtomView): string {
-  if (atom.type === "code") return "code block";
-  return atom.type === "block" ? `${nameOf(atom)} block` : atom.type;
+  return atom.type === "code"
+    ? "code block"
+    : atom.type === "block"
+      ? `${nameOf(atom)} block`
+      : atom.type;
 }
 
 // The `block` nodes a parent's schema read, so a caller with every fence of a file reads each once.
@@ -1199,25 +1135,17 @@ export function readAsNested(node: Node): boolean {
   return isElement(node) && nested.has(node);
 }
 
-/**
- * The block an element is, as its adapter read it. An element with no block, one built by hand or
- * by `write`, gives its attributes as written: `$` is left out and `:n="2"` is the number.
- */
 function blockInput(node: Element, name: string): Block {
   const block = componentOf(node);
   const line = lineOf(node) ?? block.line;
   // Comark puts an empty paragraph before the list or code an alert opens with: it is no content.
   const children = childrenOf(node).filter(
-    (child) => alertOf(node) === undefined || !isEmptyParagraph(child),
+    (child) =>
+      alertOf(node) === undefined || typeOf(child) !== "paragraph" || childrenOf(child).length > 0,
   );
   return { ...block, name, children, ...(line !== undefined && { line }) };
 }
 
-function isEmptyParagraph(node: Node): boolean {
-  return typeOf(node) === "paragraph" && childrenOf(node).length === 0;
-}
-
-/** One nested block per node, read by its own schema. Its issues are told from the parent. */
 function readNested(
   atom: AtomView,
   nodes: readonly Node[],
@@ -1229,10 +1157,9 @@ function readNested(
   const kept: unknown[] = [];
   let pending = false;
   const many = atom.type === "array";
-  for (let index = 0; index < nodes.length; index++) {
-    const node = nodes[index];
-    const schema = schemaOf(atom) ?? schemas?.find((one) => one.name === (node && blockName(node)));
-    if (!node || !isElement(node) || !schema) continue;
+  for (const [index, node] of nodes.entries()) {
+    const schema = schemaOf(atom) ?? schemas?.find((one) => one.name === blockName(node));
+    if (!isElement(node) || !schema) continue;
     nested.add(node);
     const inner = readBlock(
       schema,
@@ -1242,30 +1169,14 @@ function readNested(
       schemas && schema.name,
     );
     if (inner.issues.length > 0) {
-      // Among blocks of several names the number is the item's, and the name says which block it is.
       const name = schemas
         ? `${place.words} item ${index + 1} (${schema.name})`
         : many
           ? `${schema.name} ${index + 1}`
           : schema.name;
-      for (const found of inner.issues) {
-        emit(
-          found.code,
-          {
-            path: [...place.path, ...(many ? [index] : []), ...found.path],
-            words: found.where === "" ? name : `${name}, ${found.where}`,
-            node,
-            line: found.line,
-          },
-          found.problem,
-          found.fix,
-          found.received,
-          found,
-        );
-      }
+      forwardIssues(inner.issues, [...place.path, ...(many ? [index] : [])], name, node, emit);
     }
     pending ||= inner.pending.length > 0;
-    // What is valid in a nested block stays, as in any block: its issues say what is not.
     kept.push(inner.output);
   }
   return { value: many ? kept : kept[0], whole: true, pending };
@@ -1275,7 +1186,6 @@ function cellsOf(row: Node | undefined): readonly Node[] {
   return row === undefined ? [] : childrenOf(row).filter((child) => typeOf(child) === "cell");
 }
 
-/** The rows of a table in order, whether `thead` and `tbody` hold them or the table does. */
 function rowsOf(table: Node): Node[] {
   return childrenOf(table).flatMap((child) =>
     typeOf(child) === "row" ? [child] : childrenOf(child).filter((row) => typeOf(row) === "row"),
@@ -1283,75 +1193,51 @@ function rowsOf(table: Node): Node[] {
 }
 
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
-  const rows = rowsOf(node);
-  const headerCells = cellsOf(rows[0]);
-  const written: string[] = [];
-  const headers: string[] = [];
-  for (const cell of headerCells) {
-    const text = plainText(inlineOf(cell)).trim();
-    written.push(text);
-    headers.push(text.toLowerCase());
-  }
+  const [headerRow, ...bodyRows] = rowsOf(node);
+  const written = cellsOf(headerRow).map((cell) => plainText(inlineOf(cell)).trim());
+  const headers = written.map((text) => text.toLowerCase());
 
   const columns: [string, AtomView, number][] = [];
-  const atomColumns = atom.columns;
-  let absentCount = 0;
-  if (atomColumns) {
-    for (const key in atomColumns) {
-      if (!Object.hasOwn(atomColumns, key)) continue;
-      const part = atomColumns[key];
-      if (!part) continue;
-      const viewed = view(part);
-      const index = headers.indexOf(key.toLowerCase());
-      if (index < 0 && !viewed.optional) {
-        absentCount++;
-        emit(
-          "fragment-invalid",
-          at(place, key, `${place.words}, column ${key}`),
-          `the table has no ${quoted(key)} column.`,
-          "Add a column with that header.",
-        );
-      } else {
-        columns.push([key, viewed, index]);
-      }
+  let absent = false;
+  for (const [key, part] of Object.entries(atom.columns ?? {})) {
+    const viewed = view(part);
+    const index = headers.indexOf(key.toLowerCase());
+    if (index < 0 && !viewed.optional) {
+      absent = true;
+      emit(
+        "fragment-invalid",
+        at(place, key, `${place.words}, column ${key}`),
+        `the table has no ${quoted(key)} column.`,
+        "Add a column with that header.",
+      );
+    } else {
+      columns.push([key, viewed, index]);
     }
   }
-  if (absentCount > 0) return undefined;
+  if (absent) return undefined;
 
-  // The columns no key names. A row keeps them by header, so each needs one of its own.
   const free = atom.rest ? view(atom.rest) : undefined;
   const others: [index: number, header: string][] = [];
   if (free) {
-    const named = columns.length > 0 ? new Set(columns.map(([, , index]) => index)) : undefined;
+    const named = new Set(columns.map(([, , index]) => index));
     let sound = true;
-    for (let index = 0; index < written.length; index++) {
-      if (named?.has(index)) continue;
-      const header = written[index] ?? "";
-      if (header === "") {
-        emit(
-          "fragment-invalid",
-          at(
-            at(place, "headers", place.words),
-            index,
-            `${place.words}, column ${index + 1}`,
-            rows[0],
-          ),
-          "the column has no header.",
-          "Name it in the first row.",
+    for (const [index, header] of written.entries()) {
+      if (named.has(index)) continue;
+      if (header === "" || written.indexOf(header) !== index) {
+        const where = at(
+          at(place, "headers", place.words),
+          index,
+          `${place.words}, column ${index + 1}`,
+          headerRow,
         );
-        sound = false;
-      } else if (written.indexOf(header) !== index) {
         emit(
           "fragment-invalid",
-          at(
-            at(place, "headers", place.words),
-            index,
-            `${place.words}, column ${index + 1}`,
-            rows[0],
-          ),
-          `the table has two columns named ${quoted(header)}.`,
-          "Give each column its own header.",
-          header,
+          where,
+          header === ""
+            ? "the column has no header."
+            : `the table has two columns named ${quoted(header)}.`,
+          header === "" ? "Name it in the first row." : "Give each column its own header.",
+          header || undefined,
         );
         sound = false;
       } else {
@@ -1362,29 +1248,16 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
   }
 
   const kept: Record<string, unknown>[] = [];
-  const bodyLength = Math.max(rows.length - 1, 0);
-  let curRowIndex = 0;
-  let curRow: Node | undefined;
-  let curColKey = "";
-  const cellPlace = (): Place => {
-    const rowWords = `${place.words} row ${curRowIndex + 1}`;
-    return {
-      path: [...place.path, curRowIndex, curColKey],
-      words: `${rowWords}, ${curColKey}`,
-      node: place.node,
-      line: (curRow ? lineOf(curRow) : undefined) ?? place.line,
-    };
-  };
-
-  for (let r = 1; r < rows.length; r++) {
-    const row = rows[r];
-    if (!row) continue;
-    const rowIndex = r - 1;
-    curRowIndex = rowIndex;
-    curRow = row;
+  for (const [rowIndex, row] of bodyRows.entries()) {
     const rowCells = cellsOf(row);
     const out: Record<string, unknown> = {};
     let valid = true;
+    const cellPlace = (col: string): Place => ({
+      path: [...place.path, rowIndex, col],
+      words: `${place.words} row ${rowIndex + 1}, ${col}`,
+      node: place.node,
+      line: lineOf(row) ?? place.line,
+    });
     for (const [key, part, index] of columns) {
       const cell = index >= 0 ? rowCells[index] : undefined;
       if (!cell) {
@@ -1392,18 +1265,13 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
         continue;
       }
       const inline = inlineOf(cell);
-      let precomputed: string | undefined;
-      // An optional column with nothing in its cell reads as a column left out of the table.
-      if (part.optional) {
-        precomputed = plainText(inline).trim();
-        // An image with no alt text has no text and is still a cell that was written.
-        if (precomputed === "" && !(part.type === "image" && sole(inline, "image"))) {
-          if (part.fallback !== undefined) out[key] = part.fallback;
-          continue;
-        }
+      const trimmed = part.optional ? plainText(inline).trim() : undefined;
+      // An optional empty cell reads as omitted, except an image with no alt text.
+      if (trimmed === "" && !(part.type === "image" && sole(inline, "image"))) {
+        if (part.fallback !== undefined) out[key] = part.fallback;
+        continue;
       }
-      curColKey = key;
-      const value = readPart(part, inline, cellPlace, emit, precomputed);
+      const value = readPart(part, inline, () => cellPlace(key), emit, trimmed);
       if (value === undefined) valid = false;
       else out[key] = value;
     }
@@ -1414,10 +1282,8 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
         if (!cell) continue;
         const inline = inlineOf(cell);
         const trimmed = plainText(inline).trim();
-        // An empty cell of a free column is a value left out, as in a chart with a gap.
         if (trimmed === "") continue;
-        curColKey = header;
-        const value = readPart(free, inline, cellPlace, emit, trimmed);
+        const value = readPart(free, inline, () => cellPlace(header), emit, trimmed);
         if (value === undefined) valid = false;
         else rest[header] = value;
       }
@@ -1425,7 +1291,7 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
     }
     if (valid) kept.push(out);
   }
-  const whole = kept.length === bodyLength;
+  const whole = kept.length === bodyRows.length;
   return free ? { value: { headers: written, rows: kept }, whole } : { value: kept, whole };
 }
 
