@@ -3,10 +3,13 @@
 import { readFileSync } from "node:fs";
 
 const argv = process.argv.slice(2);
-// SAFETY: ../package.json is this package's manifest and always declares a string version.
-const { version } = JSON.parse(
+const pkg: unknown = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-) as { version: string };
+);
+if (typeof pkg !== "object" || pkg === null || !("version" in pkg)) {
+  throw new Error("package.json has no version.");
+}
+const version = String(pkg.version);
 
 if (argv.length === 1 && argv[0] === "--version") {
   console.log(version);
