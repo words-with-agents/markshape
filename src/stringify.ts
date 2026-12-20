@@ -34,6 +34,8 @@ interface Scope {
   depth: number;
   /** Set for plain Markdown, where Comark's own syntax is ordinary text. */
   plain: boolean;
+  /** Set inside a table cell, where a `|` ends the cell even in a code span. */
+  cell?: boolean;
 }
 
 function flow(nodes: Nodes, scope: Scope): string {
@@ -218,16 +220,19 @@ function table(rows: Nodes, scope: Scope): string {
   ].join("\n");
 }
 
+function cellBars(value: string, scope: Scope): string {
+  return scope.cell ? value.replaceAll("|", "\\|") : value;
+}
+
 function cellText(cell: Node, scope: Scope): string {
   const children = childrenOf(cell);
   if (children.length === 0) return "";
   const [only] = children;
-  if (children.length === 1 && typeof only === "string")
-    return escape(only, false, true, scope.plain).replace(NEWLINE_GLOBAL, " ");
-  // A bar ends the cell even in code, a link target or an attribute. Keep existing escapes intact.
-  return inline(children, scope, false)
-    .replace(/\\[\\|]|\|/g, (part) => (part === "|" ? "\\|" : part))
-    .replace(NEWLINE_GLOBAL, " ");
+  const text =
+    children.length === 1 && typeof only === "string"
+      ? escape(only, false, true, scope.plain)
+      : inline(children, { ...scope, cell: true }, false);
+  return text.replace(NEWLINE_GLOBAL, " ");
 }
 
 // `lineStart` is false where the text follows a marker on its line, such as a heading's `#`.
@@ -265,7 +270,7 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
     case "delete":
       return wrap("~~", inline(children, scope, false, node), mark(node, scope, []));
     case "inlineCode": {
-      const value = deepText(children);
+      const value = cellBars(deepText(children), scope);
       // The shortest run the value does not hold. Comark takes a line that starts with three
       // backticks for a code block, so one more than the longest run is one too many.
       const runs = new Set(value.match(/`+/g)?.map((run) => run.length));
@@ -277,9 +282,9 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
       return `${fence}${pad}${value}${pad}${fence}${mark(node, scope, [])}`;
     }
     case "link":
-      return `[${inline(children, scope, false, node)}](${target(attrs.href, attrs.title)})${mark(node, scope, ["href", "title"])}`;
+      return `[${inline(children, scope, false, node)}](${target(attrs.href, attrs.title, scope)})${mark(node, scope, ["href", "title"])}`;
     case "image":
-      return `![${escapeAlt(string(attrs.alt))}](${target(attrs.src, attrs.title)})${mark(node, scope, ["src", "alt", "title"])}`;
+      return `![${escapeAlt(string(attrs.alt), scope)}](${target(attrs.src, attrs.title, scope)})${mark(node, scope, ["src", "alt", "title"])}`;
     case "break":
       return "\\\n";
     case "html":
@@ -288,7 +293,7 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
       if (alertOf(node) !== undefined) return block(node, scope, "-");
       const content = inline(children, scope, false, node);
       // SAFETY: `typeOf` gives `block` to an element only.
-      const props = attributes(node as Element, false)[0];
+      const props = cellBars(attributes(node as Element, false)[0], scope);
       // Comark's span is `[text]{attrs}`; `:span[text]` reads back as a block of its own.
       if (node[0] === "span") return `[${content}]${props || "{}"}`;
       return `:${node[0]}${content && `[${content}]`}${props}`;
@@ -350,16 +355,18 @@ function markAttributes(node: Exclude<Node, string>, own: string[]): string {
 }
 
 function mark(node: Exclude<Node, string>, scope: Scope, own: string[]): string {
-  return scope.plain ? "" : markAttributes(node, own).trimStart();
+  return scope.plain ? "" : cellBars(markAttributes(node, own).trimStart(), scope);
 }
 
-function target(url: unknown, title: unknown): string {
-  const href = string(url).replaceAll("\\", "\\\\");
+function target(url: unknown, title: unknown, scope: Scope): string {
+  const href = scope.cell ? string(url).replaceAll("\\", "\\\\") : string(url);
   const destination =
     href === "" || /[\s()<>]/.test(href) ? `<${href.replace(/[<>]/g, "\\$&")}>` : href;
-  return typeof title === "string" && title
-    ? `${destination} "${title.replace(/["\\]/g, "\\$&")}"`
-    : destination;
+  const result =
+    typeof title === "string" && title
+      ? `${destination} "${title.replace(/["\\]/g, "\\$&")}"`
+      : destination;
+  return cellBars(result, scope);
 }
 
 // The attributes of a component and, for a fence, its `---` block of YAML props: the place sites
@@ -499,12 +506,14 @@ function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean)
 
 // Comark keeps an image's text as it is in the source, backslashes included, so this escapes
 // only what CommonMark would read as a mark.
-function escapeAlt(value: string): string {
-  return value
-    .replace(/[\\*`[\]<]/g, "\\$&")
+function escapeAlt(value: string, scope: Scope): string {
+  const marks = scope.cell && !scope.plain ? /[*`[\]<]/g : /[\\*`[\]<]/g;
+  const alt = value
+    .replace(marks, "\\$&")
     .replace(LOOSE_UNDERSCORE, "\\_")
     .replace(HTML_ENTITY, "\\&")
     .replace(NEWLINE_GLOBAL, " ");
+  return cellBars(alt, scope);
 }
 
 // What would open a heading, a quote, a list, a fence or a setext underline at the start of a line.
