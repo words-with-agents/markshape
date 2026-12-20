@@ -7,7 +7,7 @@ icon: i-lucide-file-cog
 
 `m.frontmatter(props, options?)` validates YAML front matter and ignores the Markdown body (its output has no `body`, and content never triggers `content-unexpected`). Its block name is `"frontmatter"`.
 
-## Checking a skill file
+## A skill file
 
 ```ts [skill.ts]
 import { readFileSync } from "node:fs";
@@ -20,6 +20,11 @@ export const Skill = m.frontmatter({
   license: m.optional(m.string()),
 });
 
+```
+
+## Check it
+
+```ts [skill.ts]
 const file = "skills/trail-notes/SKILL.md";
 const [block] = markdown({ name: "frontmatter" }).read(readFileSync(file, "utf8"), { file });
 const result = m.safeParse(Skill, block);
@@ -33,13 +38,21 @@ skills/trail-notes/SKILL.md:1 frontmatter "Trail notes", name: "Trail Notes" doe
 skills/trail-notes/SKILL.md:1 frontmatter "Trail notes", tags: the block has no such prop. Remove it, or use one of name, description, license.
 ```
 
-## YAML types and loose keys
+## What the YAML gives
 
 YAML preserves native types (numbers, booleans, lists, objects). Use `m.array(scalar)` for lists of scalars or a [Standard Schema](/guide/standard-schema#a-prop-takes-a-standard-schema) prop for nested objects.
 
+## Keys the schema does not name
+
 By default unknown keys report `prop-unknown` to catch typos. Pass `{ loose: true }` (`m.frontmatter(props, { loose: true })` or `m.block("post", { loose: true, props })`) to ignore undeclared keys while still checking declared ones.
 
-To validate both front matter and body structure, use [`m.block`](/guide/schemas) with the [Markdown adapter](/integrations/markdown#a-whole-file). Export YAML rules for editors with [`m.toJsonSchema(Skill)`](/guide/standard-schema#json-schema).
+## Front matter and a body
+
+To validate both front matter and body structure, use [`m.block`](/guide/schemas) with the [Markdown adapter](/integrations/markdown#a-whole-file).
+
+## As JSON Schema
+
+Export YAML rules for editors with [`m.toJsonSchema(Skill)`](/guide/standard-schema#json-schema).
 
 ## Next
 

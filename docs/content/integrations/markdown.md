@@ -9,7 +9,7 @@ The Markdown adapter (`markshape/markdown`) reads a plain Markdown file synchron
 
 ## A whole file
 
-Pass `{ name }` (required because files have no fence name) and optional `{ file, blocks, whole }` to `read`:
+Pass the block name to `markdown()` and the file path to `read()`.
 
 ```ts [check.ts]
 import { readFileSync } from "node:fs";
@@ -23,11 +23,25 @@ const result = m.safeParse(TrailCard, block);
 // issues[0] -> { code: "entry-separator", path: ["stats", 1], file: "trails/marmot-ridge.md", line: 10, ... }
 ```
 
-`blocks` parses [`m.richText()` props](/guide/schemas#markdown-in-a-prop); `whole` sets the block name to that schema's name (used by the [CLI](/integrations/cli#the-config)).
+## Files and lines
 
-## Tree compatibility and `fromMdast`
+Each issue carries the `file` passed to `read`. Line numbers include front matter. Prop issues point to line 1.
 
-The adapter produces the same Comark tuple tree as `markshape/comark` (including `["blockquote", { as: "note" }, ...]` for `> [!NOTE]` alerts and `[null, { $: { html: 1 } }, source]` for raw HTML), so one schema reads both files and fences identically. If you already parse with remark/mdast, convert directly via `fromMdast(tree, { offset })`:
+## Options
+
+| Option | Type | What it does |
+| --- | --- | --- |
+| `name` | `string`, required | the name of every block the adapter returns |
+
+In `read(source, options)`, `blocks` identifies the schemas for [`m.richText()` props](/guide/schemas#markdown-in-a-prop). `whole` sets the block name to that schema's name (used by the [CLI](/integrations/cli#the-config)).
+
+## The same tree as Comark
+
+The adapter produces the same Comark tuple tree as `markshape/comark` (including `["blockquote", { as: "note" }, ...]` for `> [!NOTE]` alerts and `[null, { $: { html: 1, start: 1 } }, source]` for raw HTML on line 1), so one schema reads both files and fences identically.
+
+## Your own mdast
+
+If you already parse with remark/mdast, convert directly via `fromMdast(tree, { offset })`:
 
 ```ts
 import { fromMarkdown } from "mdast-util-from-markdown";
@@ -64,7 +78,7 @@ const result = m.safeParse(Faq, page);
 // line 13: faq "Questions", question 2: the paragraph "Longer in fog." fits no fragment. Remove it.
 ```
 
-## Writing and prompts
+## Write a file
 
 Pass `{ adapter: markdown({ name: "trail-card" }) }` to [`m.write`](/guide/writing#write-a-file) or [`m.prompt`](/guide/prompt#blocks-that-are-files) to emit YAML front matter and Markdown body instead of Comark fences.
 

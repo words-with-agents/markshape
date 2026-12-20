@@ -33,28 +33,43 @@ $ npx markshape "routes/*.md" "skills/*/SKILL.md"
 
 ## The config
 
-Node loads `markshape.config.ts` with native type stripping. `blocks` checks matching Comark fences in every file (ignoring unknown fences); `files` checks globs as whole files with the [Markdown adapter](/integrations/markdown) (`comark` loads only when `blocks` is set without `adapter`). Set `adapter: comark()` (or `{ schema: Page, adapter: comark() }` per entry) to read whole files as [Comark pages](/integrations/comark#a-whole-page), reporting page-read fences once and checking remaining fences via `blocks`:
+Node loads `markshape.config.ts` with native type stripping. Import the schemas from your project.
 
 ```ts [markshape.config.ts]
 import * as m from "markshape";
-import { comark } from "markshape/comark";
+import { TrailCard, RouteGuide, Skill } from "./schemas.ts";
 
 export default m.defineConfig({
-  adapter: comark(),
   blocks: [TrailCard],
   files: { "routes/*.md": RouteGuide, "skills/*/SKILL.md": Skill },
 });
 ```
 
-## Arguments and lines
+| Key | Holds | Checked as |
+| --- | --- | --- |
+| `blocks` | schemas of Comark fences | every fence whose name a schema has, in every file. A fence with another name is ignored |
+| `files` | a schema per glob | each matching file as a whole, read with the [Markdown adapter](/integrations/markdown): front matter as props, the body as fragments |
+
+Set `adapter: comark()` from `markshape/comark` for all files or use `{ schema: Page, adapter: comark() }` for one glob. A [Comark page](/integrations/comark#a-whole-page) reports each fence it reads once. `blocks` checks the remaining fences.
+
+## Check files
 
 ```txt
 markshape [...globs] [--config <path>] [--json] [--format text|agent|json|jsonl] [--version] [--help]
 ```
 
-### Lines
+| Argument | Default | What it does |
+| --- | --- | --- |
+| `globs` | `"**/*.md"` | the files to check. `node_modules` is skipped |
+| `--config <path>` | `markshape.config.ts` in the current folder | loads another config file |
+| `--json` | off | prints a report as JSON and nothing else |
+| `--format <name>` | chosen by readerly | `text` for a person, `agent`, `json` or `jsonl` |
+| `--version` | | prints the version |
+| `--help` | | prints the usage |
 
-Whole files carry `attrs.$.start` per node (exact item or row lines). Because Comark gives no positions, fences report the line of their opening `::name` (omitted if opener and fence counts differ).
+## Lines
+
+Files read with the Markdown adapter carry `attrs.$.start` per node (exact item or row lines). Because Comark gives no positions, fences report the line of their opening `::name` (omitted if opener and fence counts differ).
 
 ## The JSON report
 
@@ -110,7 +125,7 @@ Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: valu
 
 ## Exit codes
 
-Exit `0` = no issues, `1` = issues found, `2` = cannot run (missing/broken config, no files matched, unknown flag or schema name; always prints a `fix:` line):
+Exit `0` = no issues, `1` = issues found, `2` = cannot run (missing/broken config, no files matched, unknown flag or schema name):
 
 ```txt
 $ npx markshape prompt trail-map
@@ -123,6 +138,8 @@ $ npx markshape
 ✖ No markshape.config.ts in /tmp/empty.
 ╰▶ fix: Create markshape.config.ts with `export default defineConfig({ blocks: [...] })`, or pass --config <path>.
 ```
+
+## The skill
 
 The package ships [`skills/markshape/SKILL.md`](https://github.com/words-with-agents/markshape/blob/main/skills/markshape/SKILL.md) so coding agents run `markshape prompt` before editing and `markshape` until exit `0`.
 

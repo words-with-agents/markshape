@@ -36,9 +36,9 @@ toLibrarySpec([TrailCard], { root: "trail-card" }).components.TrailCard.signatur
 const [block] = openui({ blocks: [TrailCard] }).read(program);
 ```
 
-## Unsupported constructs and errors
+## What the adapters leave out
 
-`adapter.errors(source)` reports anything `read` skipped (with code and fix) while returning all sound blocks: cycles, missing roots/children, unknown components, json-render `visible`/`on`/`repeat`/`watch` and non-`$state` expressions, and OpenUI `$name` or dynamic expressions. Variant blocks and duplicate block names throw a `TypeError`.
+`read` returns the sound blocks. `adapter.errors(source)` gives a code and fix for each problem, including cycles, missing roots/children, unknown components, json-render `visible`/`on`/`repeat`/`watch` and non-`$state` expressions, and OpenUI `$name` or dynamic expressions. Variant blocks and duplicate block names throw a `TypeError`.
 
 ## Next
 

@@ -7,7 +7,7 @@ icon: i-lucide-stethoscope
 
 `markshape/doctor` is a [Vite Doctor](https://github.com/words-with-agents/vite-doctor) (`>=0.3.3`) extension that turns markshape issues into Doctor diagnostics. Output below is from [`examples/basic`](https://github.com/words-with-agents/markshape/tree/main/examples/basic).
 
-## Setup and output
+## Register the extension
 
 Register `markshape()` in `doctor.config.ts`. By default it loads `markshape.config.ts` from the project root and checks `**/*.md` (excluding `node_modules` and `dist`):
 
@@ -17,6 +17,8 @@ import { defineDoctorConfig } from "vite-doctor/config";
 
 export default defineDoctorConfig({ extensions: [markshape()] });
 ```
+
+## Run it
 
 ```txt
 $ npx vite-doctor . --config doctor.config.ts
@@ -30,7 +32,11 @@ MARKSHAPE0011  An entry has no separator · 1 Diagnostic · proven
     confidence: proven
 ```
 
-Every diagnostic is an error (exit 1; missing/broken config exits 2), carrying the `MARKSHAPE` code, [issue](/guide/issues#an-issue) message and `fix`, file/line/column (fence opener line for Comark fences, per [CLI lines](/integrations/cli#lines)), docs link (`/guide/issues#<code>`), and `rule` (`markshape/<code>`, or the `{ id }` given to `m.regex`, `m.check` or `m.missing` so Doctor suppressions can target one check).
+Each diagnostic is an error (exit 1). If Doctor cannot load the config, it exits with 2. The [issue](/guide/issues#an-issue) includes a fix and a docs link. For Comark fences, the source points to the [opening line](/integrations/cli#lines).
+
+## A check with an id
+
+The default rule is `markshape/<code>`. Give `m.regex`, `m.check` or `m.missing` an `id` to use as the rule so a Doctor suppression can target that check alone.
 
 ## Options
 
