@@ -52,6 +52,10 @@ function drawElement(element: Element): Drawn {
   const [tag, attrs] = element;
   const children = draw(tag === "li" ? unwrapFirst(childrenOf(element)) : childrenOf(element));
   switch (typeOf(element)) {
+    case "heading":
+      return { tag, attrs: { id: attrs.id }, children };
+    case "list":
+      return { tag, attrs: tag === "ol" ? { start: attrs.start } : {}, children };
     case "link":
       return { tag: "a", attrs: { href: url(attrs.href), title: attrs.title }, children };
     case "image":
