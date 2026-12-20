@@ -283,24 +283,21 @@ export interface ActionView extends Action<never> {
   readonly meta?: Meta;
 }
 
-/**
- * The labels of an atom, a shape or a block: every `meta` of its pipe as one object, a later one
- * first, over the `title` and the `description` of a shape.
- */
-export function metaOf(owner: Pick<Shape, "title" | "description" | "pipe">): Meta {
-  const actions: readonly ActionView[] = owner.pipe ?? [];
+export function metaOf({
+  title,
+  description,
+  pipe = [],
+}: Pick<Shape, "title" | "description" | "pipe">): Meta {
   return Object.assign(
     {},
-    owner.title === undefined ? undefined : { title: owner.title },
-    owner.description === undefined ? undefined : { description: owner.description },
-    ...actions.map((action) => action.meta),
+    title !== undefined && { title },
+    description !== undefined && { description },
+    ...pipe.map((action: ActionView) => action.meta),
   );
 }
 
-// The blocks being read, written or described, outermost first: what a `ref` is looked up in.
 const enclosing: BlockSchema[] = [];
 
-/** Runs `run` with `schema` as the innermost enclosing block. */
 export function within<T>(schema: BlockSchema, run: () => T): T {
   enclosing.push(schema);
   try {
@@ -310,12 +307,10 @@ export function within<T>(schema: BlockSchema, run: () => T): T {
   }
 }
 
-/** The name of the nested block an atom claims, before a `ref` is resolved. */
 export function nameOf(atom: AtomView): string {
   return atom.schema?.name ?? atom.ref ?? "";
 }
 
-/** The schema of the nested block an atom claims; a `ref` is the nearest enclosing block of that name. */
 export function schemaOf(atom: AtomView): BlockSchema | undefined {
   if (atom.ref === undefined) return atom.schema;
   const found = enclosing.findLast((schema) => schema.name === atom.ref);
@@ -325,41 +320,32 @@ export function schemaOf(atom: AtomView): BlockSchema | undefined {
   );
 }
 
-/** The schemas of the nested blocks a fragment claims. */
 export function nestedOf(atom: AtomView): readonly BlockSchema[] {
   const schema = schemaOf(atom);
   return atom.schemas ?? (schema ? [schema] : []);
 }
 
-/** The depth of the heading that opens a section read by `schema`: that of its first `heading`. */
 export function sectionDepth(schema: BlockSchema): number | undefined {
   return Object.values(schema.fragments)
     .map(view)
     .find((atom) => atom.type === "heading")?.depth;
 }
 
-/**
- * The fragments of a shape in the order `write` prints them: a section runs to the end of its
- * block and a slot to the end of its fence, so both follow the rest, slots last.
- */
+// Sections run to the end of their block and slots to the end of their fence, so both follow the rest.
 export function writtenOrder(
   shape: Shape,
 ): [name: string, atom: AtomView, where?: "slot" | "section"][] {
-  const rank = (name: string): number =>
-    shape.slots?.includes(name) ? 2 : shape.sections?.includes(name) ? 1 : 0;
+  const rank = (where?: "slot" | "section"): number =>
+    where === "slot" ? 2 : where === "section" ? 1 : 0;
   return Object.entries(shape.fragments ?? {})
     .map(([name, fragment]): [string, AtomView, ("slot" | "section")?] => [
       name,
       view(fragment),
-      ([undefined, "section", "slot"] as const)[rank(name)],
+      shape.slots?.includes(name) ? "slot" : shape.sections?.includes(name) ? "section" : undefined,
     ])
-    .toSorted(([a], [b]) => rank(a) - rank(b));
+    .toSorted(([, , a], [, , b]) => rank(a) - rank(b));
 }
 
-/**
- * The blocks `schema` holds, each name resolved, so a name that no enclosing block has throws. A
- * block that holds itself, or an ancestor, is left out: it is already being read.
- */
 export function nestedIn(schema: BlockSchema): BlockSchema[] {
   return within(schema, () =>
     shapesOf(schema)
@@ -373,41 +359,35 @@ export function nestedIn(schema: BlockSchema): BlockSchema[] {
   );
 }
 
-/** The block schema each item of a list is read by, for `list(Step)` and for `array(list(Step))`. */
 export function itemSchemaOf(atom: AtomView): BlockSchema | undefined {
   const list = atom.type === "array" && atom.item ? view(atom.item) : atom;
   return list.type === "list" && list.part ? schemaOf(view(list.part)) : undefined;
 }
 
-/** A block schema placed in `fragments` reads as the fragment that claims one nested block. */
 export function view(schema: Atom<Kind, unknown> | BlockSchema): AtomView {
   return "~standard" in schema ? { kind: "fragment", type: "block", schema } : schema;
 }
 
-/** The shapes a block can take: one, or one per variant. */
 export function shapesOf(schema: BlockSchema): readonly Shape[] {
   return schema.variant ? schema.variant.shapes : [schema];
 }
 
-/**
- * The props of the block called `name` that are `richText()`, for an adapter that was given the
- * schemas: it parses the Markdown of each, which the core has no parser for.
- */
 export function richProps(blocks: readonly BlockSchema[] | undefined, name: string): string[] {
   return (blocks ?? [])
     .filter((schema) => schema.name === name)
     .flatMap(shapesOf)
-    .flatMap((shape) => Object.entries(shape.props ?? {}))
-    .flatMap(([key, prop]) => (!isStandardSchema(prop) && prop.type === "richText" ? [key] : []));
+    .flatMap((shape) =>
+      Object.entries(shape.props ?? {}).flatMap(([key, prop]) =>
+        !isStandardSchema(prop) && prop.type === "richText" ? [key] : [],
+      ),
+    );
 }
 
-/** Whether a variant switches on a fragment being there, and not on a prop. */
 export function byFragment(variant: Variant): boolean {
   return variant.shapes.some((shape) => Object.hasOwn(shape.fragments ?? {}, variant.key));
 }
 
-/** The options of the picklist a variant switches on. */
 export function variantOptions(shape: Shape, key: string): readonly string[] {
-  const prop = Object.entries(shape.props ?? {}).find(([name]) => name === key)?.[1];
+  const prop = shape.props && Object.hasOwn(shape.props, key) ? shape.props[key] : undefined;
   return prop && !isStandardSchema(prop) ? (view(prop).options ?? []) : [];
 }
