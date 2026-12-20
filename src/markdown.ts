@@ -5,7 +5,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parse, stringify as stringifyYaml } from "yaml";
 import { defined, isRecord } from "./attrs.ts";
-import { childrenOf, withoutNotes } from "./nodes.ts";
+import { childrenOf, withoutNotes, lineNumbers, listItem } from "./nodes.ts";
 import { richProps, type BlockSchema } from "./model.ts";
 import { stringifyPlain } from "./stringify.ts";
 import type { Adapter, Block, Element, Node } from "./types.ts";
@@ -163,25 +163,8 @@ function convertOne(node: MdastNodes, context: Context): Node[] {
         ),
       ];
     }
-    case "listItem": {
-      const blocks = children();
-      if (typeof node.checked !== "boolean") return [element("li", {}, ...blocks)];
-      const box = element("input", {
-        class: "task-list-item-checkbox",
-        type: "checkbox",
-        ":disabled": "true",
-        ...(node.checked && { ":checked": "true" }),
-      });
-      // The checkbox opens the first paragraph, and the text after it keeps its space.
-      const [first, ...rest] = blocks;
-      if (typeof first === "string" || first?.[0] !== "p") {
-        return [element("li", { class: "task-list-item" }, element("p", {}, box), ...blocks)];
-      }
-      const [text, ...inline] = childrenOf(first);
-      const label =
-        typeof text === "string" ? [` ${text}`, ...inline] : [" ", ...childrenOf(first)];
-      return [element("li", { class: "task-list-item" }, ["p", first[1], box, ...label], ...rest)];
-    }
+    case "listItem":
+      return [listItem(children(), node.checked, element)];
     case "table": {
       const [head, ...body] = node.children.map((row, index) => {
         const cells = row.children.map((cell, column) => {
@@ -259,18 +242,13 @@ function convertOne(node: MdastNodes, context: Context): Node[] {
     case "break":
       return [element("br", {})];
     case "link":
-      return [element("a", defined({ href: node.url, title: node.title }), ...children())];
     case "image":
-      return [element("img", defined({ src: node.url, alt: node.alt ?? "", title: node.title }))];
-    case "linkReference": {
-      const target = context.defs.get(node.identifier);
-      return [element("a", defined({ href: target?.url, title: target?.title }), ...children())];
-    }
+    case "linkReference":
     case "imageReference": {
-      const target = context.defs.get(node.identifier);
-      return [
-        element("img", defined({ src: target?.url, alt: node.alt ?? "", title: target?.title })),
-      ];
+      const { url, title } = ("url" in node ? node : context.defs.get(node.identifier)) ?? {};
+      return node.type === "image" || node.type === "imageReference"
+        ? [element("img", defined({ src: url, alt: node.alt ?? "", title }))]
+        : [element("a", defined({ href: url, title }), ...children())];
     }
     // Comark reads no footnotes, so a note stays in the text as it was written.
     case "footnoteReference":
@@ -301,13 +279,4 @@ function codeAttrs(lang: string | null | undefined, meta: string | null | undefi
   }
   if (rest) attrs.meta = rest;
   return attrs;
-}
-
-// `1,3-4` as `[1, 3, 4]`.
-function lineNumbers(spans: string): number[] {
-  return spans.split(",").flatMap((span) => {
-    const [start = Number.NaN, end = start] = span.split("-").map(Number);
-    if (!Number.isInteger(start) || !Number.isInteger(end)) return [];
-    return Array.from({ length: Math.max(end - start + 1, 0) }, (_, index) => start + index);
-  });
 }

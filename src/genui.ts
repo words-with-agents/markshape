@@ -25,7 +25,8 @@ import {
 import { nodesOf, safeParse } from "./parse.ts";
 import { stringifyPlain } from "./stringify.ts";
 import type { Block, Node } from "./types.ts";
-import { blockNode, fragmentNodes, propOf, toBlock } from "./write.ts";
+import { propOf } from "./attrs.ts";
+import { blockNode, fragmentNodes, toBlock } from "./write.ts";
 
 /** The component that holds the prose between the blocks, which neither library has a place for. */
 export const MARKDOWN = "Markdown";

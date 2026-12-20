@@ -111,6 +111,33 @@ function breakOrNothing(tag: string): string {
   return /^<br\b/i.test(tag) ? " " : "";
 }
 
+// A task checkbox opens the first paragraph, and the text after it keeps its space.
+export function listItem(
+  blocks: Node[],
+  checked: unknown,
+  element: (tag: string, attrs: Record<string, unknown>, ...children: Node[]) => Element = (
+    tag,
+    attrs,
+    ...children
+  ) => [tag, attrs, ...children],
+): Element {
+  if (typeof checked !== "boolean") return element("li", {}, ...blocks);
+  const box = element("input", {
+    class: "task-list-item-checkbox",
+    type: "checkbox",
+    ":disabled": "true",
+    ...(checked && { ":checked": "true" }),
+  });
+  const [first, ...rest] = blocks;
+  const attrs = { class: "task-list-item" };
+  if (typeof first === "string" || first?.[0] !== "p") {
+    return element("li", attrs, element("p", {}, box), ...blocks);
+  }
+  const [text, ...inline] = childrenOf(first);
+  const label = typeof text === "string" ? [` ${text}`, ...inline] : [" ", ...childrenOf(first)];
+  return element("li", attrs, ["p", first[1], box, ...label], ...rest);
+}
+
 // A task item's checkbox: the first inline node of its paragraph, or of the item itself.
 function isCheckbox(node: Node | undefined): node is Element {
   return (
@@ -244,7 +271,7 @@ function soundNode(item: unknown): Node | undefined {
   const children = soundNodes(rest);
   // An element with nothing to drop stays the reader's own array, so what the reader keyed by it,
   // as the block registry does, is still found from the output.
-  if (children.length === rest.length && children.every((child, i) => child === rest[i])) {
+  if (children === rest) {
     // SAFETY: the tag is a string, the attributes a record and the children sound.
     return item as Element;
   }
@@ -355,9 +382,15 @@ function fileIn(rest: string | undefined): string | undefined {
 function linesIn(rest: string | undefined): number[] | undefined {
   const spec = rest === undefined ? undefined : CODE_LINES.exec(rest)?.[1];
   if (spec === undefined) return undefined;
-  return spec.split(",").flatMap((part) => {
-    const [start = 0, end = start] = part.split("-").map(Number);
-    return Array.from({ length: Math.max(end - start + 1, 0) }, (_, i) => start + i);
+  return lineNumbers(spec);
+}
+
+// `1,3-4` as `[1, 3, 4]`.
+export function lineNumbers(spans: string): number[] {
+  return spans.split(",").flatMap((span) => {
+    const [start = Number.NaN, end = start] = span.split("-").map(Number);
+    if (!Number.isInteger(start) || !Number.isInteger(end)) return [];
+    return Array.from({ length: Math.max(end - start + 1, 0) }, (_, index) => start + index);
   });
 }
 

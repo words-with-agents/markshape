@@ -4,14 +4,16 @@ const EMPTY_MAP: ReadonlyMap<string, unknown> = new Map();
 
 /** Parsers say "none" with `null` or `undefined`; the node model leaves the key out. */
 export function defined(attrs: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key in attrs) {
-    if (Object.hasOwn(attrs, key)) {
-      const value = attrs[key];
-      if (value != null) out[key] = value;
-    }
-  }
-  return out;
+  return Object.fromEntries(Object.entries(attrs).filter(([, value]) => value != null));
+}
+
+export function propOf<T>(
+  record: Readonly<Record<string, T>> | undefined,
+  key: string,
+): T | undefined;
+export function propOf(record: unknown, key: string): unknown;
+export function propOf(record: unknown, key: string): unknown {
+  return isRecord(record) && Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
 /**
@@ -19,19 +21,7 @@ export function defined(attrs: Record<string, unknown>): Record<string, unknown>
  * value that is no record gives none.
  */
 export function entriesOf(value: unknown): ReadonlyMap<string, unknown> {
-  if (value === undefined || value === null || !isRecord(value)) return EMPTY_MAP;
-  try {
-    let out: Map<string, unknown> | undefined;
-    for (const key in value) {
-      if (Object.hasOwn(value, key)) {
-        out ??= new Map();
-        out.set(key, value[key]);
-      }
-    }
-    return out ?? EMPTY_MAP;
-  } catch {
-    // A throwing getter or proxy: fall back to reading each key individually so sound keys stay.
-  }
+  if (!isRecord(value)) return EMPTY_MAP;
   const out = new Map<string, unknown>();
   try {
     for (const key of Object.keys(value)) out.set(key, peek(value, key));

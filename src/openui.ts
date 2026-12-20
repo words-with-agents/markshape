@@ -19,7 +19,7 @@ import {
 import { labels, type JsonSchema } from "./json-schema.ts";
 import { metaOf, type BlockSchema } from "./model.ts";
 import type { Adapter, Block } from "./types.ts";
-import { propOf } from "./write.ts";
+import { propOf } from "./attrs.ts";
 
 export type { AdapterError } from "./genui.ts";
 export type { Adapter, Block } from "./types.ts";
