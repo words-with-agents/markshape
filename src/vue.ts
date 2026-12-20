@@ -26,17 +26,24 @@ export type PropOptions<T> = {
     : { type: PropType<Value<T, K>>; required: true };
 };
 
-const RUNTIME_TYPES = {
+const ATOM_TYPES = {
   string: String,
   picklist: String,
   text: String,
   number: Number,
-  integer: Number,
   boolean: Boolean,
   richText: Array,
   list: Array,
   array: Array,
   quote: Array,
+} satisfies Record<string, PropType<unknown>>;
+
+const JSON_TYPES = {
+  string: String,
+  number: Number,
+  integer: Number,
+  boolean: Boolean,
+  array: Array,
   object: Object,
 } satisfies Record<string, PropType<unknown>>;
 
@@ -48,7 +55,7 @@ function runtimeType(atom: AtomView): PropType<unknown> | null {
   if (atom.type === "flag")
     return [Boolean, atom.of ? runtimeType(view(atom.of)) : String] as PropType<unknown>;
   if (atom.type === "table") return atom.rest ? Object : Array;
-  return own(RUNTIME_TYPES, atom.type) ?? Object;
+  return own(ATOM_TYPES, atom.type) ?? Object;
 }
 
 export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutput<S>> {
@@ -60,7 +67,7 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
       if (isStandardSchema(prop)) {
         const type = jsonSchemaOf(prop, "output")?.type;
         options[name] = {
-          type: typeof type === "string" ? (own(RUNTIME_TYPES, type) ?? null) : null,
+          type: typeof type === "string" ? (own(JSON_TYPES, type) ?? null) : null,
         };
       } else if (prop.type !== "richText" || !Object.hasOwn(fragments, name)) {
         const atom = view(prop);

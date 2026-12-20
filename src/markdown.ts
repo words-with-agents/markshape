@@ -31,14 +31,14 @@ export interface MarkdownAdapter extends Adapter {
 const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n?/i;
 const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
-const SIMPLE_TAGS: Record<string, string> = {
+const SIMPLE_TAGS = {
   paragraph: "p",
   strong: "strong",
   emphasis: "em",
   delete: "del",
   thematicBreak: "hr",
   break: "br",
-};
+} satisfies Record<string, string>;
 
 // mdast-util-gfm post-transforms link escaped URLs; keep only syntax-level autolinks.
 const mdastExtensions = gfmFromMarkdown().map((ext) => ({ ...ext, transforms: [] }));
