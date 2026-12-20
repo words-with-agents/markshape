@@ -61,7 +61,11 @@ A fragment claims one top-level node per [the claiming rule](/guide/schemas#the-
 | `m.array(fragment)` | every matching node | outputs in order | `files: m.array(m.code())` |
 | `m.richText(options?)` | all unclaimed nodes (`{ blocks }`: allowed names) | nodes in order | `body: m.richText({ blocks: ["tip"] })` |
 
-`m.richText({ blocks: [] })` accepts prose only; any unlisted nested block reports [`block-unknown`](/guide/issues#codes) and is omitted. Code blocks with `` ```ts [src/a.ts] {2,4-5} ``, `title="..."` or `filename="..."` also populate `filename` and `highlights`.
+### Options
+
+Without `depth`, headings match any level. Without `ordered`, lists match both bullets and numbers.
+
+`m.richText({ blocks: [] })` accepts prose only; any unlisted nested block reports [`block-unknown`](/guide/issues#codes) and is omitted. In a code fence, `[src/a.ts]`, `title="src/a.ts"` or `filename="src/a.ts"` sets `filename`. A line range such as `{2,4-5}` sets `highlights`.
 
 ### Items with content
 
@@ -79,7 +83,7 @@ Item content fills `Step`'s fragments by the claiming rule; issues land under th
 
 ### Tables
 
-`m.table` matches headers case-insensitively. Optional columns and empty cells in optional columns are omitted (or fall back to their default). Pass `{ rest }` to keep unnamed columns under `rest` beside `headers`:
+`m.table` matches headers case-insensitively. Missing optional columns and empty cells in optional columns are omitted (or fall back to their default). Pass `{ rest }` to keep extra columns in each row’s `rest` object and all column names in `headers`:
 
 ```ts
 m.table({ day: m.text() }, { rest: m.number() });
@@ -87,6 +91,10 @@ m.table({ day: m.text() }, { rest: m.number() });
 ```
 
 A bad cell reports one issue at its row and column (`climbs, data row 2, Marmot Ridge: "steep" is not a number. Write a number such as 8.`), keeping valid rows.
+
+### One file with every fragment
+
+The [Markdown adapter](/integrations/markdown#a-whole-file) reads front matter as props and the body as fragments. Use `m.richText()` to keep any prose the other fragments leave unclaimed.
 
 ## Wrappers
 
