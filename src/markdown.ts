@@ -117,7 +117,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
   const walk = (parent: Parent): Node[] =>
     parent.children.flatMap((node): Node[] => {
       const kids = (): Node[] => ("children" in node ? walk(node) : []);
-      const simple = SIMPLE_TAGS[node.type];
+      const simple = Object.hasOwn(SIMPLE_TAGS, node.type) ? SIMPLE_TAGS[node.type] : undefined;
       if (simple) return [el(node, simple, {}, ...kids())];
 
       switch (node.type) {
