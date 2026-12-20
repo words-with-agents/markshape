@@ -10,29 +10,59 @@ icon: i-lucide-arrow-right-left
 
 markshape 0.3 uses Comark's tuple tree directly (`string | [tag, attrs, ...children] | [null, attrs, text]`) instead of a separate AST. Schemas, issues and `safeParse` outputs stay the same; code that inspects or builds nodes changes:
 
-- Replace object nodes (`{ type: "text", value: "Hi" }`) with tuples: `m.stringify([["p", {}, "Hi"]])`.
+- Use strings for text and tuples for elements. `NodeType` now describes how a tag is read.
 - Import `Node`, `Element`, `Comment` and `Attrs` from `markshape`, and `typeOf(node)` from `markshape/comark` or `markshape/markdown`.
 - `sourceOf`, `sourcesOf`, `ComarkNode` and `ComarkChild` are removed: nodes are their own source, so `m.nodesOf(output, "code")` already returns Comark's `pre`.
+- Use `Element` or `Node` for `ComarkNode`. Pass the node to `comark().from(node, { data })` and read resolved props from the block. Bound attributes keep `:key` and `$.written`.
 - Start lines live on `attrs.$.start` (Markdown adapter only); read `issue.line` and never print `$`.
 - `issue.node.tag` is always set (`"#text"` or `"#comment"` for non-elements); GitHub alerts parse as `["blockquote", { as: "note" }]`; `fromMdast(tree, { offset })` converts remark/mdast trees.
 - Renderers keep their API, Comark renderers can draw nodes directly, and the `comark` peer is `~0.10`.
 
+```ts
+// 0.2
+m.stringify([{ type: "paragraph", children: [{ type: "text", value: "Hi" }] }]);
+// 0.3
+m.stringify([["p", {}, "Hi"]]);
+```
+
 ## From 0.0.1
 
-Renamed atoms and types (old names removed with no alias):
+The old names have no aliases.
 
-| 0.0.1 | Now | Example |
+## Names
+
+| 0.0.1 | Now | Before | After |
+| --- | --- | --- | --- |
+| `m.custom` | `m.check` | `m.custom(fn, fix)` | `m.check(fn, fix)` |
+| `m.pattern` | `m.regex` | `m.pattern(/^[A-Z]{3}$/, fix)` | `m.regex(/^[A-Z]{3}$/, fix)` |
+| `m.required` | `m.missing` | `m.required(fix)` | `m.missing(fix)` |
+| `m.library` | `m.prompt` | `m.library(blocks).prompt({ only })` | `m.prompt(blocks, { only })` |
+| `m.rest` | `m.richText` | `body: m.rest({ blocks: ["tip"] })` | `body: m.richText({ blocks: ["tip"] })` |
+| `m.inline` | `m.richText` | `m.paragraph(m.inline())` | `m.paragraph(m.richText())` |
+| `m.children` | `m.array` | `routes: m.children(Route)` | `routes: m.array(Route)` |
+| `m.child` | the block schema itself | `lead: m.child(Route)` | `lead: Route` |
+| `m.optional(m.child(…))` | `m.optional` of the schema | `lead: m.optional(m.child(Route))` | `lead: m.optional(Route)` |
+| the type `Rest` | `RichText` | `body: Rest` | `body: RichText` |
+| the type `Library` | removed | | |
+
+`m.prompt` is a function, so `library.blocks` and `library.get(name)` are gone. Keep the list of schemas yourself and find one with `blocks.find((schema) => schema.name === name)`.
+
+## Issue codes
+
+Two [issue codes](/guide/issues#codes) follow their actions. Change them where your code or a Vite Doctor suppression names one. The `MARKSHAPE` numbers stay.
+
+| 0.0.1 | Now | Vite Doctor |
 | --- | --- | --- |
-| `m.custom` / `m.pattern` / `m.required` | `m.check` / `m.regex` / `m.missing` | `m.check(fn, fix)` |
-| `m.library(blocks).prompt(opts)` | `m.prompt(blocks, opts)` | `m.prompt(blocks, { only })` |
-| `m.rest` / `m.inline` / type `Rest` | `m.richText` / type `RichText` | `body: m.richText({ blocks: ["tip"] })` |
-| `m.children(Route)` / `m.child(Route)` | `m.array(Route)` / `Route` | `lead: m.optional(Route)` |
-| issue `pattern` / `custom` | `regex` / `check` | `MARKSHAPE0018` / `MARKSHAPE0020` |
+| `pattern` | `regex` | `MARKSHAPE0018`, rule `markshape/regex` |
+| `custom` | `check` | `MARKSHAPE0020`, rule `markshape/check` |
 
-Behaviour changes since 0.0.1:
+## A block with no fragments
 
-- **Default body:** `m.block("note", { props })` with no `fragments` key now defaults to `{ body: m.richText() }` (`body: []` when empty). Add `fragments: {}` for empty blocks; `m.frontmatter(props)` still has no body.
-- **Claiming order:** Two fragments of the same type separated by another fragment now keep their side of it, and `m.link()`/`m.image()` claim link/image paragraphs before `m.paragraph()` ([claiming rule](/guide/schemas#the-claiming-rule)). `m.prompt` prints `Fragments, in this order:`.
+`m.block("note", { props })` with no `fragments` key now defaults to `{ body: m.richText() }` (`body: []` when empty). Add `fragments: {}` to reject content with `content-unexpected`; `m.frontmatter(props)` still has no body.
+
+## Which node a fragment claims
+
+Two fragments of the same type separated by another fragment now keep their side of it, and `m.link()`/`m.image()` claim link/image paragraphs before `m.paragraph()` ([claiming rule](/guide/schemas#the-claiming-rule)). `m.prompt` prints `Fragments, in this order:`.
 
 ## Next
 

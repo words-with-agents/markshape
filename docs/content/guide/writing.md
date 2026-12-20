@@ -13,7 +13,14 @@ import * as m from "markshape";
 import { comark } from "markshape/comark";
 import { TrailCard, type Trail } from "./trail-card.ts";
 
-const [block] = await comark().read(source);
+const [block] = await comark().read(`::trail-card{variant="outline" href="/routes/marmot-ridge"}
+## Marmot Ridge
+
+Download [the map](/maps/marmot.pdf) before you lose signal.
+
+- Distance: **8** km
+- Climb: 320 m
+::`);
 const result = m.safeParse(TrailCard, block);
 if (result.success) {
   const stats: Trail["stats"] = [...result.output.stats, { label: "Time", value: ["4 h"] }];
@@ -38,6 +45,8 @@ Download [the map](/maps/marmot.pdf) before you lose signal.
 Fence attributes are strings, so `m.write` writes numbers and `false` as `:key="..."`, `true` as a bare attribute, lists and objects in the fence's YAML block, and `m.bound` props as `:key="key"`.
 
 ```ts
+import * as v from "valibot";
+
 const Rated = m.block("rated", {
   props: {
     stars: m.number(),
@@ -67,7 +76,9 @@ tags:
 ```ts
 import { markdown } from "markshape/markdown";
 
-m.write(TrailCard, { ...output, stats }, { adapter: markdown({ name: "trail-card" }) });
+if (result.success) {
+  m.write(TrailCard, result.output, { adapter: markdown({ name: "trail-card" }) });
+}
 ```
 
 ## Nodes to Markdown
@@ -80,6 +91,8 @@ m.stringify([
 ]);
 // "Download [the map](/maps/marmot.pdf) before you lose **signal**."
 ```
+
+## Where it is used
 
 [`prompt()`](/guide/prompt) also uses `m.write` to render each schema's checked `example`.
 

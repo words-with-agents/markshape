@@ -16,7 +16,8 @@ import { TrailCard } from "./trail-card.ts";
 const half = '::trail-card{variant="outline"}\n## Marmot Ridge\n\n- Distance: **8** km\n- Climb';
 const [block] = await comark().read(half, { partial: true });
 const result = m.safeParse(TrailCard, block, { partial: block.open });
-// block.open === true, result.success === false, result.issues === [], result.pending === ["stats"]
+// block.open === true, result.success === false, result.issues.length === 0
+// result.pending contains "stats"
 // result.output.title === "Marmot Ridge", result.output.stats?.length === 1
 ```
 
@@ -28,6 +29,8 @@ const result = m.safeParse(TrailCard, block, { partial: block.open });
 | `m.safeParse(schema, block, { partial: true })` | moves missing props/fragments to `pending` and suppresses issues on the last node |
 
 Pass `{ partial: block.open }` so closed blocks receive a full check. Without `{ partial: true }`, the half block above reports `trail-card "Marmot Ridge", stats item 2: "Climb" has no colon. Write it as "label: value".`
+
+## What the result means
 
 While anything is pending, `success` is `false` (every output key is optional), `pending` names incomplete fields for placeholders, and `issues` reports only finished, invalid content.
 
@@ -41,7 +44,21 @@ While anything is pending, `success` is `false` (every output key is optional), 
 | `- Climb: 320 m`, then `:` | `true` | `true` | none | title, 2 stats |
 | `::` | not set | `true` | none | title, 2 stats |
 
-Parse each chunk with `comark().read(text, { partial: true })` and pass `{ partial: block.open }` to `safeParse`, rendering `result.output` and showing placeholders for `result.pending`.
+## In a component
+
+Pass all text received so far to `onChunk`. In your `draw` function, show placeholders for pending fields.
+
+```ts
+function onChunk(text: string) {
+  comark()
+    .read(text, { partial: true })
+    .then(([block]) => {
+      if (!block) return;
+      const result = m.safeParse(TrailCard, block, { partial: block.open });
+      draw(result.output, result.pending, result.issues);
+    });
+}
+```
 
 ## Next
 

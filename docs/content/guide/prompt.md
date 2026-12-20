@@ -13,10 +13,11 @@ import * as m from "markshape";
 import { Hut } from "./hut.ts";
 import { TrailCard } from "./trail-card.ts";
 
-console.log(m.prompt([TrailCard, Hut]));
+const blocks = [TrailCard, Hut];
+console.log(m.prompt(blocks));
 ```
 
-````txt [Output]
+````txt [Output excerpt]
 ### `::trail-card`
 Trail name, then one stat per line as Label: value.
 Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).
@@ -49,11 +50,13 @@ export const TrailCard = m.block("trail-card", {
 });
 ```
 
+For example, a title longer than three characters in a block named `short` with that limit produces this error.
+
 ```txt
 The example of short does not parse. short "Too long", title: it has 8 characters and the limit is 3. Remove 5.
 ```
 
-## Filter and format
+## Print some blocks
 
 Pass `only` to print named blocks, or `adapter` to change the heading and example syntax (e.g. front matter for whole files with [`markdown()`](/integrations/markdown)):
 
@@ -72,7 +75,7 @@ With `markdown({ name: "trail-card" })`, the heading uses `trail-card` instead o
 
 A [`m.variant`](/guide/schemas#variants) block prints one `When <key> is ...:` section per shape with its own props, fragments and example:
 
-````txt [Output]
+````txt [Output excerpt]
 ### `::notice`
 When `type` is `"closed"`:
 A closed trail: the reason, then the detours.
