@@ -1,7 +1,7 @@
 // `block`, `variant` and `frontmatter`: the schema of a whole component.
 import {
   byFragment,
-  sectionDepth,
+  sectionHeading,
   variantOptions,
   view,
   type BlockFailed,
@@ -92,7 +92,7 @@ function define<N extends string>(
         );
       }
       // Without a depth every heading would open a section, and a sub-heading would end one.
-      if (sectionDepth(read) === undefined) {
+      if (sectionHeading(read)?.depth === undefined) {
         throw new TypeError(
           `${read.name} is a section of ${name}, so its first heading needs a depth, as in heading(text(), { depth: 2 }): that heading opens each section.`,
         );

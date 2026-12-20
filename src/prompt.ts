@@ -4,13 +4,13 @@ import {
   metaOf,
   itemSchemaOf,
   nameOf,
-  nestedIn,
+  walkNested,
   nestedOf,
   shapesOf,
   variantOptions,
   view,
   within,
-  sectionDepth,
+  sectionHeading,
   writtenOrder,
   type ActionView,
   type AtomView,
@@ -34,7 +34,7 @@ export function prompt(
 ): string {
   for (const schema of blocks) {
     if (sound.has(schema)) continue;
-    resolveNames(schema);
+    walkNested(schema);
     for (const shape of shapesOf(schema)) {
       if (shape.example === undefined) continue;
       const result = safeParse(schema, toBlock(schema, shape.example));
@@ -49,11 +49,6 @@ export function prompt(
     .filter((schema) => !options?.only || options.only.includes(schema.name))
     .map((schema) => within(schema, () => blockPrompt(schema, options?.adapter)))
     .join("\n\n");
-}
-
-/** Throws for a name that no enclosing block has, at any depth. */
-function resolveNames(schema: BlockSchema): void {
-  for (const nested of nestedIn(schema)) within(schema, () => resolveNames(nested));
 }
 
 // A schema is frozen, so examples that parsed once parse on every later call.
@@ -266,7 +261,7 @@ function capitalize(word: string): string {
 /** A fragment of sections: how many, and the heading that opens each. */
 function describeSection(atom: AtomView): string {
   const name = atom.schema?.name ?? "";
-  const depth = atom.schema && sectionDepth(atom.schema);
+  const depth = atom.schema && sectionHeading(atom.schema)?.depth;
   const count = range(atom);
   const many =
     atom.type === "array"

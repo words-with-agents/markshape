@@ -21,7 +21,7 @@ import {
   nameOf,
   nestedOf,
   schemaOf,
-  sectionDepth,
+  sectionHeading,
   shapesOf,
   variantOptions,
   view,
@@ -1292,10 +1292,8 @@ function grouped(
     const schema = atom?.schema;
     // `block()` refuses a key that names no block schema, so only a shape built by hand has one.
     if (!schema) return [];
-    const heading = Object.values(schema.fragments)
-      .map(view)
-      .find((one) => one.type === "heading");
-    return [{ key, schema, heading, depth: sectionDepth(schema), every: atom?.type === "array" }];
+    const heading = sectionHeading(schema);
+    return [{ key, schema, heading, depth: heading?.depth, every: atom?.type === "array" }];
   });
   const filled = new Set<string>();
   // Whether the heading of a section's schema reads this heading with no issue.
@@ -1470,7 +1468,9 @@ function claim(
             : wanted(atom);
         const { fix, rule } = ownMissing(atom);
         const depth =
-          sections?.includes(name) === true && atom.schema ? sectionDepth(atom.schema) : undefined;
+          sections?.includes(name) === true && atom.schema
+            ? sectionHeading(atom.schema)?.depth
+            : undefined;
         emit(
           "fragment-missing",
           place,

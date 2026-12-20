@@ -2,9 +2,8 @@
 // has no JSON form, so fragments are left to the atoms.
 import {
   metaOf,
-  nestedIn,
+  walkNested,
   shapesOf,
-  within,
   view,
   type ActionView,
   type Atom,
@@ -53,7 +52,12 @@ export interface JsonSchema {
 export function toJsonSchema(schema: BlockSchema): JsonSchema {
   const head = { $schema: "https://json-schema.org/draft/2020-12/schema", title: schema.name };
   const nested = new Map<string, JsonSchema>();
-  collect(schema, nested);
+  // A block that holds itself is its own definition. Describe each name just once.
+  walkNested(schema, (block) => {
+    if (nested.has(block.name)) return false;
+    nested.set(block.name, { title: block.name, ...bodySchema(block) });
+    return true;
+  });
   return {
     ...head,
     ...bodySchema(schema),
@@ -75,18 +79,6 @@ export function labels({ title, description, examples, ...rest }: Meta): JsonSch
     ...(examples === undefined ? {} : { examples }),
     ...(Object.keys(rest).length === 0 ? {} : { "x-meta": rest }),
   };
-}
-
-/**
- * The nested blocks and the blocks of list items under a schema, at any depth; a name is described
- * once. A block that holds itself is its own definition, so the walk ends there.
- */
-function collect(schema: BlockSchema, found: Map<string, JsonSchema>): void {
-  for (const nested of nestedIn(schema)) {
-    if (found.has(nested.name)) continue;
-    found.set(nested.name, { title: nested.name, ...bodySchema(nested) });
-    within(schema, () => collect(nested, found));
-  }
 }
 
 function shapeSchema(shape: Shape): JsonSchema {

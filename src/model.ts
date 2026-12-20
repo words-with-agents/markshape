@@ -1,3 +1,4 @@
+import { propOf } from "./attrs.ts";
 // The types of a schema. A schema is a frozen plain object, so everything `safeParse`, `write`,
 // `prompt` and `toJsonSchema` need is a readable field of it.
 import { isStandardSchema, type StandardProps, type StandardSchemaV1 } from "./standard.ts";
@@ -319,11 +320,11 @@ export function nestedOf(atom: AtomView): readonly BlockSchema[] {
   return atom.schemas ?? (schema ? [schema] : []);
 }
 
-/** The depth of the heading that opens a section read by `schema`: that of its first `heading`. */
-export function sectionDepth(schema: BlockSchema): number | undefined {
+/** The heading that opens a section read by `schema`: that of its first `heading`. */
+export function sectionHeading(schema: BlockSchema): AtomView | undefined {
   return Object.values(schema.fragments)
     .map(view)
-    .find((atom) => atom.type === "heading")?.depth;
+    .find((atom) => atom.type === "heading");
 }
 
 /**
@@ -348,17 +349,18 @@ export function writtenOrder(
  * The blocks `schema` holds, each name resolved, so a name that no enclosing block has throws. A
  * block that holds itself, or an ancestor, is left out: it is already being read.
  */
-export function nestedIn(schema: BlockSchema): BlockSchema[] {
-  return within(schema, () =>
-    shapesOf(schema)
+export function walkNested(schema: BlockSchema, visit?: (block: BlockSchema) => boolean): void {
+  within(schema, () => {
+    const children = shapesOf(schema)
       .flatMap((shape) => Object.values(shape.fragments ?? {}))
       .flatMap((fragment) => {
         const atom = view(fragment);
-        const item = itemSchemaOf(atom);
-        return item ? [item] : nestedOf(atom);
-      })
-      .filter((one) => !enclosing.includes(one)),
-  );
+        return itemSchemaOf(atom) ?? nestedOf(atom);
+      });
+    for (const child of children) {
+      if (!enclosing.includes(child) && visit?.(child) !== false) walkNested(child, visit);
+    }
+  });
 }
 
 /** The block schema each item of a list is read by, for `list(Step)` and for `array(list(Step))`. */
@@ -396,6 +398,6 @@ export function byFragment(variant: Variant): boolean {
 
 /** The options of the picklist a variant switches on. */
 export function variantOptions(shape: Shape, key: string): readonly string[] {
-  const prop = Object.entries(shape.props ?? {}).find(([name]) => name === key)?.[1];
+  const prop = propOf(shape.props, key);
   return prop && !isStandardSchema(prop) ? (view(prop).options ?? []) : [];
 }

@@ -2,38 +2,8 @@
 // a draft (`spec/block-description.md`): it holds the schema's own data, so a tool that is not
 // written in TypeScript can read, show and edit a block. A function is not data, so a `check` is
 // named and `partial` says so.
-import {
-  array,
-  boolean,
-  bound,
-  code,
-  entry,
-  flag,
-  heading,
-  image,
-  integer,
-  link,
-  list,
-  maxLength,
-  maxValue,
-  maxWords,
-  meta,
-  minLength,
-  minValue,
-  missing,
-  number,
-  optional,
-  paragraph,
-  picklist,
-  pipe,
-  quote,
-  regex,
-  richText,
-  string,
-  table,
-  text,
-  url,
-} from "./atoms.ts";
+import * as atoms from "./atoms.ts";
+import { propOf as own } from "./attrs.ts";
 import { block, frontmatter, variant } from "./block.ts";
 import type {
   Action,
@@ -257,12 +227,7 @@ export function fromDescription(description: BlockDescription): BlockSchema {
   const resolve = (name: string): BlockSchema => {
     const known = built.get(name);
     if (known) return known;
-    const body =
-      name === description.name
-        ? description
-        : description.blocks && Object.hasOwn(description.blocks, name)
-          ? description.blocks[name]
-          : undefined;
+    const body = name === description.name ? description : own(description.blocks, name);
     if (!body) {
       throw new TypeError(
         `The description names a nested block "${name}" that its \`blocks\` does not hold. Add it there.`,
@@ -300,7 +265,7 @@ function schemaOf(body: BlockBody, resolve: Resolve): BlockSchema {
               )
             : shapeFrom(body, resolve),
         );
-  return actions.length === 0 ? schema : pipe(schema, ...actions.map(cast));
+  return actions.length === 0 ? schema : atoms.pipe(schema, ...actions.map(cast));
 }
 
 function propsFrom(shape: ShapeDescription, resolve: Resolve): Record<string, Prop> {
@@ -335,20 +300,19 @@ function standardFrom(description: AtomDescription): StandardSchemaV1 {
   };
 }
 
-const limits = new Map(
-  Object.entries({ minLength, maxLength, maxWords, minValue, maxValue, integer, url }),
-);
+const { minLength, maxLength, maxWords, minValue, maxValue, integer, url } = atoms;
+const limits = { minLength, maxLength, maxWords, minValue, maxValue, integer, url };
 
 function actionsFrom(actions: readonly ActionDescription[] = []): Action<never>[] {
   const built: Action<never>[] = [];
   for (const { type, value = 0, source = "", flags, fix, id, meta: labels } of actions) {
     const rule = id === undefined ? undefined : { id };
-    const limit = limits.get(type);
+    const limit = own(limits, type);
     if (limit) built.push(limit(value));
     else if (type === "regex")
-      built.push(regex(new RegExp(source, flags), fix ?? `Match /${source}/.`, rule));
-    else if (type === "missing") built.push(missing(fix ?? "", rule));
-    else if (type === "meta") built.push(meta(labels ?? {}));
+      built.push(atoms.regex(new RegExp(source, flags), fix ?? `Match /${source}/.`, rule));
+    else if (type === "missing") built.push(atoms.missing(fix ?? "", rule));
+    else if (type === "meta") built.push(atoms.meta(labels ?? {}));
     // A `check` has no function here, and an unknown action is ignored, as the draft says.
   }
   return built;
@@ -356,55 +320,57 @@ function actionsFrom(actions: readonly ActionDescription[] = []): Action<never>[
 
 type Built = Atom<Kind, unknown> | BlockSchema;
 
-const simple = new Map(Object.entries({ string, number, boolean, text, image, link, quote }));
+const { string, number, boolean, text, image, link, quote } = atoms;
+const simple = { string, number, boolean, text, image, link, quote };
 
 function baseAtom(description: AtomDescription, resolve: Resolve): Built {
   const { type, part, of, ref, rest } = description;
-  const make = simple.get(type);
+  const make = own(simple, type);
   if (make) return make();
   const from = (one: AtomDescription): never => cast(atomFrom(one, resolve));
   const all = (record: Record<string, AtomDescription> = {}) => mapValues(record, from);
   switch (type) {
     case "picklist":
-      return picklist(description.options ?? []);
+      return atoms.picklist(description.options ?? []);
     case "flag":
-      return flag(cast(of && !Array.isArray(of) && from(of)));
+      return atoms.flag(cast(of && !Array.isArray(of) && from(of)));
     case "bound":
-      return of && !Array.isArray(of) ? bound(from(of)) : bound();
+      return of && !Array.isArray(of) ? atoms.bound(from(of)) : atoms.bound();
     case "entry":
-      return entry(all(description.shape), { separator: description.separator });
+      return atoms.entry(all(description.shape), description);
     case "heading":
-      return heading(part && from(part), { depth: description.depth });
+      return atoms.heading(part && from(part), description);
     case "paragraph":
-      return paragraph(part && from(part));
+      return atoms.paragraph(part && from(part));
     case "list": {
-      const options = { ordered: description.ordered };
-      if (part?.ref !== undefined) return list(part.ref, options);
-      if (part?.type === "block") return list(resolve(part.name ?? ""), options);
-      return list(part && from(part), options);
+      if (part?.ref !== undefined) return atoms.list(part.ref, description);
+      if (part?.type === "block") return atoms.list(resolve(part.name ?? ""), description);
+      return atoms.list(part && from(part), description);
     }
     case "table": {
       const columns = all(description.columns);
-      return rest ? table(columns, { rest: from(rest) }) : table(columns);
+      return rest ? atoms.table(columns, { rest: from(rest) }) : atoms.table(columns);
     }
     case "code":
-      return code({ lang: description.lang });
+      return atoms.code(description);
     case "block":
       return resolve(description.name ?? "");
     case "array":
-      if (ref !== undefined) return array(ref);
-      if (Array.isArray(of)) return array(of.map((one) => resolve(one.name ?? "")));
-      if (of?.type === "block") return array(resolve(of.name ?? ""));
-      return array(cast(of && from(of)));
+      if (ref !== undefined) return atoms.array(ref);
+      if (Array.isArray(of)) return atoms.array(of.map((one) => resolve(one.name ?? "")));
+      if (of?.type === "block") return atoms.array(resolve(of.name ?? ""));
+      return atoms.array(cast(of && from(of)));
     default:
-      return richText({ blocks: description.blocks });
+      return atoms.richText(description);
   }
 }
 
 function atomFrom(description: AtomDescription, resolve: Resolve): Built {
   let out = baseAtom(description, resolve);
   const actions = actionsFrom(description.pipe);
-  if (actions.length > 0) out = pipe(out, ...actions.map(cast));
+  if (actions.length > 0) out = atoms.pipe(out, ...actions.map(cast));
   if (description.optional !== true) return out;
-  return description.fallback === undefined ? optional(out) : optional(out, description.fallback);
+  return description.fallback === undefined
+    ? atoms.optional(out)
+    : atoms.optional(out, description.fallback);
 }
