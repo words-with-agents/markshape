@@ -34,8 +34,6 @@ interface Scope {
   depth: number;
   /** Set for plain Markdown, where Comark's own syntax is ordinary text. */
   plain: boolean;
-  /** Set inside a table cell, where a `|` ends the cell even in a code span. */
-  cell?: boolean;
 }
 
 function flow(nodes: Nodes, scope: Scope): string {
@@ -224,11 +222,12 @@ function cellText(cell: Node, scope: Scope): string {
   const children = childrenOf(cell);
   if (children.length === 0) return "";
   const [only] = children;
-  const text =
-    children.length === 1 && typeof only === "string"
-      ? escape(only, false, true, scope.plain)
-      : inline(children, { ...scope, cell: true }, false);
-  return text.replace(NEWLINE_GLOBAL, " ");
+  if (children.length === 1 && typeof only === "string")
+    return escape(only, false, true, scope.plain).replace(NEWLINE_GLOBAL, " ");
+  // A bar ends the cell even in code, a link target or an attribute. Keep existing escapes intact.
+  return inline(children, scope, false)
+    .replace(/\\[\\|]|\|/g, (part) => (part === "|" ? "\\|" : part))
+    .replace(NEWLINE_GLOBAL, " ");
 }
 
 // `lineStart` is false where the text follows a marker on its line, such as a heading's `#`.
@@ -266,7 +265,7 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
     case "delete":
       return wrap("~~", inline(children, scope, false, node), mark(node, scope, []));
     case "inlineCode": {
-      const value = scope.cell ? deepText(children).replace(/\|/g, "\\|") : deepText(children);
+      const value = deepText(children);
       // The shortest run the value does not hold. Comark takes a line that starts with three
       // backticks for a code block, so one more than the longest run is one too many.
       const runs = new Set(value.match(/`+/g)?.map((run) => run.length));
@@ -355,7 +354,7 @@ function mark(node: Exclude<Node, string>, scope: Scope, own: string[]): string 
 }
 
 function target(url: unknown, title: unknown): string {
-  const href = string(url);
+  const href = string(url).replaceAll("\\", "\\\\");
   const destination =
     href === "" || /[\s()<>]/.test(href) ? `<${href.replace(/[<>]/g, "\\$&")}>` : href;
   return typeof title === "string" && title

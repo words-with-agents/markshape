@@ -556,6 +556,19 @@ test("raw HTML text and attributes are written escaped", async () => {
   expect(written).toBe('<div title="a&quot;b">&lt;script&gt;</div>');
 });
 
+test("bars in links and images stay in their table cell", async () => {
+  const table = String.raw`| Item | Count |
+| --- | --- |
+| [a\|b](/a\|b "x\|y") | 16 |
+| ![a\|b](/b\|c "x\|y") | 17 |
+| [path](/d\\\|e "x\\\|y") | 18 |`;
+
+  const [doc] = file.read(table);
+  const [card] = await fences.read(`::card\n${table}\n::`);
+  expect(file.read(file.write(doc!))[0]?.children).toEqual(doc?.children);
+  expect((await fences.read(fences.write(card!)))[0]?.children).toEqual(card?.children);
+});
+
 test("a bar in inline code in a cell is escaped", () => {
   const written = stringify([
     [
