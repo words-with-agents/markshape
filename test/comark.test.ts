@@ -157,6 +157,7 @@ test("props of every JSON type survive `write`", async () => {
       both: `"it's"`,
       lines: "one\ntwo",
       path: "C:\\maps",
+      directory: "C:\\maps\\",
       stars: 4,
       open: false,
       featured: true,

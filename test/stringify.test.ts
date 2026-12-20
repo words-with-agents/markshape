@@ -540,6 +540,15 @@ test.each([
   ["an inline component alone", ":badge[x]"],
   ["an inline component with props alone", ':badge[x]{color="green"}'],
   ["an inline component in a fence", "::card\n:badge[x]\n::"],
+  ["two trailing backslashes", String.raw`[file]{path="maps\\"}`],
+  ["a Windows path in a span", String.raw`[file]{path="C:\work\agent"}`],
+  ["a pattern in an inline component", String.raw`Try :badge[x]{pattern="\d+"} here.`],
+  [
+    "a backslash before a bar in a span",
+    String.raw`| Item | Count |
+| --- | --- |
+| [x]{key="a\\|b"} | 16 |`,
+  ],
   ["a bar in inline code in a cell", "| a |\n| --- |\n| `a\\|b` |"],
 ])("%s reads back as the same tree", async (_, source) => {
   const options = { autoUnwrap: false, headingIds: false };
