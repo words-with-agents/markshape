@@ -7,6 +7,7 @@ import {
   view,
   within,
   writtenOrder,
+  type Shape,
   type AtomView,
   type BlockSchema,
   type InferInput,
@@ -57,26 +58,6 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
     );
   }
 
-  const props: Record<string, unknown> = {};
-  let bound: Record<string, string> | undefined;
-  for (const [name, prop] of Object.entries(shape.props ?? {})) {
-    const value = propOf(data, name);
-    const atom = isStandardSchema(prop) ? undefined : prop;
-    // A value equal to the default is left out, so the Markdown says only what the writer chose.
-    if (value === undefined || value === atom?.fallback) continue;
-    // An `array` prop with no item reads back from nothing.
-    if (atom?.type === "array" && !atom.optional && Array.isArray(value) && !value.length) continue;
-    // A rich text prop is written as its line of Markdown.
-    props[name] =
-      atom?.type === "richText" && Array.isArray(value)
-        ? stringify(tidyInline(soundNodes(value)))
-        : value;
-    // The data holds the value and no path, so the prop is bound to its own name in the reader's data.
-    if (atom?.type === "bound") {
-      bound ??= {};
-      bound[name] = name;
-    }
-  }
   const children: Node[] = [];
   for (const [name, atom, where] of writtenOrder(shape)) {
     const value = propOf(data, name);
@@ -87,9 +68,33 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
     else if (where === "section") children.push(...nodes.flatMap(childrenOf));
     else children.push(...nodes);
   }
-  return bound
-    ? { name: schema.name, props, children, bound }
-    : { name: schema.name, props, children };
+  return { name: schema.name, ...writtenProps(shape, data), children };
+}
+
+// Markdown holds rich props as text. Component adapters have already read them as nodes.
+export function writtenProps(shape: Shape, data: unknown, parsed?: Record<string, unknown>) {
+  const props: Record<string, unknown> = {};
+  let bound: Record<string, string> | undefined;
+  for (const [name, prop] of Object.entries(shape.props ?? {})) {
+    const value = propOf(data, name);
+    const atom = isStandardSchema(prop) ? undefined : prop;
+    // A value equal to the default is left out, so the Markdown says only what the writer chose.
+    if (value === undefined || value === atom?.fallback || (parsed && value === null)) continue;
+    // An `array` prop with no item reads back from nothing.
+    if (atom?.type === "array" && !atom.optional && Array.isArray(value) && !value.length) continue;
+    // A rich text prop is written as its line of Markdown.
+    props[name] = value;
+    if (atom?.type === "richText") {
+      if (parsed) props[name] = propOf(parsed, name);
+      else if (Array.isArray(value)) props[name] = stringify(tidyInline(soundNodes(value)));
+    }
+    // The data holds the value and no path, so the prop is bound to its own name in the reader's data.
+    if (atom?.type === "bound") {
+      bound ??= {};
+      bound[name] = name;
+    }
+  }
+  return { props, ...(bound && { bound }) };
 }
 
 /** The element a block is written as: a bound prop is the attribute `:name` holding its path. */

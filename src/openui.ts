@@ -2,7 +2,7 @@
 // the blocks its Markdown would give. The library is the plain JSON OpenUI documents, and the
 // program is read here, so no package of OpenUI is loaded. Only what a program states is read: a
 // value, a component and a reference. What OpenUI computes when it renders is reported and left out.
-import { isRecord } from "./attrs.ts";
+import { isRecord, propOf } from "./attrs.ts";
 import {
   MARKDOWN,
   MARKDOWN_DESCRIPTION,
@@ -10,7 +10,8 @@ import {
   elementKeys,
   fieldsOf,
   libraryOf,
-  toBlocks,
+  reader,
+  type Report,
   toElement,
   type AdapterError,
   type Element,
@@ -19,7 +20,6 @@ import {
 import { labels, type JsonSchema } from "./json-schema.ts";
 import { metaOf, type BlockSchema } from "./model.ts";
 import type { Adapter, Block } from "./types.ts";
-import { propOf } from "./attrs.ts";
 
 export type { AdapterError } from "./genui.ts";
 export type { Adapter, Block } from "./types.ts";
@@ -91,12 +91,8 @@ export function toLibrarySpec(
     schema: { $defs: {}, properties: {} },
   };
   const add = (name: string, description: string | undefined, schema: ComponentSchema): void => {
-    const required = schema.required ?? [];
-    const params = Object.entries(schema.properties).map(
-      ([key, one]) => `${key}${required.includes(key) ? "" : "?"}: ${typeOf(one)}`,
-    );
     spec.components[name] = {
-      signature: `${name}(${params.join(", ")})`,
+      signature: `${name}(${parameters(schema)})`,
       ...(description !== undefined && { description }),
     };
     spec.schema.$defs[name] = { ...schema, ...(description !== undefined && { description }) };
@@ -147,19 +143,21 @@ function typeOf(schema: Typed): string {
   if (schema.type === "number" || schema.type === "integer") return "number";
   if (schema.type === "boolean") return "boolean";
   if (schema.type !== "object") return "any";
-  const required = schema.required ?? [];
-  const fields = Object.entries(schema.properties ?? {}).map(
-    ([key, one]) => `${key}${required.includes(key) ? "" : "?"}: ${typeOf(one)}`,
-  );
-  return fields.length === 0 ? "object" : `{${fields.join(", ")}}`;
+  const fields = parameters(schema);
+  return fields ? `{${fields}}` : "object";
+}
+
+function parameters(schema: Typed): string {
+  return Object.entries(schema.properties ?? {})
+    .map(([key, one]) => `${key}${schema.required?.includes(key) ? "" : "?"}: ${typeOf(one)}`)
+    .join(", ");
 }
 
 export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapter {
   const library = libraryOf(options.blocks);
   const names = [...library.keys(), MARKDOWN];
 
-  function load(source: string, partial = false): { blocks: Block[]; errors: AdapterError[] } {
-    const errors: AdapterError[] = [];
+  function load(source: string, partial: boolean, report: Report): Element | undefined {
     const statements = new Map<string, Expression>();
     for (const [name, text] of statementsOf(source)) {
       // A `$` name is state the user changes, which a Markdown file does not have.
@@ -167,11 +165,11 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
       // The later of two statements with one name wins.
       if (expression) statements.set(name, expression);
       else {
-        errors.push({
-          code: "expression",
-          message: `The statement "${name}" is more than values, components and references: OpenUI computes it when it renders. It is left out.`,
-          element: name,
-        });
+        report(
+          "expression",
+          `The statement "${name}" is more than values, components and references: OpenUI computes it when it renders. It is left out.`,
+          name,
+        );
       }
     }
 
@@ -188,21 +186,19 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
         const { name } = found;
         const next = statements.get(name);
         if (seen.includes(name)) {
-          errors.push({
-            code: "cycle",
-            message: `The statement "${seen.at(-1)}" refers to "${name}", which holds it. The reference is left out.`,
-            element: seen.at(-1),
-          });
-          return undefined;
+          return report(
+            "cycle",
+            `The statement "${seen.at(-1)}" refers to "${name}", which holds it. The reference is left out.`,
+            seen.at(-1),
+          );
         }
         if (!next) {
           if (holder && partial) holder.open = true;
-          errors.push({
-            code: "missing-reference",
-            message: `The statement "${seen.at(-1)}" refers to "${name}", and the program has no such statement.`,
-            element: seen.at(-1),
-          });
-          return undefined;
+          return report(
+            "missing-reference",
+            `The statement "${seen.at(-1)}" refers to "${name}", and the program has no such statement.`,
+            seen.at(-1),
+          );
         }
         seen.push(name);
         id = name;
@@ -227,12 +223,11 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
           found.entries.map(([key, value]) => [key, data(value, target.path)]),
         );
       }
-      errors.push({
-        code: "component-in-data",
-        message: `The statement "${target.path.at(-1)}" has the component ${found.name} where its block takes data. It is left out.`,
-        element: target.path.at(-1),
-      });
-      return undefined;
+      return report(
+        "component-in-data",
+        `The statement "${target.path.at(-1)}" has the component ${found.name} where its block takes data. It is left out.`,
+        target.path.at(-1),
+      );
     };
 
     const component = (
@@ -250,12 +245,11 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
         return { type: MARKDOWN, ...own, props: { content: found.value } };
       }
       if (found.kind !== "call" || !names.includes(found.name)) {
-        errors.push({
-          code: "unknown-component",
-          message: `The statement "${target.path.at(-1)}" has ${found.kind === "call" ? `the component ${found.name}` : "a value where its block takes a component"}, and the blocks give ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. It is left out.`,
-          element: target.path.at(-1),
-        });
-        return undefined;
+        return report(
+          "unknown-component",
+          `The statement "${target.path.at(-1)}" has ${found.kind === "call" ? `the component ${found.name}` : "a value where its block takes a component"}, and the blocks give ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. It is left out.`,
+          target.path.at(-1),
+        );
       }
       const element: Element = { type: found.name, ...own };
       const schema = library.get(found.name);
@@ -289,17 +283,14 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
       : ([...statements].find(([, one]) => one.kind === "call" && library.has(one.name)) ?? []);
     if (name === undefined || !entry) {
       const message = "The program has no root statement, and no statement that is a block.";
-      return { blocks: [], errors: [...errors, { code: "missing-root", message }] };
+      return report("missing-root", message);
     }
-    const tree = component(entry, [name]);
-    // Prose alone belongs to no block.
-    return { blocks: tree && library.has(tree.type) ? toBlocks(tree, library) : [], errors };
+    return component(entry, [name]);
   }
 
   return {
     name: "openui",
-    read: (source, options) => load(source, options?.partial).blocks,
-    errors: (source) => load(source).errors,
+    ...reader(library, load),
     write(block) {
       const statements: string[] = [];
       const tree = toElement(block, library);

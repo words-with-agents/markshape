@@ -1,7 +1,7 @@
 // `markshape/json-render`: block schemas as the entries of a json-render catalog, and a spec as the
 // blocks its Markdown would give. A spec and a catalog entry are plain JSON, so no package of
 // json-render is loaded: `z.fromJSONSchema` turns an entry's props into the Zod its catalog takes.
-import { isRecord } from "./attrs.ts";
+import { isRecord, propOf, jsonLiteral } from "./attrs.ts";
 import {
   MARKDOWN,
   MARKDOWN_DESCRIPTION,
@@ -11,7 +11,8 @@ import {
   exampleOf,
   fieldsOf,
   libraryOf,
-  toBlocks,
+  reader,
+  type Report,
   toElement,
   type AdapterError,
   type Element,
@@ -19,7 +20,6 @@ import {
 import type { JsonSchema } from "./json-schema.ts";
 import type { BlockSchema } from "./model.ts";
 import type { Adapter, Block } from "./types.ts";
-import { propOf } from "./attrs.ts";
 
 export type { AdapterError } from "./genui.ts";
 export type { Adapter, Block } from "./types.ts";
@@ -51,8 +51,8 @@ const IGNORED = ["visible", "on", "repeat", "watch"];
 export function toCatalog(blocks: readonly BlockSchema[]): Record<string, CatalogEntry> {
   const catalog: Record<string, CatalogEntry> = {};
   for (const [name, schema] of libraryOf(blocks)) {
-    const example = exampleOf(schema);
     const fields = fieldsOf(schema);
+    const example = exampleOf(schema, fields);
     const slots = fields.filter((field) => field.slot);
     catalog[name] = {
       ...describe(schema, fields),
@@ -72,12 +72,11 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
   const library = libraryOf(options.blocks);
   const names = [...library.keys(), MARKDOWN];
 
-  function load(source: string, partial = false): { blocks: Block[]; errors: AdapterError[] } {
-    const errors: AdapterError[] = [];
+  function load(source: string, partial: boolean, report: Report): Element | undefined {
     const spec = specOf(source);
     if (!spec) {
       const message = "The source is not a spec as JSON, nor lines of JSON patches.";
-      return { blocks: [], errors: [{ code: "not-json", message }] };
+      return report("not-json", message);
     }
     const elements = isRecord(spec.elements) ? spec.elements : {};
     const { root } = spec;
@@ -87,34 +86,29 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
       const raw = typeof key === "string" ? elements[key] : undefined;
       if (typeof key !== "string" || !isRecord(raw)) {
         if (parent && partial) parent.open = true;
-        errors.push(
-          parent
-            ? {
-                code: "missing-child",
-                message: `The element "${parent.id}" has the child ${JSON.stringify(key)}, and the spec has no such element.`,
-                element: parent.id,
-              }
-            : {
-                code: "missing-root",
-                message: `The spec has no element for its root ${JSON.stringify(key)}.`,
-              },
-        );
+        if (parent)
+          report(
+            "missing-child",
+            `The element "${parent.id}" has the child ${JSON.stringify(key)}, and the spec has no such element.`,
+            parent.id,
+          );
+        else report("missing-root", `The spec has no element for its root ${JSON.stringify(key)}.`);
         return false;
       }
       if (path.includes(key)) {
-        errors.push({
-          code: "cycle",
-          message: `The element "${parent?.id}" has "${key}" as a child, which holds it. It is left out.`,
-          element: parent?.id,
-        });
+        report(
+          "cycle",
+          `The element "${parent?.id}" has "${key}" as a child, which holds it. It is left out.`,
+          parent?.id,
+        );
         return false;
       }
       if (typeof raw.type !== "string" || !names.includes(raw.type)) {
-        errors.push({
-          code: "unknown-component",
-          message: `The element "${key}" is a ${String(raw.type)}, and the blocks give ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. It is left out.`,
-          element: key,
-        });
+        report(
+          "unknown-component",
+          `The element "${key}" is a ${String(raw.type)}, and the blocks give ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. It is left out.`,
+          key,
+        );
         return false;
       }
       return true;
@@ -125,11 +119,11 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
       const element: Element = { type: String(raw.type), id: key, props: {}, slots: {} };
       for (const field of IGNORED) {
         if (raw[field] === undefined) continue;
-        errors.push({
-          code: "ignored-field",
-          message: `The element "${key}" has "${field}", which Markdown has no place for. It is ignored.`,
-          element: key,
-        });
+        report(
+          "ignored-field",
+          `The element "${key}" has "${field}", which Markdown has no place for. It is ignored.`,
+          key,
+        );
       }
       for (const [name, value] of Object.entries(isRecord(raw.props) ? raw.props : {})) {
         if (!isRecord(value) || !Object.keys(value).some((one) => one.startsWith("$"))) {
@@ -146,11 +140,11 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
             (element.bound ??= {})[name] = keys.join(".");
           }
         } else {
-          errors.push({
-            code: "expression",
-            message: `The prop "${name}" of the element "${key}" is computed with ${Object.keys(value).join(", ")}, and only $state has a Markdown form. It is left out.`,
-            element: key,
-          });
+          report(
+            "expression",
+            `The prop "${name}" of the element "${key}" is computed with ${Object.keys(value).join(", ")}, and only $state has a Markdown form. It is left out.`,
+            key,
+          );
         }
       }
       const schema = library.get(element.type);
@@ -166,11 +160,11 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
         );
         if (!field) {
           if (children.length === 0) continue;
-          errors.push({
-            code: "unknown-slot",
-            message: `The element "${key}" has ${name === "default" ? "children" : `the slot "${name}"`}, and a ${element.type} takes ${slots.length === 0 ? "none" : slots.map(({ key: own, slot }) => (slot?.body ? "children" : `the slot "${own}"`)).join(", ")}. They are left out.`,
-            element: key,
-          });
+          report(
+            "unknown-slot",
+            `The element "${key}" has ${name === "default" ? "children" : `the slot "${name}"`}, and a ${element.type} takes ${slots.length === 0 ? "none" : slots.map(({ key: own, slot }) => (slot?.body ? "children" : `the slot "${own}"`)).join(", ")}. They are left out.`,
+            key,
+          );
           continue;
         }
         const inner = [...path, key];
@@ -181,16 +175,12 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
       return element;
     };
 
-    if (!known(root)) return { blocks: [], errors };
-    const tree = build(root, []);
-    // Prose alone belongs to no block.
-    return { blocks: library.has(tree.type) ? toBlocks(tree, library) : [], errors };
+    return known(root) ? build(root, []) : undefined;
   }
 
   return {
     name: "json-render",
-    read: (source, options) => load(source, options?.partial).blocks,
-    errors: (source) => load(source).errors,
+    ...reader(library, load),
     write(block) {
       const elements: Record<string, unknown> = Object.create(null);
       const state: Record<string, unknown> = {};
@@ -242,13 +232,13 @@ function keysOf(pointer: string): string[] {
 
 /** The spec a source holds: one JSON object, or what its lines of JSON patches build. */
 function specOf(source: string): Record<string, unknown> | undefined {
-  const whole = json(source);
+  const whole = jsonLiteral(source);
   if (whole !== undefined) return isRecord(whole) ? whole : undefined;
   const spec: Record<string, unknown> = {};
   let applied = false;
   for (const line of source.split("\n")) {
     // A line that is not JSON is one a model has not finished.
-    const patch = json(line);
+    const patch = jsonLiteral(line);
     if (!isRecord(patch) || typeof patch.path !== "string") continue;
     const keys = keysOf(patch.path);
     const last = keys.pop();
@@ -270,12 +260,4 @@ function specOf(source: string): Record<string, unknown> | undefined {
     }
   }
   return applied ? spec : undefined;
-}
-
-function json(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }
