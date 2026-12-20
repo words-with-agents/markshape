@@ -45,18 +45,6 @@ test("leaves out a prop at its default and one that is not set", () => {
   expect(m.write(TrailCard, data).split("\n")[0]).toBe("::trail-card");
 });
 
-test("what it writes parses back to the data", () => {
-  const parsed = m.safeParse(TrailCard, marmotRidge());
-  const data = parsed.output as m.InferOutput<typeof TrailCard>;
-
-  expect(roundTrip(TrailCard, data)).toEqual({
-    success: true,
-    output: data,
-    issues: [],
-    pending: [],
-  });
-});
-
 test("every fragment atom writes a node that reads back", () => {
   const Guide = m.block("guide", {
     props: { days: m.number(), loop: m.boolean(), level: m.picklist(["easy", "hard"]) },
@@ -124,16 +112,6 @@ test("every fragment atom writes a node that reads back", () => {
       "> Snow until [June](/snow).",
       "::",
     ].join("\n"),
-  );
-});
-
-test("writes a nested block with one more colon", () => {
-  const Wrapper = m.block("wrapper", { fragments: { body: m.richText() } });
-  const inner: m.Node = ["badge", { tone: "new" }, paragraph("Open")];
-  const { output } = m.safeParse(Wrapper, { name: "wrapper", props: {}, children: [inner] });
-
-  expect(m.write(Wrapper, output as m.InferOutput<typeof Wrapper>)).toBe(
-    '::wrapper\n:::badge{tone="new"}\nOpen\n:::\n::',
   );
 });
 

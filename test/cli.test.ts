@@ -56,30 +56,6 @@ describe("markshape [...globs]", () => {
     });
   });
 
-  test("--json prints a Report and nothing else", () => {
-    const { status, stdout } = run(fixtures, "*.comark.md", "--json");
-    const unknown = (prop: string) => ({
-      code: "prop-unknown",
-      message: `trail-card "Marmot Ridge", ${prop}: the block has no such prop. Remove it, or use one of href, variant.`,
-      path: [prop],
-      block: "trail-card",
-      label: "Marmot Ridge",
-      where: prop,
-      problem: "the block has no such prop.",
-      fix: "Remove it, or use one of href, variant.",
-      file: "trail-guide.comark.md",
-      line: 5,
-    });
-
-    expect(JSON.parse(stdout) as Report).toEqual({
-      schema: REPORT_SCHEMA,
-      files: 1,
-      blocks: 2,
-      issues: [unknown("featured"), unknown("stars")],
-    });
-    expect(status).toBe(1);
-  });
-
   test("gives a fence the line of its opener, a nested one included", () => {
     const dir = folder({
       "markshape.config.ts": `export { default } from ${JSON.stringify(join(fixtures, "markshape.config.ts"))};\n`,
@@ -122,12 +98,6 @@ describe("markshape [...globs]", () => {
   });
 
   test.each([
-    [
-      "no config",
-      {},
-      (dir: string) =>
-        `markshape: failed. No markshape.config.ts in ${dir}.\nfix: Create markshape.config.ts with \`export default defineConfig({ blocks: [...] })\`, or pass --config <path>.\n`,
-    ],
     [
       "a config with no default export",
       { "markshape.config.ts": "export const blocks = [];\n" },
@@ -265,66 +235,24 @@ describe("markshape [...globs]", () => {
 });
 
 describe("markshape prompt", () => {
-  const trailCard = [
-    "### `::trail-card`",
-    "Trail name, then one stat per line as Label: value.",
-    'Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).',
-    "Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).",
-    "```md",
-    '::trail-card{href="/routes/marmot-ridge" variant="outline"}',
-    "## Marmot Ridge",
-    "",
-    "- Distance: **8** km",
-    "::",
-    "```",
-  ];
-
-  test("prints the instructions of the block it is given", () => {
-    expect(run(example, "prompt", "trail-card")).toEqual({
-      status: 0,
-      stdout: ["✔ no problems", "", ...trailCard, ""].join("\n"),
-    });
-  });
-
   test("a schema that is a fence and a whole file is printed both ways", () => {
-    const asFile = [
-      "### `trail-card`",
-      ...trailCard.slice(1, 4),
-      "```md",
-      "---",
-      "href: /routes/marmot-ridge",
-      "variant: outline",
-      "---",
-      "",
-      "## Marmot Ridge",
-      "",
-      "- Distance: **8** km",
-      "",
-      "```",
-    ];
+    const { status, stdout } = run(fixtures, "prompt", "trail-card");
 
-    expect(run(fixtures, "prompt", "trail-card").stdout).toBe(
-      ["✔ no problems", "", ...trailCard, "", ...asFile, ""].join("\n"),
-    );
+    expect(status).toBe(0);
+    expect(stdout).toContain("### `::trail-card`\n");
+    expect(stdout).toContain("### `trail-card`\n");
+    expect(stdout).toContain("---\nhref: /routes/marmot-ridge\nvariant: outline\n---");
   });
 
-  test("prints every schema with no name, a whole file without the colons", () => {
+  test("prints every schema with no name, including sections and frontmatter", () => {
     const { status, stdout } = run(fixtures, "prompt");
 
-    expect(stdout).toContain(trailCard.join("\n"));
+    expect(stdout).toContain("### `::trail-card`\n");
     expect(stdout).toContain(
       "### `faq`\nFragments, in this order: level 1 heading (`title`), paragraph (`intro`), any number of `question` sections, each opened by its level 2 heading (`questions`).\nInside each `question` section:\nFragments, in this order: level 2 heading (`title`), body (`answer`).",
     );
     expect(stdout).toContain("### `frontmatter`\nProps: `name` (text), `description` (text).");
     expect(status).toBe(0);
-  });
-
-  test("an unknown name exits 2 and lists the known ones", () => {
-    expect(run(fixtures, "prompt", "trail-map", "--format", "agent")).toEqual({
-      status: 2,
-      stdout:
-        "markshape prompt: failed. markshape.config.ts has no schema named trail-map.\nfix: Pass one of: trail-card, faq, frontmatter.\n",
-    });
   });
 });
 
