@@ -6,11 +6,13 @@ navigation.title: comark-ui
 icon: i-lucide-blocks
 ---
 
+## What a reader does by hand
+
 [comark-ui](https://github.com/onmax/comark-ui) blocks (charts, diffs, annotated screenshots) each have a hand-written reader that validates attributes, finds children by tag, parses numbers and returns typed data plus issues, duplicating the component's prop types and agent docs. markshape replaces that reader with one schema (the actual port lives in the comark-ui repository).
 
-## Replacing a reader
+## The same jobs in a schema
 
-Define the block schema and call `comark().from(node)` where the reader already receives a Comark `ElementNode`:
+This example models a small bar chart with a heading and a table.
 
 ```ts [read.ts]
 import type { ElementNode } from "comark";
@@ -23,15 +25,21 @@ export const Bars = m.block("bars", {
   fragments: { title: m.heading(), rows: m.table({ trail: m.text(), km: m.number() }) },
 });
 export type BarsData = m.InferOutput<typeof Bars>;
+```
 
+Unknown props, table lookup, cell parsing, types (`InferOutput`), partial valid output and [`prompt()`](/guide/prompt) all come from `Bars`.
+
+## Call it where the reader was called
+
+Pass the renderer's `ElementNode` to `comark().from(node)` in the same file.
+
+```ts
 export function readBars(node: ElementNode, issues: string[]): BarsData | undefined {
   const result = m.safeParse(Bars, comark().from(node));
   issues.push(...result.issues.map((issue) => issue.message));
   return result.success ? result.output : undefined;
 }
 ```
-
-Unknown props, table lookup, cell parsing, types (`InferOutput`), partial valid output and [`prompt()`](/guide/prompt) all come from `Bars`.
 
 ## What the three blocks need
 
@@ -60,15 +68,24 @@ export const Diff = m.pipe(
 
 Block checks run beside unknown props and unexpected content unless they read a key with an issue. `from(node, { data })` resolves [bound props](/integrations/comark#bound-props), `m.nodesOf(result.output, "before")` returns the [highlighted `pre`](/integrations/comark#highlighted-code), and single-line notes keep [Comark's children](/integrations/comark#loose-text).
 
-## Custom rule codes and sentences
+## Your own rule codes
 
-Map check `id`s and issue codes to your linter rules, inspect `issue.node` (`{ type: "list", tag: "ul" }`) on `content-unexpected`, and format custom block labels from the structured [issue fields](/guide/issues#an-issue):
+Map check `id`s and issue codes to your linter rules.
 
 ```ts
 const rule = (issue: m.Issue) => `comark/diff/${issue.rule ?? issue.code}`;
+```
+
+## Your own sentence
+
+Format block labels from the structured [issue fields](/guide/issues#an-issue). For `content-unexpected`, inspect `issue.node` (for example, `{ type: "list", tag: "ul" }`) to name the extra content.
+
+```ts
 const sentence = (issue: m.Issue, name: string) =>
   [`${name}${issue.where && `, ${issue.where}`}:`, issue.problem, issue.fix].filter(Boolean).join(" ");
 ```
+
+## What a schema does not replace
 
 Drawing logic (axis scales, label layout) stays in the component.
 

@@ -28,7 +28,7 @@ for (const block of await comark().read(source)) {
 
 ## The tree
 
-Nodes in `block.children`, `m.nodesOf` and `m.richText()` are Comark's own tuples (`string | [tag, attrs, ...children]`), so Comark renderers draw them directly. Use `typeOf(node)` from `markshape/comark` to inspect node kinds (`heading`, `block`, etc.) and import `Node`, `Element`, `Comment` and `Attrs` from `markshape`. Never print `attrs.$`.
+Nodes in `block.children`, `m.nodesOf` and `m.richText()` are Comark's own tuples (`string | [tag, attrs, ...children]`), so Comark renderers draw them directly. Use `typeOf(node)` from `markshape/comark` to inspect node kinds (`heading`, `block`, etc.) and import `Node`, `Element`, `Comment` and `Attrs` from `markshape`. Element attributes keep bound keys like `:title`, while block props hold resolved values. Never print `attrs.$`, which stores adapter and Comark metadata.
 
 ## Nested fences
 
@@ -55,7 +55,11 @@ const result = m.safeParse(Page, page);
 const [bound, unbound] = await comark().read(source, { data: { stats: { count: 3 } } });
 ```
 
-Limitations: Comark's tree carries no line numbers (use [Plain Markdown](/integrations/markdown) for lines), fences named like HTML tags (`::a`, `::code`) parse as HTML elements, and `from(node)` only catches unsafe bindings still present on the node.
+For unsafe or unbound props, `written` lists attribute names in source order so issues follow that order. Unsafe values appear in `issue.received` and never reach the output.
+
+## What the adapter does not know
+
+Comark's tree carries no line numbers (use [Plain Markdown](/integrations/markdown) for lines), fences named like HTML tags (`::a`, `::code`) parse as HTML elements, and `from(node)` only catches unsafe bindings still present on the node.
 
 ## A node you already hold
 
@@ -73,9 +77,13 @@ For Shiki-highlighted code blocks, `m.code()` still extracts plain `value`, `fil
 
 When Comark omits `<p>` around a single line inside a block (`:::annotation\nNote **b**\n:::`), `from` wraps its children in a `p` element so `m.paragraph()` and `m.richText()` behave identically for one line or many. `read` always keeps paragraphs.
 
-## Streaming and writing
+## Streaming
 
-Pass `{ partial: true }` to `read` to auto-close unfinished fences and set `block.open` (see [Streaming](/guide/streaming)). [`m.write`](/guide/writing) outputs Comark fences by default (`:key` for numbers/`false`, YAML props for lists/objects, defaults omitted).
+Pass `{ partial: true }` to `read` to auto-close unfinished fences and set `block.open` (see [Streaming](/guide/streaming)).
+
+## Write a fence
+
+[`m.write`](/guide/writing) outputs Comark fences by default (`:key` for numbers/`false`, YAML props for lists/objects, defaults omitted).
 
 ## Next
 
