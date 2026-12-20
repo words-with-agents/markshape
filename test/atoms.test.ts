@@ -56,7 +56,10 @@ test("array issues fall back to the block line when an item has no line", () => 
     name: "demo",
     props: {},
     line: 1,
-    children: [["h2", {}, "The first day"], ["h2", { $: { start: 9 } }, "Day two"]],
+    children: [
+      ["h2", {}, "The first day"],
+      ["h2", { $: { start: 9 } }, "Day two"],
+    ],
   });
   expect(result.issues).toMatchObject([{ path: ["value", 0], line: 1 }]);
 });
