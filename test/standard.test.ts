@@ -10,6 +10,7 @@ test("blocks implement Standard Schema v1", () => {
   expect(TrailCard["~standard"].validate(marmotRidge())).toMatchObject({
     value: { title: "Marmot Ridge" },
   });
+  expect(TrailCard["~standard"].validate("not a block")).toHaveProperty("issues");
   const broken = marmotRidge();
   broken.children[2] = list("Climb 320 m");
   expect(TrailCard["~standard"].validate(broken)).toMatchObject({
@@ -21,6 +22,7 @@ test("Valibot, Zod, optional(validator), and async validator props", () => {
   const Stage = m.block("stage", {
     props: {
       day: v.pipe(v.string(), v.transform(Number), v.integer("Whole number")),
+      huts: v.optional(v.number(), 1),
       tags: z.array(z.string()).optional(),
       beds: m.optional(z.number().int()),
       note: m.optional(v.string()),
@@ -28,7 +30,7 @@ test("Valibot, Zod, optional(validator), and async validator props", () => {
   });
   expect(m.safeParse(Stage, block("stage", { day: "3", tags: ["hut"] }))).toMatchObject({
     success: true,
-    output: { day: 3, tags: ["hut"] },
+    output: { day: 3, huts: 1, tags: ["hut"] },
   });
   expect(
     m
@@ -52,9 +54,16 @@ test("Valibot, Zod, optional(validator), and async validator props", () => {
     props: {
       slug: v.pipeAsync(
         v.string(),
-        v.checkAsync(async () => true),
+        v.checkAsync(() => Promise.resolve(true)),
       ),
     },
   });
-  expect(m.safeParse(Slow, block("slow", { slug: "a" })).issues[0]?.message).toContain("async");
+
+  expect(m.safeParse(Slow, block("slow", { slug: "marmot" })).issues).toMatchObject([
+    {
+      code: "prop-invalid",
+      message:
+        "slow, slug: its validator is async, and a block is read in one go. Use a validator that is not async.",
+    },
+  ]);
 });

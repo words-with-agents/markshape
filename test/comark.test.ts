@@ -6,6 +6,16 @@ import { hasLine, paragraph, text } from "./nodes.ts";
 
 const adapter = comark();
 
+// Comark reuses the nodes of a streamed parse, so the adapter must never change one: the trees
+// these tests feed it are frozen, and a write to one throws.
+function freeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const inner of Object.values(value)) freeze(inner);
+  }
+  return value;
+}
+
 test("reads fences, nested blocks, bare flags, YAML props, and no line numbers", async () => {
   const source = [
     '::trail-card{variant="outline" featured :stars="4"}',
@@ -88,6 +98,7 @@ test("streaming partial reads mark open fences and match fresh parses across inc
     const slice = full.slice(0, cut);
     const got = await inc.read(slice, { partial: true });
     expect(got).toEqual(await comark().read(slice, { partial: true }));
+    for (const block of got) freeze(block.children);
     expect(got[0]?.open).toBe(cut < full.length ? true : undefined);
   }
 });

@@ -146,13 +146,62 @@ test("fragments and parts: heading, paragraph, list, entry, table, code, image, 
   expect(() => m.array(m.array(m.code()))).toThrow(TypeError);
 });
 
-test("array issues fall back to the block line when an item has no line", () => {
-  const value = m.array(m.pipe(m.heading(m.text()), m.maxWords(2)));
-  const result = m.safeParse(m.block("demo", { fragments: { value } }), {
-    name: "demo",
-    props: {},
-    line: 1,
-    children: [heading("The first day"), ["h2", { $: { start: 9 } }, "Day two"]],
+test("array fragments filter by options, locate item issues, and preserve nodesOf and side claiming", () => {
+  const pnpm: m.Node = ["pre", { language: "sh" }, ["code", { class: "language-sh" }, "pnpm add"]];
+  const config: m.Node = [
+    "pre",
+    { language: "ts" },
+    ["code", { class: "language-ts" }, "export {}"],
+  ];
+
+  const typed = readFrag(m.array(m.code({ lang: "ts" })), pnpm, config);
+  expect(typed.value).toEqual([{ lang: "ts", value: "export {}" }]);
+  expect(typed.issues).toMatchObject([{ code: "content-unexpected", path: [] }]);
+
+  const days = readFrag(
+    m.array(m.pipe(m.heading(m.text()), m.maxWords(2))),
+    heading("Day one"),
+    heading("The second day"),
+    heading("Day three"),
+  );
+  expect(days.value).toEqual(["Day one", "Day three"]);
+  expect(days.issues).toMatchObject([{ code: "too-many-words", path: ["value", 1] }]);
+
+  const stages = readFrag(m.array(m.list(m.number())), list("8", "far"), list("12"));
+  expect(stages.value).toEqual([[8], [12]]);
+  expect(stages.issues).toMatchObject([{ code: "fragment-invalid", path: ["value", 0, 1] }]);
+
+  const fallback = m.safeParse(
+    m.block("demo", { fragments: { value: m.array(m.pipe(m.heading(m.text()), m.maxWords(2))) } }),
+    {
+      name: "demo",
+      props: {},
+      line: 1,
+      children: [heading("The first day"), ["h2", { $: { start: 9 } }, "Day two"]],
+    },
+  );
+  expect(fallback.issues).toMatchObject([{ path: ["value", 0], line: 1 }]);
+
+  const Actions = m.block("demo", {
+    fragments: {
+      intro: m.paragraph(m.text()),
+      actions: m.array(m.link()),
+      outro: m.optional(m.paragraph(m.text())),
+    },
   });
-  expect(result.issues).toMatchObject([{ path: ["value", 0], line: 1 }]);
+  const map = paragraph(link("the map", "/map.pdf"));
+  const track = paragraph(link("the track", "/track.gpx"));
+  const both = m.safeParse(
+    Actions,
+    block("demo", {}, paragraph("Start early."), map, track, paragraph("Bring water.")),
+  );
+  expect(both.output).toEqual({
+    intro: "Start early.",
+    actions: [
+      { href: "/map.pdf", text: "the map" },
+      { href: "/track.gpx", text: "the track" },
+    ],
+    outro: "Bring water.",
+  });
+  expect(m.nodesOf(both.output, "actions")).toEqual([map, track]);
 });
