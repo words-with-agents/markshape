@@ -155,6 +155,23 @@ test("an alert is a block named by its kind, and a plain quote stays a quote", (
   expect(adapter.write(adapter.read(source)[0]!)).toBe(source);
 });
 
+test("a quoted heading with an alert marker stays a heading", () => {
+  const adapter = markdown({ name: "page" });
+  const [block] = adapter.read("> ## [!NOTE] Setup\n");
+
+  expect(withoutLines(block!.children)).toEqual([
+    ["blockquote", {}, ["h2", {}, text("[!NOTE] Setup")]],
+  ]);
+});
+
+test.each(["\n", "\r\n", "\r"])("an alert consumes the marker's %j line ending", (ending) => {
+  const [block] = markdown({ name: "page" }).read(`> [!TIP]${ending}> Save first.`);
+
+  expect(withoutLines(block!.children)).toEqual([
+    ["blockquote", { as: "tip" }, ["p", {}, text("Save first.")]],
+  ]);
+});
+
 test("a heading's ` {#id}` is its `id`, not its text", () => {
   const read = (source: string): unknown =>
     withoutLines(markdown({ name: "page" }).read(source)[0]?.children ?? []);

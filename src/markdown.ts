@@ -91,7 +91,7 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
 }
 
 // Text after the marker on its own line is the first line of the alert, as in Comark.
-const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\n?/i;
+const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n?/i;
 const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
 
 interface Context {
@@ -231,6 +231,7 @@ function convertOne(node: MdastNodes, context: Context): Node[] {
       if (
         paragraph === undefined ||
         typeof paragraph === "string" ||
+        paragraph[0] !== "p" ||
         typeof first !== "string" ||
         !kind
       ) {
