@@ -52,6 +52,13 @@ export const nodes: Record<string, { of: Node[]; html: string }> = {
     ],
     html: "<ul><li>Distance: <strong>8</strong></li><li>Climb: 320 m</li></ul><ol><li>Start</li></ol>",
   },
+  "a heading anchor and a list continuing at step three": {
+    of: [
+      ["h2", { id: "return", class: "extra" }, text("Return")],
+      ["ol", { start: "3" }, ["li", {}, ["p", {}, text("Turn left.")]]],
+    ],
+    html: '<h2 id="return">Return</h2><ol start="3"><li>Turn left.</li></ol>',
+  },
   "a task list": {
     of: [
       [
