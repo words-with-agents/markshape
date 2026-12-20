@@ -49,21 +49,15 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
   let bound: Record<string, string> | undefined;
   for (const [name, prop] of Object.entries(shape.props ?? {})) {
     const value = propOf(record, name);
-    const std = isStandardSchema(prop);
-    if (value === undefined || (!std && value === prop.fallback)) continue;
-    if (
-      !std &&
-      prop.type === "array" &&
-      !prop.optional &&
-      Array.isArray(value) &&
-      value.length === 0
-    )
+    const atom = isStandardSchema(prop) ? undefined : prop;
+    if (value === undefined || value === atom?.fallback) continue;
+    if (atom?.type === "array" && !atom.optional && Array.isArray(value) && value.length === 0)
       continue;
     props[name] =
-      !std && prop.type === "richText" && Array.isArray(value)
+      atom?.type === "richText" && Array.isArray(value)
         ? stringify(tidyInline(soundNodes(value)))
         : value;
-    if (!std && prop.type === "bound") (bound ??= {})[name] = name;
+    if (atom?.type === "bound") (bound ??= {})[name] = name;
   }
 
   const children: Node[] = [];
@@ -75,9 +69,7 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
     else if (where === "section") children.push(...nodes.flatMap(childrenOf));
     else children.push(...nodes);
   }
-  return bound
-    ? { name: schema.name, props, children, bound }
-    : { name: schema.name, props, children };
+  return { name: schema.name, props, children, ...(bound && { bound }) };
 }
 
 export function blockNode(block: Block): Element {
@@ -106,27 +98,36 @@ function writeTable(atom: AtomView, value: unknown): Node {
   const sourceRows = free ? propOf(data, "rows") : value;
   const rowList = Array.isArray(sourceRows) ? sourceRows : [];
 
-  const rows: Node[][][] = [resolved.map(({ header }) => [header])];
-  for (const row of rowList) {
-    const rec = isRecord(row) ? row : undefined;
-    const restVal = free ? propOf(rec, "rest") : undefined;
-    const restRec = isRecord(restVal) ? restVal : undefined;
-    rows.push(
-      resolved.map(({ column: [key, part], rest }) => {
-        const cell = propOf(rest ? restRec : rec, key);
-        return cell === undefined ? [] : partNodes(part, cell);
-      }),
-    );
-  }
-  const [header = [], ...body] = rows;
   const toRow = (cells: Node[][], cell: string): Node => [
     "tr",
     {},
     ...cells.map((children): Node => [cell, {}, ...children]),
   ];
-  const tbody: Node[] =
-    body.length > 0 ? [["tbody", {}, ...body.map((cells) => toRow(cells, "td"))]] : [];
-  return ["table", {}, ["thead", {}, toRow(header, "th")], ...tbody];
+  const body = rowList.map((row) => {
+    const rec = isRecord(row) ? row : undefined;
+    const restVal = free ? propOf(rec, "rest") : undefined;
+    const restRec = isRecord(restVal) ? restVal : undefined;
+    return toRow(
+      resolved.map(({ column: [key, part], rest }) => {
+        const cell = propOf(rest ? restRec : rec, key);
+        return cell === undefined ? [] : partNodes(part, cell);
+      }),
+      "td",
+    );
+  });
+  return [
+    "table",
+    {},
+    [
+      "thead",
+      {},
+      toRow(
+        resolved.map(({ header }) => [header]),
+        "th",
+      ),
+    ],
+    ...(body.length > 0 ? [["tbody", {}, ...body] satisfies Node] : []),
+  ];
 }
 
 export function propOf<T>(
@@ -159,23 +160,15 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "heading" && part)
     return [[`h${atom.depth ?? 2}`, {}, ...partNodes(part, value)]];
   if (atom.type === "paragraph" && part) return [["p", {}, ...partNodes(part, value)]];
-  const itemSchema = part && schemaOf(part);
-  if (atom.type === "list" && itemSchema) {
+  if (atom.type === "list" && part) {
+    const itemSchema = schemaOf(part);
     const children = list.map((item): Node => {
+      if (!itemSchema) return ["li", {}, ["p", {}, ...partNodes(part, item)]];
       const checked = propOf(isRecord(item) ? item : undefined, "checked");
       const blocks = toBlock(itemSchema, item).children;
       return typeof checked === "boolean" ? taskItem(checked, blocks) : ["li", {}, ...blocks];
     });
     return [[atom.ordered ? "ol" : "ul", {}, ...children]];
-  }
-  if (atom.type === "list" && part) {
-    return [
-      [
-        atom.ordered ? "ol" : "ul",
-        {},
-        ...list.map((item): Node => ["li", {}, ["p", {}, ...partNodes(part, item)]]),
-      ],
-    ];
   }
   if (atom.type === "array" && atom.item) {
     const item = view(atom.item);
