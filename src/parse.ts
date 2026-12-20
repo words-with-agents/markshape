@@ -1617,7 +1617,7 @@ function claim(
   }
 
   const last = ends ? children.at(-1) : undefined;
-  const left = children.filter((_, i) => !taken.has(i));
+  const left = children.filter((node, i) => node !== "" && !taken.has(i));
   const unknown = allowed ? left.filter((node) => !fits(node, allowed)) : [];
   const kept = unknown.length > 0 ? left.filter((node) => !unknown.includes(node)) : left;
 
