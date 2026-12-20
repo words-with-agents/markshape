@@ -181,7 +181,7 @@ function table(rows: Nodes, scope: Scope): string {
   const header = rows[0] ? childrenOf(rows[0]) : [];
   const rule = header.map((cell) => {
     const align = typeof cell !== "string" ? ALIGN.exec(string(cell[1].style))?.[1] : undefined;
-    return (align && ALIGN_RULE[align]) || "---";
+    return align && Object.hasOwn(ALIGN_RULE, align) ? ALIGN_RULE[align] : "---";
   });
   const line = (cells: Nodes): string =>
     cells.length === 0 ? "|  |" : `| ${cells.map((cell) => cellText(cell, scope)).join(" | ")} |`;
