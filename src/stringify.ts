@@ -11,6 +11,8 @@ import {
   deepText,
   inlineOf,
   isInline,
+  isElement,
+  mapFlow,
   slotOf,
   typeOf,
 } from "./nodes.ts";
@@ -39,28 +41,19 @@ interface Scope {
 }
 
 function flow(nodes: Nodes, scope: Scope): string {
-  const chunks: string[] = [];
-  let run: Node[] = [];
   let bullet = "";
-  const flush = (): void => {
-    // `html` is both a block and a tag inside a sentence; next to text it is the second.
-    if (run.every((node) => typeOf(node) === "html")) chunks.push(...run.map(htmlSource));
-    else chunks.push(inline(run, scope));
-    run = [];
-  };
-  for (const node of nodes) {
-    if (isInline(node)) {
-      run.push(node);
-      continue;
-    }
-    if (run.length > 0) flush();
-    // Two lists in a row with the same marker read back as one list.
-    const type = typeOf(node);
-    bullet = type === "list" || type === "item" ? marker(node, bullet) : "";
-    chunks.push(block(node, scope, bullet));
-  }
-  if (run.length > 0) flush();
-  return chunks.join("\n\n");
+  return mapFlow(
+    nodes,
+    (node) => {
+      // Two lists in a row with the same marker read back as one list.
+      const type = typeOf(node);
+      bullet = type === "list" || type === "item" ? marker(node, bullet) : "";
+      return block(node, scope, bullet);
+    },
+    (run) =>
+      // `html` is both a block and a tag inside a sentence; next to text it is the second.
+      run.every((node) => typeOf(node) === "html") ? run.map(htmlSource) : [inline(run, scope)],
+  ).join("\n\n");
 }
 
 // The first line of a GitHub alert, as `escape` leaves it. Comark reads the marker as the quote's
@@ -82,7 +75,7 @@ function quoted(lines: string): string {
 }
 
 function block(node: Node, scope: Scope, bullet: string): string {
-  if (typeof node === "string") return inline([node], scope);
+  if (!isElement(node)) return inline([node], scope);
   const children = childrenOf(node);
   switch (typeOf(node)) {
     case "heading": {
@@ -91,7 +84,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
       // Comark reads the attributes of a heading; a plain file only knows `{#id}`.
       const id = scope.plain ? string(node[1].id) : "";
       const attrs = scope.plain ? "" : markAttributes(node, []);
-      return `${"#".repeat(Number(node[0]?.slice(1)))} ${text}${id && ` {#${id}}`}${attrs}`.trimEnd();
+      return `${"#".repeat(Number(node[0].slice(1)))} ${text}${id && ` {#${id}}`}${attrs}`.trimEnd();
     }
     case "paragraph":
       return inline(children, scope);
@@ -107,8 +100,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "row":
       return table([node], scope);
     case "code": {
-      // SAFETY: `typeOf` gives `code` to an element only, never to a string or a comment.
-      const { lang, meta, value } = codeOf(node as Element);
+      const { lang, meta, value } = codeOf(node);
       const fence = "`".repeat(Math.max(3, longestRun(value, "`") + 1));
       const info = [lang, meta].filter(Boolean).join(" ");
       return `${fence}${info}\n${value}\n${fence}`;
@@ -120,27 +112,13 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "rule":
       // Not `---`: at the top of a fence or of a file that opens YAML props.
       return "***";
-    case "block": {
-      // SAFETY: `typeOf` gives `block` to an element only.
-      const element = node as Element;
-      // `:badge[x]` alone reads as the component with its text; a fence would add a paragraph.
-      const lone = children.length > 0 && children.every(isInline) && !isPlainBlock(element, scope);
-      return lone ? inline([node], scope) : component(element, scope);
-    }
+    case "block":
+      return component(node, scope);
     case "cell":
       return cellText(node, scope);
     default:
       return inline([node], scope);
   }
-}
-
-// A fence the writer must keep: an alert, or a component whose props need the YAML block.
-function isPlainBlock(node: Element, scope: Scope): boolean {
-  return (
-    alertOf(node) !== undefined ||
-    (ALERT_KINDS.has(node[0].toUpperCase()) && scope.plain) ||
-    attributes(node, true)[1] !== ""
-  );
 }
 
 function component(node: Element, scope: Scope): string {
@@ -151,6 +129,9 @@ function component(node: Element, scope: Scope): string {
   if (alertOf(node) !== undefined || ALERT_KINDS.has(kind)) {
     return quoted(`[!${kind}]\n${flow(children, scope)}`.trimEnd());
   }
+  const [inlineProps, yamlProps] = attributes(node, true);
+  // `:badge[x]` alone reads as the component with its text; a fence would add a paragraph.
+  if (!yamlProps && children.length && children.every(isInline)) return inline([node], scope);
   const colons = ":".repeat(scope.depth + 2);
   const within = { ...scope, depth: scope.depth + 1 };
   // Comark reads `#name` up to the next one or the end of the fence, so only the slots that
@@ -165,7 +146,6 @@ function component(node: Element, scope: Scope): string {
   ]
     .filter(Boolean)
     .join("\n\n");
-  const [inlineProps, yamlProps] = attributes(node, true);
   return `${colons}${node[0]}${inlineProps}\n${yamlProps}${body && `${body}\n`}${colons}`;
 }
 

@@ -136,43 +136,40 @@ export function inlineOf(node: Node): readonly Node[] {
 
 // Only the first paragraph is the item's text: a second one is beside it, as a nested list is.
 function itemInline(children: readonly Node[]): readonly Node[] {
-  const out: Node[] = [];
-  let first = true;
-  for (const child of children) {
-    if (typeOf(child) === "paragraph") {
-      if (first) out.push(...childrenOf(child));
-      first = false;
-    } else if (isInline(child)) {
-      out.push(child);
+  const first = children.findIndex((child) => typeOf(child) === "paragraph");
+  return children.flatMap<Node>((child, i) =>
+    i === first ? childrenOf(child) : isInline(child) ? [child] : [],
+  );
+}
+
+/** Inline nodes between blocks (as `:badge[New]` holds) belong to one paragraph. */
+export function mapFlow<T>(
+  nodes: readonly Node[],
+  block: (node: Node) => T,
+  paragraph: (run: Node[]) => T[],
+): T[] {
+  const out: T[] = [];
+  let run: Node[] = [];
+  for (const node of nodes) {
+    if (isInline(node)) run.push(node);
+    else {
+      if (run.length) out.push(...paragraph(run));
+      run = [];
+      out.push(block(node));
     }
   }
+  if (run.length) out.push(...paragraph(run));
   return out;
 }
 
-/**
- * The children of a block, each run of inline nodes between blocks (as `:badge[New]` holds)
- * read as one paragraph. A run of blank text is no paragraph.
- */
 export function blockChildren(children: readonly Node[]): Node[] {
-  if (children.every((child) => !isInline(child))) return [...children];
-  const out: Node[] = [];
-  let run: Node[] = [];
-  const flush = (): void => {
-    if (run.some((node) => typeof node !== "string" || node.trim() !== "")) {
-      out.push(["p", {}, ...run]);
-    }
-    run = [];
-  };
-  for (const child of children) {
-    if (isInline(child)) {
-      run.push(child);
-      continue;
-    }
-    flush();
-    out.push(child);
-  }
-  flush();
-  return out;
+  // A run of blank text is no paragraph.
+  return mapFlow<Node>(
+    children,
+    (node) => node,
+    (run) =>
+      run.some((node) => typeof node !== "string" || node.trim()) ? [["p", {}, ...run]] : [],
+  );
 }
 
 /** What an item holds after its text: a code block, a nested list, a second paragraph. */
