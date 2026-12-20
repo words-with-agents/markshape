@@ -8,6 +8,7 @@ import {
   MARKDOWN_DESCRIPTION,
   MARKDOWN_PROPS,
   describe,
+  elementKeys,
   fieldsOf,
   libraryOf,
   toBlocks,
@@ -305,6 +306,10 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
     errors: (source) => load(source).errors,
     write(block) {
       const statements: string[] = [];
+      const tree = toElement(block, library);
+      // The entry is always `root`, so the id of the block itself has no place.
+      tree.id = "root";
+      const keyOf = elementKeys(tree);
       const call = (element: Element): string => {
         const schema = library.get(element.type);
         const args = schema
@@ -323,14 +328,14 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
       const place = (element: Element): string => {
         const text = call(element);
         if (element.id === undefined) return text;
-        const name = element.id
+        const base = element.id
           .replaceAll(/\W/g, "_")
           .replace(/^(?=[\dA-Z]|root$|true$|false$|null$)/, "_");
+        const name = keyOf(element, base || "_", `${base}_`);
         statements.push(`${name} = ${text}`);
         return name;
       };
-      // The entry is always `root`, so the id of the block itself has no place.
-      return [`root = ${call(toElement(block, library))}`, ...statements].join("\n");
+      return [`root = ${call(tree)}`, ...statements].join("\n");
     },
   };
 }

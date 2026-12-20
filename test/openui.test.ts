@@ -258,3 +258,24 @@ test("a block with variants has no component", () => {
     ),
   );
 });
+
+test("ids that become the same statement name keep their own content", () => {
+  const Card = m.block("card", { props: { title: m.string() } });
+  const Page = m.block("page", { fragments: { cards: m.array(Card) } });
+  const page = openui({ blocks: [Page] });
+  const source = page.write({
+    name: "page",
+    props: {},
+    children: [
+      ["card", { id: "a-b", title: "First" }],
+      ["card", { id: "a_b", title: "Second" }],
+      ["card", { id: "a_b_1", title: "Third" }],
+      ["card", { id: "", title: "Fourth" }],
+    ],
+  });
+
+  expect(page.errors(source)).toEqual([]);
+  const cards = page.read(source).slice(1);
+  expect(cards.map((card) => card.props.title)).toEqual(["First", "Second", "Third", "Fourth"]);
+  expect(cards.slice(1, 3).map((card) => card.props.id)).toEqual(["a_b", "a_b_1"]);
+});

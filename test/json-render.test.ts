@@ -347,3 +347,25 @@ test("the content of a nested block that went through structuredClone is written
   expect(spec.elements["aside-1"]?.children).toEqual(["markdown-1"]);
   expect(spec.elements["markdown-1"]?.props).toEqual({ content: "Carry a map." });
 });
+
+test("generated keys and repeated ids never replace another element", () => {
+  const Card = m.block("card", { props: { title: m.string() } });
+  const Page = m.block("page", { fragments: { cards: m.array(Card) } });
+  const page = jsonRender({ blocks: [Page] });
+  const source = page.write({
+    name: "page",
+    props: { id: "card-2" },
+    children: [
+      ["card", { title: "First" }],
+      ["card", { id: "card-1", title: "Second" }],
+      ["card", { id: "card-1", title: "Third" }],
+      ["card", { id: "__proto__", title: "Fourth" }],
+    ],
+  });
+
+  expect(page.errors(source)).toEqual([]);
+  const [root, ...cards] = page.read(source);
+  expect(root?.props.id).toBe("card-2");
+  expect(cards.map((card) => card.props.title)).toEqual(["First", "Second", "Third", "Fourth"]);
+  expect(cards[1]?.props.id).toBe("card-1");
+});
