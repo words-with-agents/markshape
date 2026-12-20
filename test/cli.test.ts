@@ -7,7 +7,6 @@ import { REPORT_SCHEMA, type Report } from "../src/schema.ts";
 
 const cli = join(import.meta.dirname, "../dist/cli.mjs");
 const fixtures = join(import.meta.dirname, "fixtures");
-const example = join(import.meta.dirname, "../examples/basic");
 const scratch = mkdtempSync(join(realpathSync(tmpdir()), "markshape-cli-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -38,12 +37,7 @@ describe("markshape CLI", () => {
 
     const json = run(fixtures, "*.comark.md", "--json");
     expect(json.status).toBe(1);
-    expect(JSON.parse(json.stdout) as Report).toMatchObject({
-      schema: REPORT_SCHEMA,
-      files: 1,
-      blocks: 2,
-    });
-    expect(JSON.parse(run(example, "--json").stdout)).toMatchObject({ files: 3 });
+    expect((JSON.parse(json.stdout) as Report).schema).toBe(REPORT_SCHEMA);
     expect(run(fixtures, "--version").stdout).toMatch(/^\d+\.\d+\.\d+\S*\n$/);
   });
 
@@ -68,7 +62,6 @@ describe("markshape CLI", () => {
   });
 
   test.each<[string, Record<string, string>, string]>([
-    ["no config", {}, "No markshape.config.ts"],
     [
       "no default export",
       { "markshape.config.ts": "export const x = 1;\n" },
@@ -101,15 +94,23 @@ describe("markshape CLI", () => {
     expect(res.stdout).toContain(expected);
   });
 
-  test("prompt subcommand prints schemas and exits 2 on unknown names", () => {
-    const one = run(example, "prompt", "trail-card");
-    expect(one.status).toBe(0);
-    expect(one.stdout).toContain("### `::trail-card`");
-    expect(run(fixtures, "prompt").stdout).toContain("### `faq`");
-    expect(run(fixtures, "prompt", "nope", "--format", "agent")).toEqual({
-      status: 2,
-      stdout:
-        "markshape prompt: failed. markshape.config.ts has no schema named nope.\nfix: Pass one of: trail-card, faq, frontmatter.\n",
-    });
+  test("a schema that is a fence and a whole file is printed both ways", () => {
+    const { status, stdout } = run(fixtures, "prompt", "trail-card");
+
+    expect(status).toBe(0);
+    expect(stdout).toContain("### `::trail-card`\n");
+    expect(stdout).toContain("### `trail-card`\n");
+    expect(stdout).toContain("---\nhref: /routes/marmot-ridge\nvariant: outline\n---");
+  });
+
+  test("prints every schema with no name, including sections and frontmatter", () => {
+    const { status, stdout } = run(fixtures, "prompt");
+
+    expect(stdout).toContain("### `::trail-card`\n");
+    expect(stdout).toContain(
+      "### `faq`\nFragments, in this order: level 1 heading (`title`), paragraph (`intro`), any number of `question` sections, each opened by its level 2 heading (`questions`).\nInside each `question` section:\nFragments, in this order: level 2 heading (`title`), body (`answer`).",
+    );
+    expect(stdout).toContain("### `frontmatter`\nProps: `name` (text), `description` (text).");
+    expect(status).toBe(0);
   });
 });

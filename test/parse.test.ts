@@ -164,3 +164,17 @@ test("prop issue order follows written order, then missing props; richText props
   ]);
   expect(res.output.note).toEqual(["Hi"]);
 });
+
+test("empty text nodes do not satisfy a rich text content check", () => {
+  const Card = m.block("card", {
+    fragments: {
+      body: m.pipe(
+        m.richText(),
+        m.check((nodes) => nodes.length > 0, "Add content."),
+      ),
+    },
+  });
+  const result = m.safeParse(Card, { name: "card", props: {}, children: [""] });
+  expect(result.success).toBe(false);
+  expect(m.nodesOf(result.output, "body")).toEqual([]);
+});

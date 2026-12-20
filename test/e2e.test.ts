@@ -213,3 +213,11 @@ test("keeps side order for repeated fragments and preserves validator error path
     received: 42,
   });
 });
+
+test("rejects an undefined section fragment", () => {
+  expect(() =>
+    m.block("steps", { sections: ["steps"], fragments: { steps: undefined as never } }),
+  ).toThrow(
+    /lists "steps" in sections, which takes the names of fragments that are a block schema/,
+  );
+});
