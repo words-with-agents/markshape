@@ -9,9 +9,9 @@ import { renderToString } from "vue/server-renderer";
 import { z } from "zod";
 import * as m from "../src/index.ts";
 import type { Node } from "../src/types.ts";
-import { createMarkdownParser } from "comark";
+import { checkRenderer } from "./render.ts";
 import { Nodes, propsOf } from "../src/vue.ts";
-import { nodes, plain } from "./fixtures/nodes.ts";
+import { plain } from "./fixtures/nodes.ts";
 import { TrailCard as TrailCardSchema } from "./fixtures/trail-card.ts";
 
 const TrailCard = defineComponent(
@@ -26,11 +26,7 @@ async function render(of: readonly Node[]): Promise<string> {
   return plain(await renderToString(app));
 }
 
-for (const [name, { of, html }] of Object.entries(nodes)) {
-  test(`renders ${name}`, async () => {
-    expect(await render(of)).toBe(html);
-  });
-}
+checkRenderer(render);
 
 const fixtures = join(import.meta.dirname, "fixtures");
 // The file a project keeps its inferred type in. It is not on disk, so the compiler reads it from here.
@@ -139,15 +135,4 @@ test("propsOf declares the keys of every variant, none of them required", () => 
     until: { type: String, required: false },
     title: { type: String, required: false },
   });
-});
-
-test("shows raw HTML from a parsed page as text", async () => {
-  const { nodes: of } = await createMarkdownParser()(
-    "<div>raw</div>\n\n<!-- hidden -->\n\nHi <b>there</b>",
-  );
-  const html = await render(of);
-
-  expect(html).toContain("&lt;div>raw&lt;/div>");
-  expect(html).toContain("&lt;b>there&lt;/b>");
-  expect(html).not.toMatch(/<(div|b)>|hidden/);
 });
