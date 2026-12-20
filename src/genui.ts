@@ -241,7 +241,7 @@ function valueSchema(atom: AtomView): JsonSchema {
 /** Turns the Markdown of a value from a string into nodes, or back. `inline` is one line of it. */
 type Rich = (value: unknown, inline: boolean) => unknown;
 
-const reader = markdown({ name: "" });
+const reader = /* @__PURE__ */ markdown({ name: "" });
 
 const parse: Rich = (value, inline) => {
   if (typeof value !== "string") return value;
