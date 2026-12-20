@@ -3,8 +3,8 @@
 // written in TypeScript can read, show and edit a block. A function is not data, so a `check` is
 // named and `partial` says so.
 import * as atoms from "./atoms.ts";
-import { propOf as own } from "./attrs.ts";
-import { block, frontmatter, variant } from "./block.ts";
+import { propOf as own, mapValues, present } from "./attrs.ts";
+import { attributes, block, frontmatter, variant } from "./block.ts";
 import type {
   Action,
   ActionView,
@@ -120,17 +120,6 @@ function bodyOf(schema: BlockSchema, walk: Walk): BlockBody {
   };
 }
 
-function attributes(shape: Shape | ShapeDescription) {
-  return {
-    ...(shape.title === undefined ? {} : { title: shape.title }),
-    ...(shape.description === undefined ? {} : { description: shape.description }),
-    ...(shape.slots && { slots: [...shape.slots] }),
-    ...(shape.sections && { sections: [...shape.sections] }),
-    ...(shape.loose === true && { loose: true as const }),
-    ...(shape.example === undefined ? {} : { example: shape.example }),
-  };
-}
-
 function shapeOf(shape: Shape, walk: Walk): ShapeDescription {
   return {
     ...attributes(shape),
@@ -181,15 +170,8 @@ function atomOf(value: Atom<Kind, unknown> | BlockSchema, walk: Walk): AtomDescr
   if (atom.columns) out.columns = mapValues(atom.columns, (part) => atomOf(part, walk));
   if (atom.pipe) out.pipe = actionsOf(atom.pipe, walk);
   const { options, separator, depth, ordered, lang, blocks, fallback } = atom;
-  Object.assign(
-    out,
-    Object.fromEntries(
-      Object.entries({ options, separator, depth, ordered, lang, blocks, fallback }).filter(
-        ([, option]) => option !== undefined,
-      ),
-    ),
-    atom.optional ? { optional: true } : {},
-  );
+  Object.assign(out, present({ options, separator, depth, ordered, lang, blocks, fallback }));
+  if (atom.optional) out.optional = true;
   return out;
 }
 
@@ -202,19 +184,15 @@ function actionsOf(actions: readonly Action<never>[], walk: Walk): ActionDescrip
     if (type === "check" || typeof fix === "function") walk.partial = true;
     return {
       type,
-      ...(value === undefined ? {} : { value }),
-      ...(pattern ? { source: pattern.source, flags: pattern.flags } : {}),
-      ...(typeof fix === "string" ? { fix } : {}),
-      ...(id === undefined ? {} : { id }),
+      ...present({
+        value,
+        source: pattern?.source,
+        flags: pattern?.flags,
+        fix: typeof fix === "string" ? fix : undefined,
+        id,
+      }),
     };
   });
-}
-
-function mapValues<T, U>(
-  record: Readonly<Record<string, T>>,
-  map: (value: T) => U,
-): Record<string, U> {
-  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key, map(value)]));
 }
 
 /**

@@ -7,6 +7,22 @@ export function defined(attrs: Record<string, unknown>): Record<string, unknown>
   return Object.fromEntries(Object.entries(attrs).filter(([, value]) => value != null));
 }
 
+/** Schema options keep an explicit null, unlike a parser's empty attribute. */
+export function present<T extends object>(fields: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const key in fields) {
+    if (Object.hasOwn(fields, key) && fields[key] !== undefined) out[key] = fields[key];
+  }
+  return out;
+}
+
+export function mapValues<T, U>(
+  record: Readonly<Record<string, T>>,
+  map: (value: T, key: string) => U,
+): Record<string, U> {
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key, map(value, key)]));
+}
+
 export function propOf<T>(
   record: Readonly<Record<string, T>> | undefined,
   key: string,

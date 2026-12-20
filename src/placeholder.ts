@@ -1,7 +1,7 @@
 // `placeholderOf`: the data of a sample block, built from the atoms of a shape. `prompt` writes it
 // when a shape has no `example`. It gives each atom a value of its own type and nothing more, so a
 // `check`, a `regex` or a `minLength` may not be met: only an `example` is parsed before it is printed.
-import { isRecord } from "./attrs.ts";
+import { isRecord, mapValues } from "./attrs.ts";
 import {
   metaOf,
   schemaOf,
@@ -69,12 +69,7 @@ function valueOf(atom: AtomView, word: string): unknown {
     case "link":
       return { href: "/", text: "Link" };
     case "entry":
-      return Object.fromEntries(
-        Object.entries(atom.shape ?? {}).map(([key, one]) => [
-          key,
-          valueOf(view(one), capitalize(key)),
-        ]),
-      );
+      return sampleRow(atom.shape);
     case "heading":
       return part ? valueOf(part, "Title") : "Title";
     case "paragraph":
@@ -86,15 +81,11 @@ function valueOf(atom: AtomView, word: string): unknown {
       return [item ? blockOf(item) : part ? valueOf(part, word) : words(word)];
     }
     case "table": {
-      const columns = Object.entries(atom.columns ?? {}).map(
-        ([key, one]) => [key, view(one)] as const,
-      );
-      const row = Object.fromEntries(
-        columns.map(([key, one]) => [key, valueOf(one, capitalize(key))]),
-      );
+      const row = sampleRow(atom.columns);
+      const headers = Object.keys(row);
       if (!atom.rest) return [row];
       // A table with no named column needs one the writer names, or it prints no header.
-      if (columns.length > 0) return { headers: columns.map(([key]) => key), rows: [row] };
+      if (headers.length) return { headers, rows: [row] };
       return {
         headers: ["Column"],
         rows: [{ rest: { Column: valueOf(view(atom.rest), "Text") } }],
@@ -113,6 +104,10 @@ function valueOf(atom: AtomView, word: string): unknown {
     default:
       return given ?? word;
   }
+}
+
+function sampleRow(columns: AtomView["columns"]) {
+  return mapValues(columns ?? {}, (part, key) => valueOf(view(part), capitalize(key)));
 }
 
 function blockOf(schema: BlockSchema | undefined): Record<string, unknown> {

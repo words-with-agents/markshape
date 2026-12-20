@@ -14,6 +14,7 @@ import {
   type Prop,
   type Shape,
 } from "./model.ts";
+import { present } from "./attrs.ts";
 import { isRequired, isStandardSchema, jsonSchemaOf } from "./standard.ts";
 
 export interface JsonSchema {
@@ -74,9 +75,7 @@ function bodySchema(schema: BlockSchema): JsonSchema {
 /** A `meta` in JSON Schema: its three keywords, and every other key under `x-meta`. */
 export function labels({ title, description, examples, ...rest }: Meta): JsonSchema {
   return {
-    ...(title === undefined ? {} : { title }),
-    ...(description === undefined ? {} : { description }),
-    ...(examples === undefined ? {} : { examples }),
+    ...present({ title, description, examples }),
     ...(Object.keys(rest).length === 0 ? {} : { "x-meta": rest }),
   };
 }
@@ -128,12 +127,7 @@ export function itemLimits(atom: AtomView): JsonSchema {
   const actions: readonly ActionView[] = atom.pipe ?? [];
   const limit = (type: string): number | undefined =>
     actions.find((action) => action.type === type)?.value;
-  const min = limit("minLength");
-  const max = limit("maxLength");
-  return {
-    ...(min === undefined ? {} : { minItems: min }),
-    ...(max === undefined ? {} : { maxItems: max }),
-  };
+  return present({ minItems: limit("minLength"), maxItems: limit("maxLength") });
 }
 
 function valueSchema(atom: AtomView): JsonSchema {

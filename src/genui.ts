@@ -1,7 +1,7 @@
 // What `markshape/json-render` and `markshape/openui` share: a block schema as the fields of a
 // component, and a component tree as blocks and back. Both libraries hold Markdown as a string, so
 // every `richText()` is a string of Markdown here and nodes in the block.
-import { isRecord, propOf } from "./attrs.ts";
+import { isRecord, propOf, mapValues } from "./attrs.ts";
 import {
   itemLimits,
   labels,
@@ -253,12 +253,10 @@ function shaped(
   rest?: AtomView,
 ): unknown {
   if (!isRecord(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, one]) => {
-      const part = propOf(shape, key) ?? rest;
-      return [key, part ? convert(part, one, rich) : one];
-    }),
-  );
+  return mapValues(value, (one, key) => {
+    const part = propOf(shape, key) ?? rest;
+    return part ? convert(part, one, rich) : one;
+  });
 }
 
 function convert(atom: AtomView, value: unknown, rich: Rich): unknown {
