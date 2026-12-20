@@ -31,7 +31,11 @@ interface Scope {
 const ALERT = /^\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\](?=\n|$)/i;
 const ALERT_KINDS = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
 const ALIGN = /text-align:\s*(left|right|center)/;
-const ALIGN_RULE: Record<string, string> = { left: ":--", right: "--:", center: ":-:" };
+const ALIGN_RULE = new Map([
+  ["left", ":--"],
+  ["right", "--:"],
+  ["center", ":-:"],
+]);
 const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr"]);
 const HTML_ENTITIES: Record<string, string> = {
   "&": "&amp;",
@@ -107,6 +111,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "row":
       return table([node], scope);
     case "code": {
+      // SAFETY: `typeOf` gives `code` to an element only.
       const { lang, meta, value } = codeOf(node as Element);
       const fence = "`".repeat(Math.max(3, longestRun(value, "`") + 1));
       return `${fence}${[lang, meta].filter(Boolean).join(" ")}\n${value}\n${fence}`;
@@ -119,6 +124,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
       // Not `---`: at the top of a fence or file that opens YAML props.
       return "***";
     case "block": {
+      // SAFETY: `typeOf` gives `block` to an element only.
       const element = node as Element;
       const kind = (alertOf(element) ?? (scope.plain ? element[0] : "")).toUpperCase();
       if (alertOf(element) !== undefined || ALERT_KINDS.has(kind)) {
@@ -179,7 +185,7 @@ function table(rows: Nodes, scope: Scope): string {
   const header = rows[0] ? childrenOf(rows[0]) : [];
   const rule = header.map((cell) => {
     const align = typeof cell !== "string" ? ALIGN.exec(string(cell[1].style))?.[1] : undefined;
-    return (align && ALIGN_RULE[align]) || "---";
+    return ALIGN_RULE.get(align ?? "") ?? "---";
   });
   const line = (cells: Nodes): string =>
     cells.length === 0 ? "|  |" : `| ${cells.map((cell) => cellText(cell, scope)).join(" | ")} |`;
@@ -255,6 +261,7 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
     case "block": {
       if (alertOf(node) !== undefined) return block(node, scope, "-");
       const content = inline(children, scope, false, node);
+      // SAFETY: `typeOf` gives `block` to an element only.
       const props = cellBars(attributes(node as Element, false)[0], scope);
       // Comark's span is `[text]{attrs}`; `:span[text]` reads back as a block of its own.
       return node[0] === "span"
