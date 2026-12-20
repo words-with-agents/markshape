@@ -292,7 +292,7 @@ export function metaOf({
     {},
     title !== undefined && { title },
     description !== undefined && { description },
-    ...(pipe as readonly ActionView[]).map((action) => action.meta),
+    ...pipe.map((action: ActionView) => action.meta),
   );
 }
 
