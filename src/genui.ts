@@ -78,7 +78,7 @@ function componentName(block: string): string {
 }
 
 /** The blocks by component name, with the blocks nested in them. */
-export function libraryOf(blocks: readonly BlockSchema[]): Library {
+export function libraryOf(blocks: readonly BlockSchema[]) {
   const library = new Map<string, BlockSchema>();
   const add = (schema: BlockSchema): void => {
     const name = componentName(schema.name);
@@ -97,7 +97,7 @@ export function libraryOf(blocks: readonly BlockSchema[]): Library {
     for (const fragment of Object.values(schema.fragments)) nestedOf(view(fragment)).forEach(add);
   };
   blocks.forEach(add);
-  return library;
+  return { library, names: [...library.keys(), MARKDOWN] };
 }
 
 /** The props of a block, then its fragments. */
@@ -303,9 +303,11 @@ const ids = new WeakMap<object, string>();
 export type Report = (code: string, message: string, element?: string) => undefined;
 
 /** Both formats load a component tree, leaving out what only their renderer can compute. */
-export function reader(
+export function adapter(
+  name: string,
   library: Library,
   load: (source: string, partial: boolean, report: Report) => Element | undefined,
+  serialize: (tree: Element) => string,
 ) {
   function parseTree(source: string, partial = false) {
     const errors: AdapterError[] = [];
@@ -318,9 +320,11 @@ export function reader(
     return { blocks, errors };
   }
   return {
+    name,
     read: (source: string, options?: { partial?: boolean }) =>
       parseTree(source, options?.partial).blocks,
     errors: (source: string) => parseTree(source).errors,
+    write: (block: Block) => serialize(toElement(block, library)),
   };
 }
 
@@ -393,7 +397,7 @@ export function elementKeys(root: Element) {
 }
 
 /** The tree of a block: what `safeParse` reads from it, with each nested block as a component of its own. */
-export function toElement(block: Block, library: Library): Element {
+function toElement(block: Block, library: Library): Element {
   const type = componentName(block.name);
   const schema = library.get(type);
   if (!schema) {

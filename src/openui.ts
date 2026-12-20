@@ -3,20 +3,7 @@
 // program is read here, so no package of OpenUI is loaded. Only what a program states is read: a
 // value, a component and a reference. What OpenUI computes when it renders is reported and left out.
 import { isRecord, propOf } from "./attrs.ts";
-import {
-  MARKDOWN,
-  MARKDOWN_DESCRIPTION,
-  MARKDOWN_PROPS,
-  elementKeys,
-  fieldsOf,
-  libraryOf,
-  reader,
-  type Report,
-  toElement,
-  type AdapterError,
-  type Element,
-  type Field,
-} from "./genui.ts";
+import * as ui from "./genui.ts";
 import { labels, type JsonSchema } from "./json-schema.ts";
 import { metaOf, type BlockSchema } from "./model.ts";
 import type { Adapter, Block } from "./types.ts";
@@ -50,7 +37,7 @@ export interface OpenUIAdapter extends Adapter {
   /** With `partial`, a block that names a statement the program does not have yet is `open`. */
   read(source: string, options?: { partial?: boolean }): Block[];
   /** What `read` left out of `source`, and why. */
-  errors(source: string): AdapterError[];
+  errors(source: string): ui.AdapterError[];
 }
 
 type Expression =
@@ -67,9 +54,9 @@ const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" } satisfies Record
  * The fields of a block in the order a call writes them: what must be written first, so the
  * arguments a program leaves out are the last ones. Fragments come before props in each half.
  */
-function paramsOf(schema: BlockSchema): Field[] {
-  const priority = (field: Field) => (field.required ? 0 : 2) + (field.fragment ? 0 : 1);
-  return fieldsOf(schema).sort((a, b) => priority(a) - priority(b));
+function paramsOf(schema: BlockSchema): ui.Field[] {
+  const priority = (field: ui.Field) => (field.required ? 0 : 2) + (field.fragment ? 0 : 1);
+  return ui.fieldsOf(schema).sort((a, b) => priority(a) - priority(b));
 }
 
 /** One component per block and per block nested in them, and `Markdown` for the prose between them. */
@@ -77,8 +64,7 @@ export function toLibrarySpec(
   blocks: readonly BlockSchema[],
   options?: { root?: string },
 ): LibrarySpec {
-  const library = libraryOf(blocks);
-  const names = [...library.keys(), MARKDOWN];
+  const { library, names } = ui.libraryOf(blocks);
   const root = [...library].find(([, schema]) => schema.name === options?.root)?.[0];
   if (options?.root !== undefined && root === undefined) {
     throw new TypeError(
@@ -116,8 +102,8 @@ export function toLibrarySpec(
       required: params.filter((one) => one.required).map((one) => one.key),
     });
   }
-  // SAFETY: `MARKDOWN_PROPS` is an object schema, whose `properties` are set.
-  add(MARKDOWN, MARKDOWN_DESCRIPTION, MARKDOWN_PROPS as ComponentSchema);
+  // SAFETY: `ui.MARKDOWN_PROPS` is an object schema, whose `properties` are set.
+  add(ui.MARKDOWN, ui.MARKDOWN_DESCRIPTION, ui.MARKDOWN_PROPS as ComponentSchema);
   return spec;
 }
 
@@ -154,10 +140,9 @@ function parameters(schema: Typed): string {
 }
 
 export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapter {
-  const library = libraryOf(options.blocks);
-  const names = [...library.keys(), MARKDOWN];
+  const { library, names } = ui.libraryOf(options.blocks);
 
-  function load(source: string, partial: boolean, report: Report): Element | undefined {
+  function load(source: string, partial: boolean, report: ui.Report): ui.Element | undefined {
     const statements = new Map<string, Expression>();
     for (const [name, text] of statementsOf(source)) {
       // A `$` name is state the user changes, which a Markdown file does not have.
@@ -177,7 +162,7 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
     const follow = (
       expression: Expression,
       path: readonly string[],
-      holder?: Element,
+      holder?: ui.Element,
     ): { found: Expression; id?: string; path: readonly string[] } | undefined => {
       let found = expression;
       let id: string | undefined;
@@ -233,16 +218,16 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
     const component = (
       expression: Expression,
       path: readonly string[],
-      holder?: Element,
+      holder?: ui.Element,
       body = false,
-    ): Element | undefined => {
+    ): ui.Element | undefined => {
       const target = follow(expression, path, holder);
       if (!target) return undefined;
       const { found, id } = target;
       const own = { ...(id !== undefined && { id }), props: {}, slots: {} };
       // A string among the children of a block is its prose.
       if (body && found.kind === "value" && typeof found.value === "string") {
-        return { type: MARKDOWN, ...own, props: { content: found.value } };
+        return { type: ui.MARKDOWN, ...own, props: { content: found.value } };
       }
       if (found.kind !== "call" || !names.includes(found.name)) {
         return report(
@@ -251,7 +236,7 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
           target.path.at(-1),
         );
       }
-      const element: Element = { type: found.name, ...own };
+      const element: ui.Element = { type: found.name, ...own };
       const schema = library.get(found.name);
       const params = schema ? paramsOf(schema) : [{ key: "content", slot: undefined }];
       params.forEach(({ key, slot }, index) => {
@@ -288,43 +273,39 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
     return component(entry, [name]);
   }
 
-  return {
-    name: "openui",
-    ...reader(library, load),
-    write(block) {
-      const statements: string[] = [];
-      const tree = toElement(block, library);
-      // The entry is always `root`, so the id of the block itself has no place.
-      tree.id = "root";
-      const keyOf = elementKeys(tree);
-      const call = (element: Element): string => {
-        const schema = library.get(element.type);
-        const args = schema
-          ? paramsOf(schema).map(({ key, slot }) => {
-              if (!slot) return literal(element.props[key]);
-              const items = (element.slots[key] ?? []).map(place);
-              if (!slot.many) return items[0] ?? "null";
-              return items.length === 0 ? "null" : `[${items.join(", ")}]`;
-            })
-          : [literal(element.props.content)];
-        // An argument that is left out is `null`, and the last ones are not written at all.
-        while (args.at(-1) === "null") args.pop();
-        return `${element.type}(${args.join(", ")})`;
-      };
-      /** A component with an id is a statement of that name, written before the one that refers to it. */
-      const place = (element: Element): string => {
-        const text = call(element);
-        if (element.id === undefined) return text;
-        const base = element.id
-          .replaceAll(/\W/g, "_")
-          .replace(/^(?=[\dA-Z]|root$|true$|false$|null$)/, "_");
-        const name = keyOf(element, base || "_", `${base}_`);
-        statements.push(`${name} = ${text}`);
-        return name;
-      };
-      return [`root = ${call(tree)}`, ...statements].join("\n");
-    },
-  };
+  return ui.adapter("openui", library, load, (tree) => {
+    // The entry is always root, so the id of the block itself has no place.
+    tree.id = "root";
+    const keyOf = ui.elementKeys(tree);
+    const statements: string[] = [];
+
+    const call = (element: ui.Element): string => {
+      const schema = library.get(element.type);
+      const args = schema
+        ? paramsOf(schema).map(({ key, slot }) => {
+            if (!slot) return literal(element.props[key]);
+            const items = (element.slots[key] ?? []).map(place);
+            if (!slot.many) return items[0] ?? "null";
+            return items.length === 0 ? "null" : `[${items.join(", ")}]`;
+          })
+        : [literal(element.props.content)];
+      // An argument that is left out is `null`, and the last ones are not written at all.
+      while (args.at(-1) === "null") args.pop();
+      return `${element.type}(${args.join(", ")})`;
+    };
+    /** A component with an id is a statement of that name, written before the one that refers to it. */
+    const place = (element: ui.Element): string => {
+      const text = call(element);
+      if (element.id === undefined) return text;
+      const base = element.id
+        .replaceAll(/\W/g, "_")
+        .replace(/^(?=[\dA-Z]|root$|true$|false$|null$)/, "_");
+      const name = keyOf(element, base || "_", `${base}_`);
+      statements.push(`${name} = ${text}`);
+      return name;
+    };
+    return [`root = ${call(tree)}`, ...statements].join("\n");
+  });
 }
 
 function literal(value: unknown): string {

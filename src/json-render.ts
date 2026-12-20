@@ -2,21 +2,7 @@
 // blocks its Markdown would give. A spec and a catalog entry are plain JSON, so no package of
 // json-render is loaded: `z.fromJSONSchema` turns an entry's props into the Zod its catalog takes.
 import { isRecord, propOf, jsonLiteral } from "./attrs.ts";
-import {
-  MARKDOWN,
-  MARKDOWN_DESCRIPTION,
-  MARKDOWN_PROPS,
-  describe,
-  elementKeys,
-  exampleOf,
-  fieldsOf,
-  libraryOf,
-  reader,
-  type Report,
-  toElement,
-  type AdapterError,
-  type Element,
-} from "./genui.ts";
+import * as ui from "./genui.ts";
 import type { JsonSchema } from "./json-schema.ts";
 import type { BlockSchema } from "./model.ts";
 import type { Adapter, Block } from "./types.ts";
@@ -41,7 +27,7 @@ export interface JsonRenderAdapter extends Adapter {
    */
   read(source: string, options?: { partial?: boolean }): Block[];
   /** What `read` left out of `source`, and why. */
-  errors(source: string): AdapterError[];
+  errors(source: string): ui.AdapterError[];
 }
 
 // What json-render computes when it renders: it has no Markdown form.
@@ -50,12 +36,12 @@ const IGNORED = ["visible", "on", "repeat", "watch"];
 /** One entry per block and per block nested in them, and `Markdown` for the prose between them. */
 export function toCatalog(blocks: readonly BlockSchema[]): Record<string, CatalogEntry> {
   const catalog: Record<string, CatalogEntry> = {};
-  for (const [name, schema] of libraryOf(blocks)) {
-    const fields = fieldsOf(schema);
-    const example = exampleOf(schema, fields);
+  for (const [name, schema] of ui.libraryOf(blocks).library) {
+    const fields = ui.fieldsOf(schema);
+    const example = ui.exampleOf(schema, fields);
     const slots = fields.filter((field) => field.slot);
     catalog[name] = {
-      ...describe(schema, fields),
+      ...ui.describe(schema, fields),
       // The body is the element's children, which json-render calls the default slot.
       slots: [
         ...slots.filter((field) => field.slot?.body).map(() => "default"),
@@ -64,15 +50,18 @@ export function toCatalog(blocks: readonly BlockSchema[]): Record<string, Catalo
       ...(example && { example }),
     };
   }
-  catalog[MARKDOWN] = { description: MARKDOWN_DESCRIPTION, slots: [], props: MARKDOWN_PROPS };
+  catalog[ui.MARKDOWN] = {
+    description: ui.MARKDOWN_DESCRIPTION,
+    slots: [],
+    props: ui.MARKDOWN_PROPS,
+  };
   return catalog;
 }
 
 export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRenderAdapter {
-  const library = libraryOf(options.blocks);
-  const names = [...library.keys(), MARKDOWN];
+  const { library, names } = ui.libraryOf(options.blocks);
 
-  function load(source: string, partial: boolean, report: Report): Element | undefined {
+  function load(source: string, partial: boolean, report: ui.Report): ui.Element | undefined {
     const spec = specOf(source);
     if (!spec) {
       const message = "The source is not a spec as JSON, nor lines of JSON patches.";
@@ -82,7 +71,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
     const { root } = spec;
 
     /** Whether `key` names an element a block can hold. What it finds wrong goes to `errors`. */
-    const known = (key: unknown, parent?: Element, path: string[] = []): key is string => {
+    const known = (key: unknown, parent?: ui.Element, path: string[] = []): key is string => {
       const raw = typeof key === "string" ? elements[key] : undefined;
       if (typeof key !== "string" || !isRecord(raw)) {
         if (parent && partial) parent.open = true;
@@ -114,9 +103,9 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
       return true;
     };
 
-    const build = (key: string, path: string[]): Element => {
+    const build = (key: string, path: string[]): ui.Element => {
       const raw = isRecord(elements[key]) ? elements[key] : {};
-      const element: Element = { type: String(raw.type), id: key, props: {}, slots: {} };
+      const element: ui.Element = { type: String(raw.type), id: key, props: {}, slots: {} };
       for (const field of IGNORED) {
         if (raw[field] === undefined) continue;
         report(
@@ -148,7 +137,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
         }
       }
       const schema = library.get(element.type);
-      const slots = schema ? fieldsOf(schema).filter((field) => field.slot) : [];
+      const slots = schema ? ui.fieldsOf(schema).filter((field) => field.slot) : [];
       const lists = [
         ...Object.entries(isRecord(raw.slots) ? raw.slots : {}),
         ["default", raw.children] as const,
@@ -178,48 +167,44 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
     return known(root) ? build(root, []) : undefined;
   }
 
-  return {
-    name: "json-render",
-    ...reader(library, load),
-    write(block) {
-      const elements: Record<string, unknown> = Object.create(null);
-      const state: Record<string, unknown> = {};
-      const tree = toElement(block, library);
-      const keyOf = elementKeys(tree);
-      const add = (element: Element): string => {
-        const schema = library.get(element.type);
-        const name = schema?.name ?? "markdown";
-        const key = keyOf(element, element.id, `${name}-`);
-        const props = { ...element.props };
-        for (const [prop, path] of Object.entries(element.bound ?? {})) {
-          const keys = path.split(".");
-          const last = keys.pop() ?? prop;
-          let data = state;
-          for (const one of keys) {
-            const next = data[one];
-            data = isRecord(next) ? next : (data[one] = {});
-          }
-          data[last] = propOf(props, prop);
+  return ui.adapter("json-render", library, load, (tree) => {
+    const keyOf = ui.elementKeys(tree);
+    const elements: Record<string, unknown> = Object.create(null);
+    const state: Record<string, unknown> = {};
+
+    const add = (element: ui.Element): string => {
+      const schema = library.get(element.type);
+      const name = schema?.name ?? "markdown";
+      const key = keyOf(element, element.id, `${name}-`);
+      const props = { ...element.props };
+      for (const [prop, path] of Object.entries(element.bound ?? {})) {
+        const keys = path.split(".");
+        const last = keys.pop() ?? prop;
+        let data = state;
+        for (const one of keys) {
+          const next = data[one];
+          data = isRecord(next) ? next : (data[one] = {});
         }
-        for (const [prop, path] of Object.entries({ ...element.unbound, ...element.bound })) {
-          props[prop] = { $state: `/${path.split(".").join("/")}` };
-        }
-        const entry: Record<string, unknown> = { type: element.type, props, children: [] };
-        elements[key] = entry;
-        const body = schema && fieldsOf(schema).find((field) => field.slot?.body)?.key;
-        const slots: Record<string, string[]> = {};
-        for (const [slot, children] of Object.entries(element.slots)) {
-          if (slot === body) entry.children = children.map(add);
-          else if (children.length > 0) slots[slot] = children.map(add);
-        }
-        if (Object.keys(slots).length > 0) entry.slots = slots;
-        return key;
-      };
-      const root = add(tree);
-      const data = Object.keys(state).length > 0 ? { state } : {};
-      return JSON.stringify({ root, elements, ...data }, null, 2);
-    },
-  };
+        data[last] = propOf(props, prop);
+      }
+      for (const [prop, path] of Object.entries({ ...element.unbound, ...element.bound })) {
+        props[prop] = { $state: `/${path.split(".").join("/")}` };
+      }
+      const entry: Record<string, unknown> = { type: element.type, props, children: [] };
+      elements[key] = entry;
+      const body = schema && ui.fieldsOf(schema).find((field) => field.slot?.body)?.key;
+      const slots: Record<string, string[]> = {};
+      for (const [slot, children] of Object.entries(element.slots)) {
+        if (slot === body) entry.children = children.map(add);
+        else if (children.length > 0) slots[slot] = children.map(add);
+      }
+      if (Object.keys(slots).length > 0) entry.slots = slots;
+      return key;
+    };
+    const root = add(tree);
+    const data = Object.keys(state).length > 0 ? { state } : {};
+    return JSON.stringify({ root, elements, ...data }, null, 2);
+  });
 }
 
 /** The keys of a JSON Pointer, such as `/team/lead`. */
