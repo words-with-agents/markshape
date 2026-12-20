@@ -6,13 +6,13 @@ navigation.group: Start
 icon: i-lucide-download
 ---
 
+## Before you start
+
 Requires Node.js 22.20+ and `comark` `~0.10.1` for the Comark adapter (`vue`, `react` and `svelte` are optional peers). Or paste this prompt into a coding agent:
 
 ```text [Prompt]
 Follow https://markshape.wordswithagents.com/guide/installation to install markshape, write the trail-card schema, check the block with the missing colon and fix it.
 ```
-
-## Steps
 
 ::steps
 ### 1. Install markshape
@@ -41,7 +41,7 @@ export const TrailCard = m.block("trail-card", {
 export type Trail = m.InferOutput<typeof TrailCard>;
 ```
 
-### 3. Read and check a block
+### 3. Read a block and check it
 
 The second bullet is missing a colon:
 
@@ -50,19 +50,37 @@ import * as m from "markshape";
 import { comark } from "markshape/comark";
 import { TrailCard } from "./trail-card.ts";
 
-const source = '::trail-card{variant="outline" href="/routes/marmot-ridge"}\n## Marmot Ridge\n\n- Distance: **8** km\n- Climb 320 m\n::';
+const source = `::trail-card{variant="outline" href="/routes/marmot-ridge"}
+## Marmot Ridge
+
+- Distance: **8** km
+- Climb 320 m
+::`;
+
 const [block] = await comark().read(source);
 const result = m.safeParse(TrailCard, block);
-console.log(result.success, result.issues[0]?.message, result.output.title, result.output.stats?.length);
+
+console.log(result.success);
+console.log(result.issues);
+console.log(result.output.title, result.output.stats?.length);
 ```
 
 ```txt [Output]
-false trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m". Marmot Ridge 1
+false
+[
+  {
+    code: 'entry-separator',
+    message: 'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".',
+    path: [ 'stats', 1 ],
+    block: 'trail-card'
+  }
+]
+Marmot Ridge 1
 ```
 
 Valid parts (`title` and the first stat) stay in `result.output`.
 
-### 4. Fix and recheck
+### 4. Fix it and check again
 
 Change `- Climb 320 m` to `- Climb: 320 m` and rerun: `result.success` is `true`, `result.issues` is empty, and `result.output.stats` has both items.
 ::

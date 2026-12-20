@@ -7,7 +7,18 @@ navigation.group: Start
 icon: i-lucide-book-open
 ---
 
-A Markdown component usually gets described three times: in a hand-written tree reader, in component prop types, and in agent prose. Change a prop in one and the other two drift. markshape lets you define the shape once:
+A Markdown component usually gets described three times: in a hand-written tree reader, in component prop types, and in agent prose. Change a prop in one and the other two drift. markshape lets you define the shape once for a block like this.
+
+```md
+::trail-card{variant="outline" href="/routes/marmot-ridge"}
+## Marmot Ridge
+
+Download [the map](/maps/marmot.pdf) before you lose signal.
+
+- Distance: **8** km
+- Climb: 320 m
+::
+```
 
 ```ts [trail-card.ts]
 import * as m from "markshape";
@@ -33,7 +44,7 @@ export type Trail = m.InferOutput<typeof TrailCard>;
 
 - **Validation:** [`safeParse`](/guide/issues) returns typed output and one-sentence issues, never throwing and keeping valid fragments.
 - **Component types:** [`Trail`](/guide/renderers) types Vue, React or Svelte components, with `Nodes` for inline Markdown.
-- **Agent instructions:** [`prompt()`](/guide/prompt) prints rules, limits and a validated example.
+- **Agent instructions:** [`prompt()`](/guide/prompt) prints rules, limits and a validated example or an unchecked placeholder.
 - **Writing and streaming:** [`write`](/guide/writing) round-trips data back to Markdown; [`partial`](/guide/streaming) renders unfinished streamed blocks.
 
 Adapters read [Comark fences](/integrations/comark), [plain Markdown files](/integrations/markdown) or [front matter](/integrations/frontmatter).
