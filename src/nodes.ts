@@ -173,15 +173,17 @@ export function soundNodes(value: unknown): Node[] {
   if (!Array.isArray(value)) return [];
   let out: Node[] | undefined;
   for (let i = 0; i < value.length; i++) {
-    const node = soundNode(value[i]);
-    if (node !== value[i]) {
-      // Preserve array identity when all nodes are already sound so WeakMap lookups keep working.
+    const raw: unknown = value[i];
+    const node = soundNode(raw);
+    if (node === undefined || node !== raw) {
+      // SAFETY: indices `0..i-1` already passed `soundNode` unchanged.
       out ??= value.slice(0, i) as Node[];
       if (node !== undefined) out.push(node);
-    } else if (node !== undefined) {
+    } else {
       out?.push(node);
     }
   }
+  // SAFETY: every element was verified by `soundNode` to be a sound `Node`.
   return out ?? (value as Node[]);
 }
 
@@ -189,16 +191,24 @@ function soundNode(item: unknown): Node | undefined {
   if (typeof item === "string") return item;
   if (!Array.isArray(item) || !isRecord(item[1])) return undefined;
   const [tag, attrs, ...rest]: unknown[] = item;
-  if (tag === null)
+  if (tag === null) {
+    // SAFETY: the tag is null, the attributes a record and the text a string.
     return rest.length === 1 && typeof rest[0] === "string" ? (item as Comment) : undefined;
+  }
   if (typeof tag !== "string") return undefined;
   const children = soundNodes(rest);
+  // An element with nothing to drop stays the reader's own array, so what the reader keyed by it,
+  // as the block registry does, is still found from the output.
   if (children.length === rest.length && children.every((child, i) => child === rest[i])) {
+    // SAFETY: the tag is a string, the attributes a record and the children sound.
     return item as Element;
   }
+  // SAFETY: `attrs` passed `isRecord` above.
   return [tag, attrs as Element[1], ...children];
 }
 
+// The block of each element a reader made one of, kept here because its props are typed there and
+// `attrs` holds them as written, a binding as `:name`.
 const blocks = new WeakMap<Element, Block>();
 
 export function registerBlock(element: Element, block: Block): void {
@@ -271,8 +281,9 @@ export function codeOf(pre: Element): CodeRead {
   const filename = written?.startsWith("[")
     ? undefined
     : (written ??
-      (rest &&
-        (CODE_FILENAME.exec(rest.replace(CODE_STEPS, ""))?.[1] ?? CODE_TITLE.exec(rest)?.[2])));
+      (rest
+        ? (CODE_FILENAME.exec(rest.replace(CODE_STEPS, ""))?.[1] ?? CODE_TITLE.exec(rest)?.[2])
+        : undefined));
   const meta = [
     written !== undefined && `[${written}]`,
     given?.length && `{${ranges(given)}}`,
