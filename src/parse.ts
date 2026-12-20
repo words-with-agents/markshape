@@ -1192,7 +1192,7 @@ function cellsOf(row: Node | undefined): readonly Node[] {
 }
 
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
-  const [headerRow, ...bodyRows] = rowsOf(node);
+  const [headerRow, ...bodyRows] = rowsOf(node, "parse");
   const written = cellsOf(headerRow).map((cell) => plainText(inlineOf(cell)).trim());
   const headers = written.map((text) => text.toLowerCase());
 

@@ -320,10 +320,14 @@ export function linesIn(spec: string): number[] {
   });
 }
 
-export function rowsOf(node: Node): Node[] {
-  return childrenOf(node).flatMap((child) =>
-    typeOf(child) === "row" ? [child] : typeOf(child) === "table" ? rowsOf(child) : [],
-  );
+export function rowsOf(node: Node, mode: "parse" | "stringify"): Node[] {
+  return childrenOf(node).flatMap((child) => {
+    // Rendering follows literal tags through any wrappers. Parsing reads one section level.
+    if (mode === "stringify") return child[0] === "tr" ? [child] : rowsOf(child, mode);
+    return typeOf(child) === "row"
+      ? [child]
+      : childrenOf(child).filter((row) => typeOf(row) === "row");
+  });
 }
 
 export function taskItem(checked: boolean, blocks: Node[], notes?: Element[1]): Element {
@@ -338,12 +342,17 @@ export function taskItem(checked: boolean, blocks: Node[], notes?: Element[1]): 
     },
   ];
   const [first, ...rest] = blocks;
-  if (!first || typeof first === "string" || first[0] !== "p") {
+  if (
+    first === undefined ||
+    !isElement(first) ||
+    (notes ? first[0] !== "p" : typeOf(first) !== "paragraph")
+  ) {
     return ["li", { class: "task-list-item", ...notes }, ["p", { ...notes }, box], ...blocks];
   }
   const [text, ...inline] = childrenOf(first);
   const label = typeof text === "string" ? [` ${text}`, ...inline] : [" ", ...childrenOf(first)];
-  return ["li", { class: "task-list-item", ...notes }, ["p", first[1], box, ...label], ...rest];
+  const attrs = notes ? first[1] : {};
+  return ["li", { class: "task-list-item", ...notes }, ["p", attrs, box, ...label], ...rest];
 }
 
 export function checkedOf(item: Node): boolean | undefined {

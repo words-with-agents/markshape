@@ -108,7 +108,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "item":
       return item(node, scope, bullet, 1);
     case "table":
-      return table(rowsOf(node), scope);
+      return table(rowsOf(node, "stringify"), scope);
     case "row":
       return table([node], scope);
     case "code": {
