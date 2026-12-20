@@ -211,7 +211,9 @@ test("a growing fence reads like a fresh parse across chunk boundaries", async (
   for (const chunk of ["Word.\n\n".repeat(75), "More.\n\n".repeat(80), "**End", "**\n::"]) {
     input += chunk;
     const options = { partial: true };
-    expect(await stream.read(input, options)).toEqual(await comark().read(input, options));
+    const blocks = await stream.read(input, options);
+    expect(blocks).toEqual(await comark().read(input, options));
+    for (const block of blocks) freeze(block.children);
   }
 });
 
