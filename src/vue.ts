@@ -65,7 +65,7 @@ function runtimeType(atom: AtomView): PropType<unknown> | null {
     return [Boolean, atom.of ? runtimeType(view(atom.of)) : String] as PropType<unknown>;
   }
   if (atom.type === "table") return atom.rest ? Object : Array;
-  return ATOM_TYPES[atom.type] ?? Object;
+  return Object.hasOwn(ATOM_TYPES, atom.type) ? (ATOM_TYPES[atom.type] ?? Object) : Object;
 }
 
 /**
