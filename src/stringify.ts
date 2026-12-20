@@ -369,21 +369,13 @@ function target(url: unknown, title: unknown, scope: Scope): string {
   return cellBars(result, scope);
 }
 
-// The attributes of a component and, for a fence, its `---` block of YAML props: the place sites
-// give a list or an object. An inline component has no such block, so there they stay JSON. A
-// `:name` attribute is a binding and holds its path or JSON as written.
 function attributes(node: Element, fence: boolean): [inline: string, yaml: string] {
-  const attrs = node[1];
   const parts: string[] = [];
   const lines: string[] = [];
-  for (const key in attrs) {
-    if (key === "$" || !Object.hasOwn(attrs, key)) continue;
-    const value = attrs[key];
-    if (value === undefined) continue;
-    // A leading `:` is Comark's raw binding; its value is held under the bare name.
+  for (const [key, value] of Object.entries(node[1])) {
+    if (key === "$" || value === undefined) continue;
     const name = key.replace(/^:/, "");
     const bound = key.startsWith(":");
-    // Comark reads a bare `key` as the binding `:key="true"`.
     if (bound && value === "true") parts.push(name);
     else if (bound && typeof value === "string") parts.push(binding(key, value));
     else if (fence && typeof value === "object" && value !== null)
@@ -397,9 +389,7 @@ function attributes(node: Element, fence: boolean): [inline: string, yaml: strin
     ) {
       const quote = value.includes('"') ? "'" : '"';
       parts.push(`${name}=${quote}${value}${quote}`);
-    }
-    // A `:` attribute holds JSON, the one form that carries a number, `false`, a list or any string.
-    else parts.push(binding(`:${name}`, JSON.stringify(value)));
+    } else parts.push(binding(`:${name}`, JSON.stringify(value)));
   }
   return [
     parts.length > 0 ? `{${parts.join(" ")}}` : "",
@@ -407,8 +397,7 @@ function attributes(node: Element, fence: boolean): [inline: string, yaml: strin
   ];
 }
 
-// Comark keeps backslashes in quoted values. After a backslash it checks the character
-// two places ahead for the closing quote, then resumes scanning at the next character.
+// Comark keeps backslashes in quoted values and jumps two characters ahead after each backslash.
 function escapesClosingQuote(value: string): boolean {
   if (!value.endsWith("\\")) return false;
   for (let i = value.indexOf("\\"); i !== -1; i = value.indexOf("\\", i + 3)) {
@@ -418,12 +407,11 @@ function escapesClosingQuote(value: string): boolean {
 }
 
 function binding(key: string, value: string): string {
-  return UNQUOTED_DOUBLE.test(value)
-    ? `${key}='${value.replace(SINGLE_QUOTE_GLOBAL, "\\u0027")}'`
+  return /["\n\\]/.test(value)
+    ? `${key}='${value.replaceAll("'", "\\u0027")}'`
     : `${key}="${value}"`;
 }
 
-// What follows a key or a `-`: a scalar on the same line, a list or an object on the lines below.
 function yaml(value: unknown, indent: string): string {
   const entries = Array.isArray(value)
     ? value.map((item) => ["-", item] as const)
@@ -436,13 +424,11 @@ function yaml(value: unknown, indent: string): string {
   return entries
     .map(([lead, item]) => {
       const below = yaml(item, `${indent}  `);
-      // The first key of an item sits beside its dash.
       return `\n${indent}${lead}${lead === "-" ? below.replace(/^\n */, " ") : below}`;
     })
     .join("");
 }
 
-// JSON is YAML, so every value has a form. A word that YAML cannot take for anything else is bare.
 function yamlScalar(value: unknown): string {
   const bare =
     typeof value === "string" &&
@@ -451,91 +437,55 @@ function yamlScalar(value: unknown): string {
   return bare ? value : (JSON.stringify(value) ?? "null");
 }
 
-// `attrs` is open to any value; what is written as text has to be a string.
 function string(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
 function longestRun(value: string, char: string): number {
-  let longest = 0;
-  let current = 0;
-  for (const c of value) {
-    current = c === char ? current + 1 : 0;
-    longest = Math.max(longest, current);
-  }
-  return longest;
+  return Math.max(0, ...(value.match(new RegExp(`${char}+`, "g")) ?? []).map((r) => r.length));
 }
 
 const NEWLINE_GLOBAL = /\n/g;
-const UNQUOTED_DOUBLE = /["\n\\]/;
-const SINGLE_QUOTE_GLOBAL = /'/g;
-const NEEDS_INLINE_ESCAPE = /[\n\\*`[\]<~|{_&:@]|www\./i;
-const NEEDS_LINE_START = /^\s*(?:[#>:+-=]|\d+[.)](?:\s|$))/;
-const TRAILING_SPACES_NL = / +\n/g;
-const SPECIAL_INLINE = /[\\*`[\]<~|{]/g;
-const SPECIAL_INLINE_PLAIN = /[\\*`[\]<~|]/g;
-const ESCAPED_FOOTNOTE = /\\\[(\^[\w-]+)\\\](?!\()/g;
 const LOOSE_UNDERSCORE = /(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu;
 const HTML_ENTITY = /&(?=#?\w+;)/g;
-const INLINE_COMPONENT = /(?<![\p{L}\p{N}:]):(?=[A-Za-z])/gu;
-const PROTOCOL_COLON = /\b(https?):(?=\/\/)/gi;
-const BARE_WWW = /\bwww\.(?=\S)/gi;
-const EMAIL_AT = /(?<=\w)@(?=\w)/g;
-const LINE_PREFIX_MARK = /^(\s*)([#>:])/;
-const LINE_LIST_MARK = /^(\s*)([+-])(?=\s|$)/;
-const LINE_ORDERED_MARK = /^(\s*\d+)([.)])(?=\s|$)/;
-const LINE_SETEXT_MARK = /^(\s*)([=-])(?=[=\s-]*$)/;
 
 function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean): string {
   if (value === "") return "";
-  if (!NEEDS_INLINE_ESCAPE.test(value)) {
-    return atStart && NEEDS_LINE_START.test(value) ? escapeLineStart(value, atEnd) : value;
-  }
-  let text = value;
-  if (text.includes("\n")) text = text.replace(TRAILING_SPACES_NL, "\n");
-  // `{` opens attributes and a binding in Comark alone.
-  text = text.replace(plain ? SPECIAL_INLINE_PLAIN : SPECIAL_INLINE, "\\$&");
-  // A footnote, which Comark would read as a span: `[^1]` and the `[^1]:` of its definition.
-  if (plain && text.includes("[^")) text = text.replace(ESCAPED_FOOTNOTE, "[$1]");
-  if (text.includes("_")) text = text.replace(LOOSE_UNDERSCORE, "\\_");
-  if (text.includes("&")) text = text.replace(HTML_ENTITY, "\\&");
-  if (text.includes(":")) {
-    text = text.replace(INLINE_COMPONENT, "\\:").replace(PROTOCOL_COLON, "$1\\:");
-  }
-  if (text.includes(".")) text = text.replace(BARE_WWW, "www\\.");
-  if (text.includes("@")) text = text.replace(EMAIL_AT, "\\@");
-  if (!text.includes("\n")) {
-    return atStart && NEEDS_LINE_START.test(text) ? escapeLineStart(text, atEnd) : text;
-  }
+  let text = value
+    .replace(/ +\n/g, "\n")
+    .replace(plain ? /[\\*`[\]<~|]/g : /[\\*`[\]<~|{]/g, "\\$&");
+  if (plain) text = text.replace(/\\\[(\^[\w-]+)\\\](?!\()/g, "[$1]");
+  text = text
+    .replace(LOOSE_UNDERSCORE, "\\_")
+    .replace(HTML_ENTITY, "\\&")
+    .replace(/(?<![\p{L}\p{N}:]):(?=[A-Za-z])/gu, "\\:")
+    .replace(/\b(https?):(?=\/\/)/gi, "$1\\:")
+    .replace(/\bwww\.(?=\S)/gi, "www\\.")
+    .replace(/(?<=\w)@(?=\w)/g, "\\@");
   const lines = text.split("\n");
   return lines
-    .map((line, index) => {
-      const last = index === lines.length - 1;
-      return (index > 0 || atStart) && NEEDS_LINE_START.test(line)
-        ? escapeLineStart(line, !last || atEnd)
-        : line;
-    })
+    .map((line, i) =>
+      i > 0 || atStart ? escapeLineStart(line, i < lines.length - 1 || atEnd) : line,
+    )
     .join("\n");
 }
 
-// Comark keeps an image's text as it is in the source, backslashes included, so this escapes
-// only what CommonMark would read as a mark.
 function escapeAlt(value: string, scope: Scope): string {
   const marks = scope.cell && !scope.plain ? /[*`[\]<]/g : /[\\*`[\]<]/g;
-  const alt = value
-    .replace(marks, "\\$&")
-    .replace(LOOSE_UNDERSCORE, "\\_")
-    .replace(HTML_ENTITY, "\\&")
-    .replace(NEWLINE_GLOBAL, " ");
-  return cellBars(alt, scope);
+  return cellBars(
+    value
+      .replace(marks, "\\$&")
+      .replace(LOOSE_UNDERSCORE, "\\_")
+      .replace(HTML_ENTITY, "\\&")
+      .replace(NEWLINE_GLOBAL, " "),
+    scope,
+  );
 }
 
-// What would open a heading, a quote, a list, a fence or a setext underline at the start of a line.
 function escapeLineStart(line: string, whole: boolean): string {
-  let out = line
-    .replace(LINE_PREFIX_MARK, "$1\\$2")
-    .replace(LINE_LIST_MARK, "$1\\$2")
-    .replace(LINE_ORDERED_MARK, "$1\\$2");
-  if (whole) out = out.replace(LINE_SETEXT_MARK, "$1\\$2");
-  return out;
+  const out = line
+    .replace(/^(\s*)([#>:])/, "$1\\$2")
+    .replace(/^(\s*)([+-])(?=\s|$)/, "$1\\$2")
+    .replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2");
+  return whole ? out.replace(/^(\s*)([=-])(?=[=\s-]*$)/, "$1\\$2") : out;
 }
