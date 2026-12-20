@@ -136,6 +136,7 @@ function readIn(
 ): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
   const source = isRecord(input) ? input : undefined;
   const props = entriesOf(source?.props);
+  // SAFETY: Only list items and nested blocks reuse children from a tree checked by soundNodes.
   const children: Node[] =
     schema.type !== "block"
       ? []
