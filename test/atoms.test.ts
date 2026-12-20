@@ -49,3 +49,14 @@ test("an array cannot repeat an atom that takes all matching nodes", () => {
   expect(() => m.array(m.array(m.code()))).toThrow(TypeError);
   expect(() => m.array(m.array(m.string()))).toThrow(TypeError);
 });
+
+test("array issues fall back to the block line when an item has no line", () => {
+  const value = m.array(m.pipe(m.heading(m.text()), m.maxWords(2)));
+  const result = m.safeParse(m.block("demo", { fragments: { value } }), {
+    name: "demo",
+    props: {},
+    line: 1,
+    children: [["h2", {}, "The first day"], ["h2", { $: { start: 9 } }, "Day two"]],
+  });
+  expect(result.issues).toMatchObject([{ path: ["value", 0], line: 1 }]);
+});

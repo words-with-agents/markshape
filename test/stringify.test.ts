@@ -213,3 +213,8 @@ test("a bar in inline code in a cell is escaped", () => {
 
   expect(written).toContain("`a\\|b`");
 });
+
+test("code fences handle many separate backtick runs", () => {
+  const value = "`x".repeat(200_000) + "```";
+  expect(stringify([["pre", {}, ["code", {}, value]]])).toBe(["````", value, "````"].join("\n"));
+});

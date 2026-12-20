@@ -97,3 +97,13 @@ test("every fragment atom writes a node that reads back", () => {
     ].join("\n"),
   );
 });
+
+test("writes fixed columns with distinct keys that differ only in case", () => {
+  const Card = m.block("card", {
+    fragments: { rows: m.table({ ID: m.text(), id: m.text() }) },
+  });
+
+  expect(m.write(Card, { rows: [{ ID: "first", id: "second" }] })).toMatch(
+    /\|\s*first\s*\|\s*second\s*\|/,
+  );
+});

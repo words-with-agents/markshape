@@ -863,9 +863,7 @@ function matches(atom: AtomView, node: Node, exact: boolean): boolean {
 function readEvery(item: AtomView, nodes: readonly Node[], place: Place, emit: Emit): Read {
   const kept: unknown[] = [];
   let whole = true;
-  for (let index = 0; index < nodes.length; index++) {
-    const node = nodes[index];
-    if (!node) continue;
+  for (const [index, node] of nodes.entries()) {
     const inner: Place = {
       path: [...place.path, index],
       words: `${place.words} item ${index + 1}`,
