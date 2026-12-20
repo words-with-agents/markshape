@@ -109,7 +109,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "code": {
       // SAFETY: `typeOf` gives `code` to an element only, never to a string or a comment.
       const { lang, meta, value } = codeOf(node as Element);
-      const fence = "`".repeat(Math.max(3, longestRun(value, "`") + 1));
+      const fence = "`".repeat(Math.max(3, longestBacktickRun(value) + 1));
       const info = [lang, meta].filter(Boolean).join(" ");
       return `${fence}${info}\n${value}\n${fence}`;
     }
@@ -441,8 +441,10 @@ function string(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function longestRun(value: string, char: string): number {
-  return Math.max(0, ...(value.match(new RegExp(`${char}+`, "g")) ?? []).map((r) => r.length));
+function longestBacktickRun(value: string): number {
+  let longest = 0;
+  for (const [run] of value.matchAll(/`+/g)) longest = Math.max(longest, run.length);
+  return longest;
 }
 
 const NEWLINE_GLOBAL = /\n/g;
@@ -452,7 +454,7 @@ const HTML_ENTITY = /&(?=#?\w+;)/g;
 function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean): string {
   if (value === "") return "";
   let text = value
-    .replace(/ +\n/g, "\n")
+    .replace(/(?<! ) +\n/g, "\n")
     .replace(plain ? /[\\*`[\]<~|]/g : /[\\*`[\]<~|{]/g, "\\$&");
   if (plain) text = text.replace(/\\\[(\^[\w-]+)\\\](?!\()/g, "[$1]");
   text = text
