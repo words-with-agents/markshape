@@ -4,9 +4,9 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parse, stringify as stringifyYaml } from "yaml";
-import { defined, isRecord } from "./attrs.ts";
-import { childrenOf, withoutNotes } from "./nodes.ts";
+import { defined, isRecord, own } from "./attrs.ts";
 import { richProps, type BlockSchema } from "./model.ts";
+import { childrenOf, lineNumbers, taskItem, withoutNotes } from "./nodes.ts";
 import { stringifyPlain } from "./stringify.ts";
 import type { Adapter, Block, Element, Node } from "./types.ts";
 
@@ -32,6 +32,17 @@ export interface MarkdownAdapter extends Adapter {
 }
 
 const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
+// Text after the marker on its own line is the first line of the alert, as in Comark.
+const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n?/i;
+const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
+const SIMPLE_TAGS: Record<string, string> = {
+  paragraph: "p",
+  strong: "strong",
+  emphasis: "em",
+  delete: "del",
+  thematicBreak: "hr",
+  break: "br",
+};
 
 // mdast-util-gfm also links URLs it finds in text nodes after parsing, escaped ones included.
 // The syntax extension already links the bare ones, and `stringify` relies on the escape.
@@ -57,9 +68,8 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
   return {
     name: "markdown",
     read(source, options) {
-      const file = options?.file;
+      const { file, whole: page } = options ?? {};
       // A whole-file schema names the block it reads.
-      const page = options?.whole;
       const name = page?.name ?? given;
       const schemas = page ? [page, ...(options?.blocks ?? [])] : options?.blocks;
       const frontMatter = FRONT_MATTER.exec(source);
@@ -67,8 +77,6 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
       // Lines count from the top of the file, front matter included.
       const offset = frontMatter ? frontMatter[0].split("\n").length - 1 : 0;
       const children = fromMdast(parseMdast(body), { offset });
-      const origin = file === undefined ? {} : { file };
-
       const yaml: unknown = frontMatter?.[1] ? parse(frontMatter[1]) : undefined;
       // Front matter that is a list or one value names no prop.
       const props = isRecord(yaml) ? yaml : {};
@@ -77,22 +85,20 @@ export function markdown(options: MarkdownOptions): MarkdownAdapter {
         if (typeof value !== "string") continue;
         const [first, ...rest] = fromMdast(parseMdast(value));
         // One line of Markdown is one paragraph. Anything else stays the text it was written as.
-        if (typeof first !== "string" && first?.[0] === "p" && rest.length === 0)
+        if (typeof first !== "string" && first?.[0] === "p" && rest.length === 0) {
           props[key] = childrenOf(first).map(withoutNotes);
+        }
       }
-      return [{ name, props, children, ...origin, line: 1 }];
+      return [{ name, props, children, ...(file !== undefined && { file }), line: 1 }];
     },
     write(block) {
       const body = `${stringifyPlain(block.children)}\n`;
-      if (Object.keys(block.props).length === 0) return body;
-      return `---\n${stringifyYaml(block.props)}---\n\n${body}`;
+      return Object.keys(block.props).length === 0
+        ? body
+        : `---\n${stringifyYaml(block.props)}---\n\n${body}`;
     },
   };
 }
-
-// Text after the marker on its own line is the first line of the alert, as in Comark.
-const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n?/i;
-const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
 
 interface Context {
   defs: Map<string, Definition>;
@@ -123,90 +129,73 @@ function convert(parent: Parent, context: Context): Node[] {
 
 function convertOne(node: MdastNodes, context: Context): Node[] {
   const start = (node.position?.start.line ?? 1) + context.offset;
-  const element = (tag: string, attrs: Record<string, unknown>, ...children: Node[]): Element => [
+  const note = { $: { start } };
+  const el = (tag: string, attrs: Record<string, unknown>, ...kids: Node[]): Element => [
     tag,
-    { ...attrs, $: { start } },
-    ...children,
+    { ...attrs, ...note },
+    ...kids,
   ];
-  const children = (): Node[] => ("children" in node ? convert(node, context) : []);
+  const kids = (): Node[] => ("children" in node ? convert(node, context) : []);
+  const simple = own(SIMPLE_TAGS, node.type);
+  if (simple) return [el(simple, {}, ...kids())];
   switch (node.type) {
     case "heading": {
-      const inline = children();
+      const inline = kids();
       const last = inline.at(-1);
       // The ` {#id}` that VitePress and others end a heading with is its anchor, not its text.
       const anchor = typeof last === "string" ? HEADING_ID.exec(last) : null;
-      if (typeof last !== "string" || !anchor) return [element(`h${node.depth}`, {}, ...inline)];
+      if (typeof last !== "string" || !anchor) return [el(`h${node.depth}`, {}, ...inline)];
       const text = last.slice(0, anchor.index);
       return [
-        element(
-          `h${node.depth}`,
-          { id: anchor[1] },
-          ...inline.slice(0, -1),
-          ...(text ? [text] : []),
-        ),
+        el(`h${node.depth}`, { id: anchor[1] }, ...inline.slice(0, -1), ...(text ? [text] : [])),
       ];
     }
-    case "paragraph":
-      return [element("p", {}, ...children())];
     case "list": {
       const tasks = node.children.some((item) => typeof item.checked === "boolean");
       return [
-        element(
+        el(
           node.ordered ? "ol" : "ul",
           {
             ...(node.ordered &&
-              node.start !== 1 &&
-              node.start != null && { start: String(node.start) }),
+              node.start != null &&
+              node.start !== 1 && { start: String(node.start) }),
             ...(tasks && { class: "contains-task-list" }),
           },
-          ...children(),
+          ...kids(),
         ),
       ];
     }
-    case "listItem": {
-      const blocks = children();
-      if (typeof node.checked !== "boolean") return [element("li", {}, ...blocks)];
-      const box = element("input", {
-        class: "task-list-item-checkbox",
-        type: "checkbox",
-        ":disabled": "true",
-        ...(node.checked && { ":checked": "true" }),
-      });
-      // The checkbox opens the first paragraph, and the text after it keeps its space.
-      const [first, ...rest] = blocks;
-      if (typeof first === "string" || first?.[0] !== "p") {
-        return [element("li", { class: "task-list-item" }, element("p", {}, box), ...blocks)];
-      }
-      const [text, ...inline] = childrenOf(first);
-      const label =
-        typeof text === "string" ? [` ${text}`, ...inline] : [" ", ...childrenOf(first)];
-      return [element("li", { class: "task-list-item" }, ["p", first[1], box, ...label], ...rest)];
-    }
-    case "table": {
-      const [head, ...body] = node.children.map((row, index) => {
-        const cells = row.children.map((cell, column) => {
-          const align = node.align?.[column];
-          return [
-            index === 0 ? "th" : "td",
-            {
-              ...(align && { style: `text-align:${align}` }),
-              $: { start: (cell.position?.start.line ?? 1) + context.offset },
-            },
-            ...convert(cell, context),
-          ] satisfies Element;
-        });
-        return [
-          "tr",
-          { $: { start: (row.position?.start.line ?? 1) + context.offset } },
-          ...cells,
-        ] satisfies Element;
-      });
+    case "listItem":
       return [
-        element(
+        typeof node.checked === "boolean"
+          ? taskItem(node.checked, kids(), note)
+          : el("li", {}, ...kids()),
+      ];
+    case "table": {
+      const [head, ...body] = node.children.map(
+        (row, index) =>
+          [
+            "tr",
+            { $: { start: (row.position?.start.line ?? 1) + context.offset } },
+            ...row.children.map((cell, column): Element => {
+              const align = node.align?.[column];
+              return [
+                index === 0 ? "th" : "td",
+                {
+                  ...(align && { style: `text-align:${align}` }),
+                  $: { start: (cell.position?.start.line ?? 1) + context.offset },
+                },
+                ...convert(cell, context),
+              ];
+            }),
+          ] satisfies Element,
+      );
+      return [
+        el(
           "table",
           {},
-          ...(head ? [element("thead", {}, head)] : []),
-          ...(body.length > 0 ? [element("tbody", {}, ...body)] : []),
+          ...(head ? [el("thead", {}, head)] : []),
+          ...(body.length > 0 ? [el("tbody", {}, ...body)] : []),
         ),
       ];
     }
@@ -215,70 +204,58 @@ function convertOne(node: MdastNodes, context: Context): Node[] {
       const [, lang, brace = ""] = /^([^{]*)(\{.*)?$/s.exec(node.lang ?? "") ?? [];
       const meta = [brace, node.meta].filter(Boolean).join(" ");
       return [
-        element(
+        el(
           "pre",
           codeAttrs(lang, meta),
-          element("code", lang ? { class: `language-${lang}` } : {}, node.value),
+          el("code", lang ? { class: `language-${lang}` } : {}, node.value),
         ),
       ];
     }
     case "blockquote": {
       // `> [!NOTE]` opens a GitHub alert: the quote is named by its kind, without the marker line.
-      const blocks = children();
+      const blocks = kids();
       const [paragraph, ...rest] = blocks;
       const [first, ...lead] = paragraph === undefined ? [] : childrenOf(paragraph);
       const kind = typeof first === "string" ? ALERT.exec(first) : null;
       if (
-        paragraph === undefined ||
+        !paragraph ||
         typeof paragraph === "string" ||
         paragraph[0] !== "p" ||
         typeof first !== "string" ||
         !kind
       ) {
-        return [element("blockquote", {}, ...blocks)];
+        return [el("blockquote", {}, ...blocks)];
       }
       const value = first.slice(kind[0].length);
       const head: Node[] =
         value || lead.length > 0 ? [["p", paragraph[1], ...(value ? [value] : []), ...lead]] : [];
-      return [element("blockquote", { as: kind[1]?.toLowerCase() }, ...head, ...rest)];
+      return [el("blockquote", { as: kind[1]?.toLowerCase() }, ...head, ...rest)];
     }
-    case "thematicBreak":
-      return [element("hr", {})];
     case "html":
       return [[null, { $: { html: 1, start } }, node.value]];
     case "text":
       return [node.value];
-    case "strong":
-      return [element("strong", {}, ...children())];
-    case "emphasis":
-      return [element("em", {}, ...children())];
-    case "delete":
-      return [element("del", {}, ...children())];
     case "inlineCode":
-      return [element("code", {}, node.value)];
-    case "break":
-      return [element("br", {})];
+      return [el("code", {}, node.value)];
     case "link":
-      return [element("a", defined({ href: node.url, title: node.title }), ...children())];
-    case "image":
-      return [element("img", defined({ src: node.url, alt: node.alt ?? "", title: node.title }))];
     case "linkReference": {
-      const target = context.defs.get(node.identifier);
-      return [element("a", defined({ href: target?.url, title: target?.title }), ...children())];
+      const target = node.type === "link" ? node : context.defs.get(node.identifier);
+      return [el("a", defined({ href: target?.url, title: target?.title }), ...kids())];
     }
+    case "image":
     case "imageReference": {
-      const target = context.defs.get(node.identifier);
-      return [
-        element("img", defined({ src: target?.url, alt: node.alt ?? "", title: target?.title })),
-      ];
+      const target = node.type === "image" ? node : context.defs.get(node.identifier);
+      return [el("img", defined({ src: target?.url, alt: node.alt ?? "", title: target?.title }))];
     }
     // Comark reads no footnotes, so a note stays in the text as it was written.
     case "footnoteReference":
       return [`[^${node.label ?? node.identifier}]`];
     case "footnoteDefinition": {
-      const [first, ...rest] = children();
-      const lead = `[^${node.label ?? node.identifier}]: `;
-      return [element("p", {}, lead, ...(first === undefined ? [] : childrenOf(first))), ...rest];
+      const [first, ...rest] = kids();
+      return [
+        el("p", {}, `[^${node.label ?? node.identifier}]: `, ...(first ? childrenOf(first) : [])),
+        ...rest,
+      ];
     }
     // A definition is folded into the links that use it.
     default:
@@ -288,8 +265,7 @@ function convertOne(node: MdastNodes, context: Context): Node[] {
 
 /** The `pre` attributes Comark gives an info string: `ts [file.ts] {1-2} rest`. */
 function codeAttrs(lang: string | null | undefined, meta: string | null | undefined) {
-  const attrs: Record<string, unknown> = {};
-  if (lang) attrs.language = lang;
+  const attrs: Record<string, unknown> = lang ? { language: lang } : {};
   let rest = (meta ?? "").trim();
   for (;;) {
     const lines = /^\{([\d,\s-]+)\}/.exec(rest);
@@ -301,13 +277,4 @@ function codeAttrs(lang: string | null | undefined, meta: string | null | undefi
   }
   if (rest) attrs.meta = rest;
   return attrs;
-}
-
-// `1,3-4` as `[1, 3, 4]`.
-function lineNumbers(spans: string): number[] {
-  return spans.split(",").flatMap((span) => {
-    const [start = Number.NaN, end = start] = span.split("-").map(Number);
-    if (!Number.isInteger(start) || !Number.isInteger(end)) return [];
-    return Array.from({ length: Math.max(end - start + 1, 0) }, (_, index) => start + index);
-  });
 }

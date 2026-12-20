@@ -1,55 +1,49 @@
 // The reading table over Comark's tree: what kind a tag is, the inline content of a node, and the
 // notes markshape keeps beside it. Nothing here changes a node it did not build.
-import { isRecord } from "./attrs.ts";
+import { isRecord, own, tryJson } from "./attrs.ts";
 import type { Block, Comment, Element, Node, NodeType } from "./types.ts";
 
-const HTML_KINDS = new Map<string, NodeType>(
-  Object.entries({
-    h1: "heading",
-    h2: "heading",
-    h3: "heading",
-    h4: "heading",
-    h5: "heading",
-    h6: "heading",
-    p: "paragraph",
-    ul: "list",
-    ol: "list",
-    li: "item",
-    table: "table",
-    thead: "table",
-    tbody: "table",
-    tfoot: "table",
-    tr: "row",
-    th: "cell",
-    td: "cell",
-    pre: "code",
-    blockquote: "quote",
-    hr: "rule",
-    strong: "strong",
-    em: "emphasis",
-    del: "delete",
-    code: "inlineCode",
-    br: "break",
-    a: "link",
-    img: "image",
-  } satisfies Record<string, NodeType>),
+const HTML_KINDS: Record<string, NodeType> = Object.fromEntries(
+  (
+    [
+      ["heading", "h1 h2 h3 h4 h5 h6"],
+      ["paragraph", "p"],
+      ["list", "ul ol"],
+      ["item", "li"],
+      ["table", "table thead tbody tfoot"],
+      ["row", "tr"],
+      ["cell", "th td"],
+      ["code", "pre"],
+      ["quote", "blockquote"],
+      ["rule", "hr"],
+      ["strong", "strong"],
+      ["emphasis", "em"],
+      ["delete", "del"],
+      ["inlineCode", "code"],
+      ["break", "br"],
+      ["link", "a"],
+      ["image", "img"],
+    ] as const
+  ).flatMap(([kind, tags]) => tags.split(" ").map((tag) => [tag, kind])),
 );
 
 // Tags that sit inside a sentence. An unknown tag is a component, which is a block unless it stands
 // in a paragraph.
 const PHRASING = new Set(["strong", "em", "del", "code", "a", "img", "br", "span", "input"]);
-
 const EMPTY_NODES: readonly Node[] = [];
 const SLOT_NAME = /^[\w-]+$/;
+const TAG = /<!--[\s\S]*?-->|<[^>]*>/g;
+const CODE_LINES = /(?:^|\s)\{(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)\}/;
+const CODE_FILENAME = /\[([^[\]]+)\]/;
+const CODE_STEPS = /\[\[.*\]\]/;
+const CODE_TITLE = /(?:^|\s)(?:title|filename)=(["'])(.*?)\1/;
 
 export function isElement(node: Node): node is Element {
   return typeof node !== "string" && node[0] !== null;
 }
 
 export function childrenOf(node: Node): readonly Node[] {
-  if (typeof node === "string" || node[0] === null) return EMPTY_NODES;
-  const [, , ...children] = node;
-  return children;
+  return typeof node === "string" || node[0] === null ? EMPTY_NODES : (node.slice(2) as Node[]);
 }
 
 /**
@@ -60,7 +54,7 @@ export function typeOf(node: Node): NodeType {
   if (typeof node === "string") return "text";
   if (node[0] === null || node[1].$?.html) return "html";
   if (node[0] === "blockquote" && node[1].as !== undefined) return "block";
-  return HTML_KINDS.get(node[0]) ?? "block";
+  return own(HTML_KINDS, node[0]) ?? "block";
 }
 
 // A node that sits inside a sentence: text, a comment, a mark, a link, or HTML that is not a block.
@@ -71,8 +65,7 @@ export function isInline(node: Node): boolean {
 
 /** The 1-based line a node starts on, when its reader had one. Comark's own `$.line` is the end line. */
 export function lineOf(node: Node): number | undefined {
-  if (typeof node === "string") return undefined;
-  const start = node[1].$?.start;
+  const start = typeof node === "string" ? undefined : node[1].$?.start;
   return typeof start === "number" ? start : undefined;
 }
 
@@ -81,10 +74,11 @@ export function lineOf(node: Node): number | undefined {
  * other attribute. A name `#` cannot write is the name of no slot.
  */
 export function slotOf(node: Node | undefined): string | undefined {
-  if (node === undefined || typeof node === "string" || node[0] !== "template") return undefined;
+  if (!node || typeof node === "string" || node[0] !== "template") return undefined;
   const { $: _notes, name, ...rest } = node[1];
-  if (Object.keys(rest).length > 0) return undefined;
-  return typeof name === "string" && SLOT_NAME.test(name) ? name : undefined;
+  return Object.keys(rest).length === 0 && typeof name === "string" && SLOT_NAME.test(name)
+    ? name
+    : undefined;
 }
 
 /** The node of the slot `#name`, which holds `children`. */
@@ -92,23 +86,54 @@ export function slotNode(name: string, children: Node[]): Element {
   return ["template", { name }, ...children];
 }
 
+/** The rows of a table in order, whether `thead` and `tbody` hold them or the table does. */
+export function rowsOf(node: Node): Node[] {
+  return childrenOf(node).flatMap((child) => (typeOf(child) === "row" ? [child] : rowsOf(child)));
+}
+
+/** `1,3-4` as `[1, 3, 4]`. */
+export function lineNumbers(spans: string): number[] {
+  return spans.split(",").flatMap((span) => {
+    const [start = Number.NaN, end = start] = span.split("-").map(Number);
+    return Number.isInteger(start) && Number.isInteger(end)
+      ? Array.from({ length: Math.max(end - start + 1, 0) }, (_, index) => start + index)
+      : [];
+  });
+}
+
+// Comark's task item: the checkbox opens the paragraph, and the text keeps its leading space.
+export function taskItem(checked: boolean, blocks: Node[], note?: Element[1]): Element {
+  const box: Element = [
+    "input",
+    {
+      class: "task-list-item-checkbox",
+      type: "checkbox",
+      ":disabled": "true",
+      ...(checked && { ":checked": "true" }),
+      ...note,
+    },
+  ];
+  const [first, ...rest] = blocks;
+  if (first === undefined || typeof first === "string" || first[0] !== "p") {
+    return ["li", { class: "task-list-item", ...note }, ["p", { ...note }, box], ...blocks];
+  }
+  const [text, ...inline] = childrenOf(first);
+  const label = typeof text === "string" ? [` ${text}`, ...inline] : [" ", ...childrenOf(first)];
+  return ["li", { class: "task-list-item", ...note }, ["p", first[1], box, ...label], ...rest];
+}
+
 /** The text a reader sees, marks and HTML tags dropped. An image gives its alt text. */
 export function plainText(nodes: readonly Node[]): string {
   let out = "";
   for (const node of nodes) {
     if (typeof node === "string") out += node;
-    else if (node[0] === null) out += node[1].$?.html ? node[2].replace(TAG, breakOrNothing) : "";
+    else if (node[0] === null)
+      out += node[1].$?.html ? node[2].replace(TAG, (tag) => (/^<br\b/i.test(tag) ? " " : "")) : "";
     else if (node[0] === "br") out += " ";
     else if (node[0] === "img") out += typeof node[1].alt === "string" ? node[1].alt : "";
     else if (node[0] !== "input") out += plainText(childrenOf(node));
   }
   return out;
-}
-
-const TAG = /<!--[\s\S]*?-->|<[^>]*>/g;
-
-function breakOrNothing(tag: string): string {
-  return /^<br\b/i.test(tag) ? " " : "";
 }
 
 // A task item's checkbox: the first inline node of its paragraph, or of the item itself.
@@ -127,27 +152,24 @@ function isCheckbox(node: Node | undefined): node is Element {
 export function inlineOf(node: Node): readonly Node[] {
   const children = childrenOf(node);
   if (children.length === 0) return EMPTY_NODES;
-  const inline = typeOf(node) === "item" ? itemInline(children) : children;
+  let inline = children;
+  if (typeOf(node) === "item") {
+    // Only the first paragraph is the item's text: a second one is beside it, as a nested list is.
+    const out: Node[] = [];
+    let first = true;
+    for (const child of children) {
+      if (typeOf(child) === "paragraph") {
+        if (first) out.push(...childrenOf(child));
+        first = false;
+      } else if (isInline(child)) out.push(child);
+    }
+    inline = out;
+  }
   if (!isCheckbox(inline[0])) return inline;
   const [, next, ...rest] = inline;
   if (typeof next !== "string") return inline.slice(1);
   const label = next.trimStart();
   return label === "" ? rest : [label, ...rest];
-}
-
-// Only the first paragraph is the item's text: a second one is beside it, as a nested list is.
-function itemInline(children: readonly Node[]): readonly Node[] {
-  const out: Node[] = [];
-  let first = true;
-  for (const child of children) {
-    if (typeOf(child) === "paragraph") {
-      if (first) out.push(...childrenOf(child));
-      first = false;
-    } else if (isInline(child)) {
-      out.push(child);
-    }
-  }
-  return out;
 }
 
 /**
@@ -165,12 +187,11 @@ export function blockChildren(children: readonly Node[]): Node[] {
     run = [];
   };
   for (const child of children) {
-    if (isInline(child)) {
-      run.push(child);
-      continue;
+    if (isInline(child)) run.push(child);
+    else {
+      flush();
+      out.push(child);
     }
-    flush();
-    out.push(child);
   }
   flush();
   return out;
@@ -187,26 +208,23 @@ export function besideText(item: Node): Node[] {
 export function tidyInline(nodes: readonly Node[]): Node[] {
   const out: Node[] = [];
   for (const node of nodes) {
-    const last = out.at(-1);
-    if (typeof node === "string" && typeof last === "string") out[out.length - 1] = last + node;
+    const prev = out.at(-1);
+    if (typeof node === "string" && typeof prev === "string") out[out.length - 1] = prev + node;
     else out.push(node);
   }
-  const first = out[0];
-  if (typeof first === "string") out[0] = first.trimStart();
-  const end = out.at(-1);
-  if (typeof end === "string") out[out.length - 1] = end.trimEnd();
+  if (typeof out[0] === "string") out[0] = out[0].trimStart();
+  const last = out.at(-1);
+  if (typeof last === "string") out[out.length - 1] = last.trimEnd();
   return out.filter((node) => node !== "");
 }
 
 /** The same node without the `$` notes a reader adds, for a value that is data and not a position. */
 export function withoutNotes(node: Node): Node {
   if (typeof node === "string") return node;
-  if (!isElement(node)) {
-    const [, { $: _notes, ...attrs }, text] = node;
-    return [null, attrs, text];
-  }
-  const [tag, { $: _notes, ...attrs }, ...children] = node;
-  return [tag, attrs, ...children.map(withoutNotes)];
+  const { $: _notes, ...attrs } = node[1];
+  return isElement(node)
+    ? [node[0], attrs, ...childrenOf(node).map(withoutNotes)]
+    : [null, attrs, node[2]];
 }
 
 export function countWords(text: string): number {
@@ -224,9 +242,7 @@ export function soundNodes(value: unknown): Node[] {
       // SAFETY: indices `0..i-1` already passed `soundNode` unchanged.
       out ??= value.slice(0, i) as Node[];
       if (node !== undefined) out.push(node);
-    } else {
-      out?.push(node);
-    }
+    } else out?.push(node);
   }
   // SAFETY: every element was verified by `soundNode` to be a sound `Node`.
   return out ?? (value as Node[]);
@@ -263,7 +279,7 @@ export function registerBlock(element: Element, block: Block): void {
 
 /** The block a reader made of an element. An element it did not read, or one built by hand, has none. */
 export function blockOf(element: Node): Block | undefined {
-  return typeof element === "string" || element[0] === null ? undefined : blocks.get(element);
+  return isElement(element) ? blocks.get(element) : undefined;
 }
 
 /**
@@ -277,12 +293,14 @@ export function componentOf(element: Element): Block {
   const props: Record<string, unknown> = {};
   const unbound: Record<string, string> = {};
   // An alert's `as` is its name, not a prop.
-  const attrs = alertOf(element) === undefined ? Object.entries(element[1]) : [];
-  for (const [key, value] of attrs) {
+  for (const [key, value] of alertOf(element) === undefined ? Object.entries(element[1]) : []) {
     if (key === "$") continue;
     if (!key.startsWith(":") || typeof value !== "string") props[key.replace(/^:/, "")] = value;
-    else if (isJson(value)) props[key.slice(1)] = JSON.parse(value);
-    else unbound[key.slice(1)] = value;
+    else {
+      const parsed = tryJson(value);
+      if (parsed !== undefined) props[key.slice(1)] = parsed;
+      else unbound[key.slice(1)] = value;
+    }
   }
   return {
     name: element[0],
@@ -290,15 +308,6 @@ export function componentOf(element: Element): Block {
     children: [...childrenOf(element)],
     ...(Object.keys(unbound).length > 0 && { unbound }),
   };
-}
-
-function isJson(value: string): boolean {
-  try {
-    JSON.parse(value);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** The text of everything inside, as a highlighter's spans hold the lines of a code block. */
@@ -325,14 +334,20 @@ export function codeOf(pre: Element): CodeRead {
   const attrs = pre[1];
   const rest = typeof attrs.meta === "string" ? attrs.meta : undefined;
   const given = Array.isArray(attrs.highlights)
-    ? attrs.highlights.filter((line) => typeof line === "number")
+    ? attrs.highlights.filter((line): line is number => typeof line === "number")
     : undefined;
   // Comark leaves `{1,3}` in the meta when a `title="…"` comes first, so the lines are read from
   // there and the meta stays as written.
-  const highlights = given ?? linesIn(rest);
+  const lineSpec = rest === undefined ? undefined : CODE_LINES.exec(rest)?.[1];
+  const highlights = given ?? (lineSpec === undefined ? undefined : lineNumbers(lineSpec));
   const written = typeof attrs.filename === "string" ? attrs.filename : undefined;
   // Comark takes the outer brackets of React's `[[1, 4, "x"]]` steps for a file name.
-  const filename = written?.startsWith("[") ? undefined : (written ?? fileIn(rest));
+  const filename = written?.startsWith("[")
+    ? undefined
+    : (written ??
+      (rest !== undefined
+        ? (CODE_FILENAME.exec(rest.replace(CODE_STEPS, ""))?.[1] ?? CODE_TITLE.exec(rest)?.[2])
+        : undefined));
   // Comark splits the info string into a filename, highlighted lines and the rest.
   const meta = [
     written !== undefined && `[${written}]`,
@@ -350,31 +365,9 @@ export function codeOf(pre: Element): CodeRead {
   };
 }
 
-// A file named after a word of the info string, as `pm [src/a.ts]`, or by `title="a.ts"` as Fumadocs
-// writes it. `[[1, 4, "x"]]` marks steps in React's docs and names no file.
-function fileIn(rest: string | undefined): string | undefined {
-  if (rest === undefined) return undefined;
-  return CODE_FILENAME.exec(rest.replace(CODE_STEPS, ""))?.[1] ?? CODE_TITLE.exec(rest)?.[2];
-}
-
-// The lines of a `{1,3-4}` in the info string, each as a number.
-function linesIn(rest: string | undefined): number[] | undefined {
-  const spec = rest === undefined ? undefined : CODE_LINES.exec(rest)?.[1];
-  if (spec === undefined) return undefined;
-  return spec.split(",").flatMap((part) => {
-    const [start = 0, end = start] = part.split("-").map(Number);
-    return Array.from({ length: Math.max(end - start + 1, 0) }, (_, i) => start + i);
-  });
-}
-
-const CODE_LINES = /(?:^|\s)\{(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)\}/;
-const CODE_FILENAME = /\[([^[\]]+)\]/;
-const CODE_STEPS = /\[\[.*\]\]/;
-const CODE_TITLE = /(?:^|\s)(?:title|filename)=(["'])(.*?)\1/;
-
 // `[1, 3, 4]` back to `1,3-4`.
 function ranges(lines: readonly number[]): string {
-  const spans: [start: number, end: number][] = [];
+  const spans: [number, number][] = [];
   for (const line of lines) {
     const last = spans.at(-1);
     if (last && last[1] + 1 === line) last[1] = line;
@@ -385,8 +378,9 @@ function ranges(lines: readonly number[]): string {
 
 /** The kind of an alert, as in `> [!NOTE]`: the `as` of a `blockquote`. */
 export function alertOf(node: Node): string | undefined {
-  if (typeof node === "string" || node[0] !== "blockquote") return undefined;
-  return typeof node[1].as === "string" ? node[1].as : undefined;
+  return typeof node !== "string" && node[0] === "blockquote" && typeof node[1].as === "string"
+    ? node[1].as
+    : undefined;
 }
 
 /** Whether a task item is checked: its checkbox's `:checked`. An item with no checkbox gives `undefined`. */
@@ -395,6 +389,5 @@ export function checkedOf(item: Node): boolean | undefined {
   const first = children[0];
   const inline =
     first !== undefined && typeOf(first) === "paragraph" ? childrenOf(first) : children;
-  const box = inline[0];
-  return isCheckbox(box) ? box[1][":checked"] === "true" : undefined;
+  return isCheckbox(inline[0]) ? inline[0][1][":checked"] === "true" : undefined;
 }

@@ -2,16 +2,28 @@
 
 const EMPTY_MAP: ReadonlyMap<string, unknown> = new Map();
 
+export const UNREADABLE = Symbol("unreadable");
+
+/** Own property lookup that never falls back to `Object.prototype`. */
+export function own<T>(
+  record: Readonly<Record<string, T>> | undefined,
+  key: string,
+): T | undefined {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
 /** Parsers say "none" with `null` or `undefined`; the node model leaves the key out. */
 export function defined(attrs: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key in attrs) {
-    if (Object.hasOwn(attrs, key)) {
-      const value = attrs[key];
-      if (value != null) out[key] = value;
-    }
+  return Object.fromEntries(Object.entries(attrs).filter(([, value]) => value != null));
+}
+
+/** Parses JSON, returning `undefined` on syntax errors (valid JSON never parses to `undefined`). */
+export function tryJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
-  return out;
 }
 
 /**
@@ -19,36 +31,26 @@ export function defined(attrs: Record<string, unknown>): Record<string, unknown>
  * value that is no record gives none.
  */
 export function entriesOf(value: unknown): ReadonlyMap<string, unknown> {
-  if (value === undefined || value === null || !isRecord(value)) return EMPTY_MAP;
+  if (!isRecord(value)) return EMPTY_MAP;
+  const out = new Map<string, unknown>();
   try {
-    let out: Map<string, unknown> | undefined;
-    for (const key in value) {
-      if (Object.hasOwn(value, key)) {
-        out ??= new Map();
-        out.set(key, value[key]);
-      }
-    }
-    return out ?? EMPTY_MAP;
+    for (const [key, val] of Object.entries(value)) out.set(key, val);
+    return out.size ? out : EMPTY_MAP;
   } catch {
     // A throwing getter or proxy: fall back to reading each key individually so sound keys stay.
   }
-  const out = new Map<string, unknown>();
   try {
-    for (const key of Object.keys(value)) out.set(key, peek(value, key));
+    for (const key of Object.keys(value)) {
+      try {
+        out.set(key, Reflect.get(value, key));
+      } catch {
+        out.set(key, UNREADABLE);
+      }
+    }
   } catch {
     // A proxy that refuses to list its keys has none to read.
   }
-  return out.size === 0 ? EMPTY_MAP : out;
-}
-
-export const UNREADABLE = Symbol("unreadable");
-
-function peek(record: Record<string, unknown>, key: string): unknown {
-  try {
-    return Reflect.get(record, key);
-  } catch {
-    return UNREADABLE;
-  }
+  return out.size ? out : EMPTY_MAP;
 }
 
 /** Props are a plain object; YAML and a hand-built node can hold anything else. */

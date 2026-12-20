@@ -11,6 +11,7 @@ import {
   deepText,
   inlineOf,
   isInline,
+  rowsOf,
   slotOf,
   typeOf,
 } from "./nodes.ts";
@@ -38,6 +39,25 @@ interface Scope {
   cell?: boolean;
 }
 
+// The first line of a GitHub alert, as `escape` leaves it. Comark reads the marker as the quote's
+// kind and drops it from the text, so only a plain file keeps it unescaped.
+const ALERT = /^\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\](?=\n|$)/i;
+const ALERT_KINDS = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
+const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr"]);
+const ALIGN = /text-align:\s*(left|right|center)/;
+const ALIGN_MARKS: Record<string, string> = { left: ":--", right: "--:", center: ":-:" };
+const LOOSE_UNDERSCORE = /(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu;
+const HTML_ENTITY = /&(?=#?\w+;)/g;
+
+const str = (value: unknown): string => (typeof value === "string" ? value : "");
+const cellBars = (value: string, scope: Scope): string =>
+  scope.cell ? value.replaceAll("|", "\\|") : value;
+const quoted = (lines: string): string =>
+  lines
+    .split("\n")
+    .map((line) => (line ? `> ${line}` : ">"))
+    .join("\n");
+
 function flow(nodes: Nodes, scope: Scope): string {
   const chunks: string[] = [];
   let run: Node[] = [];
@@ -56,29 +76,20 @@ function flow(nodes: Nodes, scope: Scope): string {
     if (run.length > 0) flush();
     // Two lists in a row with the same marker read back as one list.
     const type = typeOf(node);
-    bullet = type === "list" || type === "item" ? marker(node, bullet) : "";
+    bullet =
+      type === "list" || type === "item"
+        ? node[0] === "ol"
+          ? bullet === "."
+            ? ")"
+            : "."
+          : bullet === "-"
+            ? "*"
+            : "-"
+        : "";
     chunks.push(block(node, scope, bullet));
   }
   if (run.length > 0) flush();
   return chunks.join("\n\n");
-}
-
-// The first line of a GitHub alert, as `escape` leaves it. Comark reads the marker as the quote's
-// kind and drops it from the text, so only a plain file keeps it unescaped.
-const ALERT = /^\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\](?=\n|$)/i;
-
-const ALERT_KINDS = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
-
-function marker(node: Node, previous: string): string {
-  if (node[0] === "ol") return previous === "." ? ")" : ".";
-  return previous === "-" ? "*" : "-";
-}
-
-function quoted(lines: string): string {
-  return lines
-    .split("\n")
-    .map((line) => (line ? `> ${line}` : ">"))
-    .join("\n");
 }
 
 function block(node: Node, scope: Scope, bullet: string): string {
@@ -89,7 +100,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
       // A closing run of `#` is dropped by a parser unless it is escaped.
       const text = inline(children, scope, false).replace(/\n/g, " ").replace(/#+$/, "\\$&");
       // Comark reads the attributes of a heading; a plain file only knows `{#id}`.
-      const id = scope.plain ? string(node[1].id) : "";
+      const id = scope.plain ? str(node[1].id) : "";
       const attrs = scope.plain ? "" : markAttributes(node, []);
       return `${"#".repeat(Number(node[0]?.slice(1)))} ${text}${id && ` {#${id}}`}${attrs}`.trimEnd();
     }
@@ -109,9 +120,9 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "code": {
       // SAFETY: `typeOf` gives `code` to an element only, never to a string or a comment.
       const { lang, meta, value } = codeOf(node as Element);
-      const fence = "`".repeat(Math.max(3, longestRun(value, "`") + 1));
-      const info = [lang, meta].filter(Boolean).join(" ");
-      return `${fence}${info}\n${value}\n${fence}`;
+      const longest = Math.max(0, ...(value.match(/`+/g) ?? []).map((run) => run.length));
+      const fence = "`".repeat(Math.max(3, longest + 1));
+      return `${fence}${[lang, meta].filter(Boolean).join(" ")}\n${value}\n${fence}`;
     }
     case "quote": {
       const body = flow(children, scope);
@@ -123,24 +134,20 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "block": {
       // SAFETY: `typeOf` gives `block` to an element only.
       const element = node as Element;
+      const keepFence =
+        alertOf(element) !== undefined ||
+        (ALERT_KINDS.has(element[0].toUpperCase()) && scope.plain) ||
+        attributes(element, true)[1] !== "";
       // `:badge[x]` alone reads as the component with its text; a fence would add a paragraph.
-      const lone = children.length > 0 && children.every(isInline) && !isPlainBlock(element, scope);
-      return lone ? inline([node], scope) : component(element, scope);
+      return children.length > 0 && children.every(isInline) && !keepFence
+        ? inline([node], scope)
+        : component(element, scope);
     }
     case "cell":
       return cellText(node, scope);
     default:
       return inline([node], scope);
   }
-}
-
-// A fence the writer must keep: an alert, or a component whose props need the YAML block.
-function isPlainBlock(node: Element, scope: Scope): boolean {
-  return (
-    alertOf(node) !== undefined ||
-    (ALERT_KINDS.has(node[0].toUpperCase()) && scope.plain) ||
-    attributes(node, true)[1] !== ""
-  );
 }
 
 function component(node: Element, scope: Scope): string {
@@ -182,9 +189,9 @@ function item(node: Node, scope: Scope, bullet: string, number: number): string 
   let previous: Node | undefined;
   for (const child of children) {
     // A list right under its paragraph keeps the list tight.
-    const tight =
-      previous !== undefined && typeOf(previous) === "paragraph" && typeOf(child) === "list";
-    if (previous) body += tight ? "\n" : "\n\n";
+    if (previous) {
+      body += typeOf(previous) === "paragraph" && typeOf(child) === "list" ? "\n" : "\n\n";
+    }
     body += flow([child], scope);
     previous = child;
   }
@@ -192,24 +199,11 @@ function item(node: Node, scope: Scope, bullet: string, number: number): string 
   return `${mark} ${task}${body}`.replace(/\n(?=[^\n])/g, `\n${indent}`).trimEnd();
 }
 
-// The rows of a table, in a `thead` and a `tbody` or beside each other.
-function rowsOf(node: Node): Node[] {
-  return childrenOf(node).flatMap((child) => (child[0] === "tr" ? [child] : rowsOf(child)));
-}
-
-const ALIGN = /text-align:\s*(left|right|center)/;
-
 function table(rows: Nodes, scope: Scope): string {
   const header = rows[0] ? childrenOf(rows[0]) : [];
   const rule = header.map((cell) => {
-    const align = typeof cell !== "string" ? ALIGN.exec(string(cell[1].style))?.[1] : undefined;
-    return align === "left"
-      ? ":--"
-      : align === "right"
-        ? "--:"
-        : align === "center"
-          ? ":-:"
-          : "---";
+    const align = typeof cell !== "string" ? ALIGN.exec(str(cell[1].style))?.[1] : undefined;
+    return (align && ALIGN_MARKS[align]) || "---";
   });
   const line = (cells: Nodes): string =>
     cells.length === 0 ? "|  |" : `| ${cells.map((cell) => cellText(cell, scope)).join(" | ")} |`;
@@ -220,10 +214,6 @@ function table(rows: Nodes, scope: Scope): string {
   ].join("\n");
 }
 
-function cellBars(value: string, scope: Scope): string {
-  return scope.cell ? value.replaceAll("|", "\\|") : value;
-}
-
 function cellText(cell: Node, scope: Scope): string {
   const children = childrenOf(cell);
   if (children.length === 0) return "";
@@ -232,17 +222,17 @@ function cellText(cell: Node, scope: Scope): string {
     children.length === 1 && typeof only === "string"
       ? escape(only, false, true, scope.plain)
       : inline(children, { ...scope, cell: true }, false);
-  return text.replace(NEWLINE_GLOBAL, " ");
+  return text.replaceAll("\n", " ");
 }
 
 // `lineStart` is false where the text follows a marker on its line, such as a heading's `#`.
 function inline(nodes: Nodes, scope: Scope, lineStart = true, parent?: Node): string {
   let out = "";
-  for (let index = 0; index < nodes.length; index++) {
-    const node = nodes[index];
-    if (node === undefined) continue;
-    const atStart = out === "" ? lineStart : out.endsWith("\n");
-    out += phrase(node, scope, atStart, parent, nodes[index + 1]);
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node !== undefined) {
+      out += phrase(node, scope, out === "" ? lineStart : out.endsWith("\n"), parent, nodes[i + 1]);
+    }
   }
   return out;
 }
@@ -253,7 +243,12 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
   const attrs = node[1];
   switch (typeOf(node)) {
     case "strong":
-      return wrap("**", inline(children, scope, false, node), mark(node, scope, []));
+    case "delete":
+      return wrap(
+        typeOf(node) === "strong" ? "**" : "~~",
+        inline(children, scope, false, node),
+        mark(node, scope, []),
+      );
     case "emphasis": {
       // `***a***` reads back as emphasis around strong, whichever was outside.
       const besideStrong =
@@ -267,8 +262,6 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
         mark(node, scope, []),
       );
     }
-    case "delete":
-      return wrap("~~", inline(children, scope, false, node), mark(node, scope, []));
     case "inlineCode": {
       const value = cellBars(deepText(children), scope);
       // The shortest run the value does not hold. Comark takes a line that starts with three
@@ -284,7 +277,7 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
     case "link":
       return `[${inline(children, scope, false, node)}](${target(attrs.href, attrs.title, scope)})${mark(node, scope, ["href", "title"])}`;
     case "image":
-      return `![${escapeAlt(string(attrs.alt), scope)}](${target(attrs.src, attrs.title, scope)})${mark(node, scope, ["src", "alt", "title"])}`;
+      return `![${escapeAlt(str(attrs.alt), scope)}](${target(attrs.src, attrs.title, scope)})${mark(node, scope, ["src", "alt", "title"])}`;
     case "break":
       return "\\\n";
     case "html":
@@ -295,15 +288,14 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
       // SAFETY: `typeOf` gives `block` to an element only.
       const props = cellBars(attributes(node as Element, false)[0], scope);
       // Comark's span is `[text]{attrs}`; `:span[text]` reads back as a block of its own.
-      if (node[0] === "span") return `[${content}]${props || "{}"}`;
-      return `:${node[0]}${content && `[${content}]`}${props}`;
+      return node[0] === "span"
+        ? `[${content}]${props || "{}"}`
+        : `:${node[0]}${content && `[${content}]`}${props}`;
     }
     default:
       return block(node, scope, "-");
   }
 }
-
-const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr"]);
 
 // Raw HTML as it was written: a source kept whole, or an element put back as its tag. A comment
 // that is no HTML source is `<!-- … -->`. This is what a page shows; `htmlSource` is what a file gets.
@@ -314,15 +306,8 @@ export function rawHtml(node: Node): string {
 // The same for a file: the text and the attribute values of an element were unescaped when read,
 // so they are escaped again, and `&lt;script&gt;` does not come back as a live `<script>`.
 function htmlSource(node: Node): string {
-  return html(node, escapeHtml);
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  const map: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+  return html(node, (value) => value.replace(/[&<>"]/g, (ch) => map[ch] ?? ch));
 }
 
 function html(node: Node, escapeValue: (value: string) => string): string {
@@ -330,7 +315,7 @@ function html(node: Node, escapeValue: (value: string) => string): string {
   if (node[0] === null) return node[1].$?.html ? node[2] : `<!--${node[2]}-->`;
   const attrs = Object.entries(node[1])
     .filter(([key, value]) => key !== "$" && value !== undefined && value !== false)
-    .map(([key, value]) => (value === true ? ` ${key}` : ` ${key}="${escapeValue(string(value))}"`))
+    .map(([key, value]) => (value === true ? ` ${key}` : ` ${key}="${escapeValue(str(value))}"`))
     .join("");
   if (VOID.has(node[0])) return `<${node[0]}${attrs}>`;
   const inner = childrenOf(node)
@@ -347,19 +332,18 @@ function wrap(mark: string, content: string, attrs = ""): string {
 
 // Comark's `{#id .class key="value"}` after a heading, a mark, a link or an image. What the syntax
 // of the element itself gives is left out; a plain file has no such syntax.
-function markAttributes(node: Exclude<Node, string>, own: string[]): string {
-  const kept = { ...node[1] };
-  for (const key of own) delete kept[key];
+function markAttributes(node: Exclude<Node, string>, ownKeys: string[]): string {
+  const kept = Object.fromEntries(Object.entries(node[1]).filter(([k]) => !ownKeys.includes(k)));
   const [attrs] = attributes(["mark", kept], false);
   return attrs && ` ${attrs}`;
 }
 
-function mark(node: Exclude<Node, string>, scope: Scope, own: string[]): string {
-  return scope.plain ? "" : cellBars(markAttributes(node, own).trimStart(), scope);
+function mark(node: Exclude<Node, string>, scope: Scope, ownKeys: string[]): string {
+  return scope.plain ? "" : cellBars(markAttributes(node, ownKeys).trimStart(), scope);
 }
 
 function target(url: unknown, title: unknown, scope: Scope): string {
-  const href = scope.cell ? string(url).replaceAll("\\", "\\\\") : string(url);
+  const href = scope.cell ? str(url).replaceAll("\\", "\\\\") : str(url);
   const destination =
     href === "" || /[\s()<>]/.test(href) ? `<${href.replace(/[<>]/g, "\\$&")}>` : href;
   const result =
@@ -373,22 +357,19 @@ function target(url: unknown, title: unknown, scope: Scope): string {
 // give a list or an object. An inline component has no such block, so there they stay JSON. A
 // `:name` attribute is a binding and holds its path or JSON as written.
 function attributes(node: Element, fence: boolean): [inline: string, yaml: string] {
-  const attrs = node[1];
   const parts: string[] = [];
   const lines: string[] = [];
-  for (const key in attrs) {
-    if (key === "$" || !Object.hasOwn(attrs, key)) continue;
-    const value = attrs[key];
-    if (value === undefined) continue;
+  for (const [key, value] of Object.entries(node[1])) {
+    if (key === "$" || value === undefined) continue;
     // A leading `:` is Comark's raw binding; its value is held under the bare name.
     const name = key.replace(/^:/, "");
     const bound = key.startsWith(":");
     // Comark reads a bare `key` as the binding `:key="true"`.
     if (bound && value === "true") parts.push(name);
     else if (bound && typeof value === "string") parts.push(binding(key, value));
-    else if (fence && typeof value === "object" && value !== null)
+    else if (fence && typeof value === "object" && value !== null) {
       lines.push(`${yamlScalar(name)}:${yaml(value, "  ")}`);
-    else if (value === true) parts.push(name);
+    } else if (value === true) parts.push(name);
     else if (
       typeof value === "string" &&
       !value.includes("\n") &&
@@ -397,9 +378,10 @@ function attributes(node: Element, fence: boolean): [inline: string, yaml: strin
     ) {
       const quote = value.includes('"') ? "'" : '"';
       parts.push(`${name}=${quote}${value}${quote}`);
+    } else {
+      // A `:` attribute holds JSON, the one form that carries a number, `false`, a list or any string.
+      parts.push(binding(`:${name}`, JSON.stringify(value)));
     }
-    // A `:` attribute holds JSON, the one form that carries a number, `false`, a list or any string.
-    else parts.push(binding(`:${name}`, JSON.stringify(value)));
   }
   return [
     parts.length > 0 ? `{${parts.join(" ")}}` : "",
@@ -418,8 +400,8 @@ function escapesClosingQuote(value: string): boolean {
 }
 
 function binding(key: string, value: string): string {
-  return UNQUOTED_DOUBLE.test(value)
-    ? `${key}='${value.replace(SINGLE_QUOTE_GLOBAL, "\\u0027")}'`
+  return /["\n\\]/.test(value)
+    ? `${key}='${value.replaceAll("'", "\\u0027")}'`
     : `${key}="${value}"`;
 }
 
@@ -451,70 +433,26 @@ function yamlScalar(value: unknown): string {
   return bare ? value : (JSON.stringify(value) ?? "null");
 }
 
-// `attrs` is open to any value; what is written as text has to be a string.
-function string(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function longestRun(value: string, char: string): number {
-  let longest = 0;
-  let current = 0;
-  for (const c of value) {
-    current = c === char ? current + 1 : 0;
-    longest = Math.max(longest, current);
-  }
-  return longest;
-}
-
-const NEWLINE_GLOBAL = /\n/g;
-const UNQUOTED_DOUBLE = /["\n\\]/;
-const SINGLE_QUOTE_GLOBAL = /'/g;
-const NEEDS_INLINE_ESCAPE = /[\n\\*`[\]<~|{_&:@]|www\./i;
-const NEEDS_LINE_START = /^\s*(?:[#>:+-=]|\d+[.)](?:\s|$))/;
-const TRAILING_SPACES_NL = / +\n/g;
-const SPECIAL_INLINE = /[\\*`[\]<~|{]/g;
-const SPECIAL_INLINE_PLAIN = /[\\*`[\]<~|]/g;
-const ESCAPED_FOOTNOTE = /\\\[(\^[\w-]+)\\\](?!\()/g;
-const LOOSE_UNDERSCORE = /(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu;
-const HTML_ENTITY = /&(?=#?\w+;)/g;
-const INLINE_COMPONENT = /(?<![\p{L}\p{N}:]):(?=[A-Za-z])/gu;
-const PROTOCOL_COLON = /\b(https?):(?=\/\/)/gi;
-const BARE_WWW = /\bwww\.(?=\S)/gi;
-const EMAIL_AT = /(?<=\w)@(?=\w)/g;
-const LINE_PREFIX_MARK = /^(\s*)([#>:])/;
-const LINE_LIST_MARK = /^(\s*)([+-])(?=\s|$)/;
-const LINE_ORDERED_MARK = /^(\s*\d+)([.)])(?=\s|$)/;
-const LINE_SETEXT_MARK = /^(\s*)([=-])(?=[=\s-]*$)/;
-
 function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean): string {
   if (value === "") return "";
-  if (!NEEDS_INLINE_ESCAPE.test(value)) {
-    return atStart && NEEDS_LINE_START.test(value) ? escapeLineStart(value, atEnd) : value;
-  }
-  let text = value;
-  if (text.includes("\n")) text = text.replace(TRAILING_SPACES_NL, "\n");
-  // `{` opens attributes and a binding in Comark alone.
-  text = text.replace(plain ? SPECIAL_INLINE_PLAIN : SPECIAL_INLINE, "\\$&");
+  let text = value
+    .replace(/ +\n/g, "\n")
+    // `{` opens attributes and a binding in Comark alone.
+    .replace(plain ? /[\\*`[\]<~|]/g : /[\\*`[\]<~|{]/g, "\\$&");
   // A footnote, which Comark would read as a span: `[^1]` and the `[^1]:` of its definition.
-  if (plain && text.includes("[^")) text = text.replace(ESCAPED_FOOTNOTE, "[$1]");
-  if (text.includes("_")) text = text.replace(LOOSE_UNDERSCORE, "\\_");
-  if (text.includes("&")) text = text.replace(HTML_ENTITY, "\\&");
-  if (text.includes(":")) {
-    text = text.replace(INLINE_COMPONENT, "\\:").replace(PROTOCOL_COLON, "$1\\:");
-  }
-  if (text.includes(".")) text = text.replace(BARE_WWW, "www\\.");
-  if (text.includes("@")) text = text.replace(EMAIL_AT, "\\@");
-  if (!text.includes("\n")) {
-    return atStart && NEEDS_LINE_START.test(text) ? escapeLineStart(text, atEnd) : text;
-  }
+  if (plain) text = text.replace(/\\\[(\^[\w-]+)\\\](?!\()/g, "[$1]");
+  text = text
+    .replace(LOOSE_UNDERSCORE, "\\_")
+    .replace(HTML_ENTITY, "\\&")
+    .replace(/(?<![\p{L}\p{N}:]):(?=[A-Za-z])/gu, "\\:")
+    .replace(/\b(https?):(?=\/\/)/gi, "$1\\:")
+    .replace(/\bwww\.(?=\S)/gi, "www\\.")
+    .replace(/(?<=\w)@(?=\w)/g, "\\@");
   const lines = text.split("\n");
   return lines
-    .map((line, index) => {
-      const last = index === lines.length - 1;
-      return (index > 0 || atStart) && NEEDS_LINE_START.test(line)
-        ? escapeLineStart(line, !last || atEnd)
-        : line;
-    })
+    .map((line, i) =>
+      i > 0 || atStart ? escapeLineStart(line, i < lines.length - 1 || atEnd) : line,
+    )
     .join("\n");
 }
 
@@ -522,20 +460,21 @@ function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean)
 // only what CommonMark would read as a mark.
 function escapeAlt(value: string, scope: Scope): string {
   const marks = scope.cell && !scope.plain ? /[*`[\]<]/g : /[\\*`[\]<]/g;
-  const alt = value
-    .replace(marks, "\\$&")
-    .replace(LOOSE_UNDERSCORE, "\\_")
-    .replace(HTML_ENTITY, "\\&")
-    .replace(NEWLINE_GLOBAL, " ");
-  return cellBars(alt, scope);
+  return cellBars(
+    value
+      .replace(marks, "\\$&")
+      .replace(LOOSE_UNDERSCORE, "\\_")
+      .replace(HTML_ENTITY, "\\&")
+      .replaceAll("\n", " "),
+    scope,
+  );
 }
 
 // What would open a heading, a quote, a list, a fence or a setext underline at the start of a line.
 function escapeLineStart(line: string, whole: boolean): string {
-  let out = line
-    .replace(LINE_PREFIX_MARK, "$1\\$2")
-    .replace(LINE_LIST_MARK, "$1\\$2")
-    .replace(LINE_ORDERED_MARK, "$1\\$2");
-  if (whole) out = out.replace(LINE_SETEXT_MARK, "$1\\$2");
-  return out;
+  const out = line
+    .replace(/^(\s*)([#>:])/, "$1\\$2")
+    .replace(/^(\s*)([+-])(?=\s|$)/, "$1\\$2")
+    .replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2");
+  return whole ? out.replace(/^(\s*)([=-])(?=[=\s-]*$)/, "$1\\$2") : out;
 }
