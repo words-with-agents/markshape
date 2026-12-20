@@ -6,16 +6,13 @@ navigation.group: Start
 icon: i-lucide-download
 ---
 
-Install the package, write one schema, and check a block that has a mistake. Or paste this prompt into a coding agent:
+Requires Node.js 22.20+ and `comark` `~0.10.1` for the Comark adapter (`vue`, `react` and `svelte` are optional peers). Or paste this prompt into a coding agent:
 
 ```text [Prompt]
 Follow https://markshape.wordswithagents.com/guide/installation to install markshape, write the trail-card schema, check the block with the missing colon and fix it.
 ```
 
-## Before you start
-
-- Node.js 22.20 or later.
-- `comark` 0.10.1 or later, below 0.11, for the Comark adapter. `vue`, `react` and `svelte` are optional peers, needed only for the renderer entry you import.
+## Steps
 
 ::steps
 ### 1. Install markshape
@@ -37,59 +34,37 @@ export const TrailCard = m.block("trail-card", {
   },
   fragments: {
     title: m.heading(),
-    stats: m.pipe(
-      m.list(m.entry({ label: m.text(), value: m.richText() })),
-      m.minLength(1),
-      m.maxLength(4),
-    ),
+    stats: m.pipe(m.list(m.entry({ label: m.text(), value: m.richText() })), m.minLength(1), m.maxLength(4)),
     body: m.richText(),
   },
 });
 export type Trail = m.InferOutput<typeof TrailCard>;
 ```
 
-### 3. Read a block and check it
+### 3. Read and check a block
 
-The second stat has no colon. The Comark adapter reads the fence and `safeParse` checks it.
+The second bullet is missing a colon:
 
 ```ts [check.ts]
 import * as m from "markshape";
 import { comark } from "markshape/comark";
 import { TrailCard } from "./trail-card.ts";
 
-const source = `::trail-card{variant="outline" href="/routes/marmot-ridge"}
-## Marmot Ridge
-
-- Distance: **8** km
-- Climb 320 m
-::`;
-
+const source = '::trail-card{variant="outline" href="/routes/marmot-ridge"}\n## Marmot Ridge\n\n- Distance: **8** km\n- Climb 320 m\n::';
 const [block] = await comark().read(source);
 const result = m.safeParse(TrailCard, block);
-
-console.log(result.success);
-console.log(result.issues);
-console.log(result.output.title, result.output.stats?.length);
+console.log(result.success, result.issues[0]?.message, result.output.title, result.output.stats?.length);
 ```
 
 ```txt [Output]
-false
-[
-  {
-    code: 'entry-separator',
-    message: 'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".',
-    path: [ 'stats', 1 ],
-    block: 'trail-card'
-  }
-]
-Marmot Ridge 1
+false trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m". Marmot Ridge 1
 ```
 
-The title and the first stat are still in `output`, so a page can render what is valid.
+Valid parts (`title` and the first stat) stay in `result.output`.
 
-### 4. Fix it and check again
+### 4. Fix and recheck
 
-Write `- Climb: 320 m` in the source and run the file again. `result.success` is `true`, `result.issues` is empty, and `result.output.stats` has two items.
+Change `- Climb 320 m` to `- Climb: 320 m` and rerun: `result.success` is `true`, `result.issues` is empty, and `result.output.stats` has both items.
 ::
 
 ## Next
