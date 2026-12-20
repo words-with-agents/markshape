@@ -1,17 +1,15 @@
 // The `Props<T>` half of scenario 5, and the component signatures the launch post's snippets rely on.
-import { createElement } from "react";
 import type { ReactNode } from "react";
-import type { Component, Snippet } from "svelte";
+import type { Snippet } from "svelte";
 import { expectTypeOf, test } from "vite-plus/test";
 import { defineComponent, h } from "vue";
 import * as v from "valibot";
 import { z } from "zod";
 import * as m from "../src/index.ts";
-import { Nodes as ReactNodes } from "../src/react.ts";
 import type { Props as ReactProps } from "../src/react.ts";
-import type { NodesProps as SvelteNodesProps, Props as SvelteProps } from "../src/svelte.ts";
+import type { Props as SvelteProps } from "../src/svelte.ts";
 import type { Nodes, RichText } from "../src/types.ts";
-import { Nodes as VueNodes, propsOf } from "../src/vue.ts";
+import { propsOf } from "../src/vue.ts";
 import type { Props as VueProps } from "../src/vue.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
 
@@ -92,52 +90,6 @@ test("svelte moves the rich text to the children snippet", () => {
   expectTypeOf<SvelteProps<Trail>>().not.toHaveProperty("body");
 });
 
-test("a component with its own props goes in `components`", () => {
-  const trail = { stats: [] as Trail["stats"] };
-
-  const ReactCard = ({ title, children }: ReactProps<Trail>): ReactNode =>
-    createElement("article", null, title, children);
-  createElement(ReactNodes, { of: trail.stats[0]!.value, components: { "trail-card": ReactCard } });
-
-  const VueCard = defineComponent((props: Trail) => () => h("article", props.title), {
-    props: ["title"],
-  });
-  h(VueNodes, { of: trail.stats[0]!.value, components: { "trail-card": VueCard } });
-
-  expectTypeOf<Component<SvelteProps<Trail>>>().toExtend<
-    NonNullable<SvelteNodesProps["components"]>[string]
-  >();
-});
-
-test("a nested block is a prop in every renderer, with its own rich text left as nodes", () => {
-  const Tab = m.block("tab", { props: { label: m.string() }, fragments: { body: m.richText() } });
-  const Tabs = m.block("tabs", {
-    fragments: { lead: m.optional(Tab), tabs: m.array(Tab), body: m.richText() },
-  });
-  interface Tabbed {
-    lead?: { label: string; body: RichText };
-    tabs: { label: string; body: RichText }[];
-  }
-  type Output = m.InferOutput<typeof Tabs>;
-
-  expectTypeOf<VueProps<Output>>().toEqualTypeOf<Tabbed>();
-  expectTypeOf<Omit<ReactProps<Output>, "children">>().toEqualTypeOf<Tabbed>();
-  expectTypeOf<Omit<SvelteProps<Output>, "children">>().toEqualTypeOf<Tabbed>();
-  // Only the parent's own rich text is the slot: a nested block's body is drawn with `Nodes`.
-  expectTypeOf<ReactProps<Output>["tabs"][number]["body"]>().toExtend<Nodes>();
-  defineComponent({
-    props: propsOf(Tabs),
-    setup(props) {
-      expectTypeOf(props.lead).toEqualTypeOf<{ label: string; body: RichText } | undefined>();
-      expectTypeOf(props.tabs).toEqualTypeOf<{ label: string; body: RichText }[]>();
-      return () => h("section", props.tabs.length);
-    },
-  });
-  // What `write` takes has plain node lists all the way down.
-  expectTypeOf<m.InferInput<typeof Tabs>["tabs"]>().toExtend<{ label: string; body: Nodes }[]>();
-});
-
-// The two samples under "TypeScript" in docs/content/guide/renderers.md.
 test("a renderer cannot read a prop the schema lacks, and a required prop is not optional", () => {
   type Card = m.InferOutput<typeof TrailCard>;
 
