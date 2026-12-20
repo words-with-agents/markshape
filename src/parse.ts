@@ -794,6 +794,7 @@ function below(
 }
 
 function fixOf(action: ActionView, value: unknown): string {
+  // SAFETY: `regex` and `check` type a fix function for the value of their atom.
   return typeof action.fix === "function" ? action.fix(value as never) : (action.fix ?? "");
 }
 
@@ -811,12 +812,14 @@ function checkCustom(
   value: unknown,
   raw: string | undefined,
 ): Problem[] | undefined {
+  // SAFETY: `pipe` binds the check to the schema that produced this value.
   const result = action.check?.(value as never, {
     ...(raw !== undefined && { raw }),
     ...(reading !== undefined && { file: reading }),
   });
   const found = result === false ? [{}] : Array.isArray(result) ? result : undefined;
   if (!found?.length) return undefined;
+  // SAFETY: `pipe` types the path callback for the same value as the check.
   const path = typeof action.path === "function" ? action.path(value as never) : action.path;
   return found.map((one: CheckIssue): Problem => [
     "check",
@@ -835,12 +838,12 @@ function limitOf(action: ActionView, value: unknown): Problem | undefined {
     case "maxLength": {
       if (typeof value !== "string" && !Array.isArray(value)) return undefined;
       const size = value.length;
+      const minimum = action.type === "minLength";
+      if (minimum ? size >= limit : size <= limit) return undefined;
       const has = `it has ${plural(size, typeof value === "string" ? "character" : "item")}`;
-      if (action.type === "minLength" && size < limit)
-        return ["too-short", `${has} and needs at least ${limit}.`, `Add ${limit - size} more.`];
-      if (action.type === "maxLength" && size > limit)
-        return ["too-long", `${has} and the limit is ${limit}.`, `Remove ${size - limit}.`];
-      return undefined;
+      return minimum
+        ? ["too-short", `${has} and needs at least ${limit}.`, `Add ${limit - size} more.`]
+        : ["too-long", `${has} and the limit is ${limit}.`, `Remove ${size - limit}.`];
     }
     case "maxWords": {
       const words = countWords(typeof value === "string" ? value : plainText(soundNodes(value)));
