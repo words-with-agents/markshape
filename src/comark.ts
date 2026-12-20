@@ -56,7 +56,8 @@ function note(children: readonly Node[]): void {
     const [, attrs, ...inner] = child;
     const written = Object.entries(attrs).filter(([key]) => key !== "$");
     if (written.length > 0 && isComponent(child)) {
-      ((attrs.$ ??= {}) as Record<string, unknown>).written = Object.fromEntries(written);
+      const notes: Record<string, unknown> = (attrs.$ ??= {});
+      notes.written = Object.fromEntries(written);
     }
     note(inner);
   }
@@ -203,7 +204,8 @@ function props(tag: string, attrs: Element[1], data: Data) {
       if (!literal) own(bound, name, value);
     }
   }
-  const noted = entriesOf((attrs.$ as Record<string, unknown> | undefined)?.written);
+  const notes: Record<string, unknown> = attrs.$ ?? {};
+  const noted = entriesOf(notes.written);
   for (const [key, value] of noted) {
     if (Object.hasOwn(attrs, key)) continue;
     if (!key.startsWith(":")) own(refused, key, value);
