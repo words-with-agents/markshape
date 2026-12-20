@@ -42,13 +42,10 @@ export interface ComarkAdapter extends Adapter {
 /** What `:prop="frontmatter.title"` reads from. */
 export type Data = Record<string, unknown>;
 
-// Comark's parser removes a value it refuses before anyone reads the tree, so the attributes of an
-// component are noted first, under the `$` key Comark keeps for its own notes on an element. A user
-// plugin runs before Comark's `security`, which is what removes them.
+// Note component attributes before Comark's security plugin removes unsafe values.
 const noteBindings = /* @__PURE__ */ defineComarkPlugin(() => ({
   name: "markshape-bindings",
   post(state) {
-    // A streaming parse hands back the nodes it read before, which hold their notes already.
     note(state.tree.nodes.slice(state.reusableNodes?.length ?? 0));
   },
 }));
@@ -59,8 +56,7 @@ function note(children: readonly Node[]): void {
     const [, attrs, ...inner] = child;
     const written = Object.entries(attrs).filter(([key]) => key !== "$");
     if (written.length > 0 && isComponent(child)) {
-      const notes: Record<string, unknown> = (attrs.$ ??= {});
-      notes.written = Object.fromEntries(written);
+      ((attrs.$ ??= {}) as Record<string, unknown>).written = Object.fromEntries(written);
     }
     note(inner);
   }
@@ -357,8 +353,6 @@ function sameItems(a: readonly unknown[] | undefined, b: readonly unknown[] | un
   return a?.length === b?.length && a?.every((item, index) => item === b?.[index]) === true;
 }
 
-// Every component element gets its block, read against `data`. A highlighted code block, raw HTML
-// and a mark hold no component, so the walk stops there.
 function register(nodes: readonly Node[], data: Data): void {
   for (const node of nodes) {
     if (!isElement(node) || node[1].$?.html) continue;
@@ -369,7 +363,6 @@ function register(nodes: readonly Node[], data: Data): void {
   }
 }
 
-// A `span` (`[text]{.class}`) and a task checkbox are no component, nor is an alert.
 function isComponent(node: Element): boolean {
   return typeOf(node) === "block" && !["blockquote", "span", "input"].includes(node[0]);
 }
@@ -377,16 +370,16 @@ function isComponent(node: Element): boolean {
 function componentBlock(node: Element, data: Data): Block {
   const [tag, attrs] = node;
   const { read, unbound, refused, bound, written } = props(tag, attrs, data);
-  const left = Object.keys(unbound).length + Object.keys(refused).length > 0;
+  const hasUnbound = Object.keys(unbound).length > 0;
+  const hasRefused = Object.keys(refused).length > 0;
   return {
     name: tag,
     props: read,
     children: childrenOf(node).slice(),
-    ...(Object.keys(unbound).length === 0 ? {} : { unbound }),
-    ...(Object.keys(refused).length === 0 ? {} : { unsafe: refused }),
-    ...(Object.keys(bound).length === 0 ? {} : { bound }),
-    // `props` holds the others in the order they are written, so only these need a note.
-    ...(left ? { written } : {}),
+    ...(hasUnbound && { unbound }),
+    ...(hasRefused && { unsafe: refused }),
+    ...(Object.keys(bound).length > 0 && { bound }),
+    ...((hasUnbound || hasRefused) && { written }),
   };
 }
 
@@ -401,8 +394,6 @@ function collect(nodes: readonly Node[], file: string | undefined, blocks: Block
   }
 }
 
-// Auto-close appends one closer per open fence, and the open fences are the outermost blocks on
-// the way down to the last node.
 function markOpen(nodes: readonly Node[], closing: number): void {
   let open = closing;
   for (let node = nodes.at(-1); node !== undefined && open > 0; node = childrenOf(node).at(-1)) {
@@ -413,80 +404,49 @@ function markOpen(nodes: readonly Node[], closing: number): void {
   }
 }
 
-// The fence closers at the end of a source: lines of colons alone, blank lines aside.
 function closers(source: string): number {
-  let end = source.length;
-  while (end > 0) {
-    const ch = source.charCodeAt(end - 1);
-    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) end--;
-    else break;
-  }
   let count = 0;
-  while (end > 0) {
-    const nl = source.lastIndexOf("\n", end - 1);
-    const line = source.slice(nl + 1, end);
+  for (const line of source.trimEnd().split("\n").reverse()) {
     if (CLOSER_LINE.test(line)) count++;
     else if (line.trim() !== "") break;
-    end = nl;
   }
   return count;
 }
 
-// The props of a block, the bound ones that name nothing in `data`, by the path they gave, the ones
-// Comark refuses, by the value they gave, the ones bound to a path, and every name as written.
-function props(
-  tag: string,
-  attrs: Element[1],
-  data: Data,
-): {
-  read: Record<string, unknown>;
-  unbound: Record<string, string>;
-  refused: Record<string, unknown>;
-  bound: Record<string, string>;
-  written: string[];
-} {
+function props(tag: string, attrs: Element[1], data: Data) {
   const out: Record<string, unknown> = {};
   const unbound: Record<string, string> = {};
   const refused: Record<string, unknown> = {};
   const bound: Record<string, string> = {};
   for (const [key, value] of Object.entries(attrs)) {
     if (key === "$") continue;
-    if (!key.startsWith(":")) own(out, key, value);
-    else if (typeof value !== "string") own(out, key.slice(1), value);
+    if (!key.startsWith(":") || typeof value !== "string") {
+      own(out, key.replace(/^:/, ""), value);
+      continue;
+    }
+    const name = key.slice(1);
+    const { value: read, literal } = readBinding(value, data);
+    if (read === undefined) own(unbound, name, value);
+    else if (unsafe(tag, name, read)) own(refused, name, read);
     else {
-      const name = key.slice(1);
-      const read = binding(value, data);
-      if (read === undefined) own(unbound, name, value);
-      else if (unsafe(tag, name, read)) own(refused, name, read);
-      else {
-        own(out, name, read);
-        if (!isJson(value)) own(bound, name, value);
-      }
+      own(out, name, read);
+      if (!literal) own(bound, name, value);
     }
   }
-  // An attribute noted before Comark's parser removed it: the parser refused it.
-  const notes: Record<string, unknown> = attrs.$ ?? {};
-  const noted = entriesOf(notes.written);
+  const noted = entriesOf((attrs.$ as Record<string, unknown> | undefined)?.written);
   for (const [key, value] of noted) {
     if (Object.hasOwn(attrs, key)) continue;
     if (!key.startsWith(":")) own(refused, key, value);
-    else if (typeof value === "string") own(refused, key.slice(1), binding(value, data) ?? value);
+    else if (typeof value === "string")
+      own(refused, key.slice(1), readBinding(value, data).value ?? value);
   }
-  const written = noted.size > 0 ? [...noted.keys()] : Object.keys(attrs);
-  return { read: out, unbound, refused, bound, written: written.filter((key) => key !== "$") };
+  const written = (noted.size > 0 ? [...noted.keys()] : Object.keys(attrs)).filter(
+    (key) => key !== "$",
+  );
+  return { read: out, unbound, refused, bound, written };
 }
 
-function isJson(value: string): boolean {
-  try {
-    JSON.parse(value);
-    return true;
-  } catch {
-    // Not JSON, so the binding is a path into the data.
-    return false;
-  }
-}
-
-// Assigning `__proto__` would set the prototype and lose the prop, so every key is defined as its own.
+// Define as own property so `__proto__` is kept instead of mutating the prototype.
 function own<V>(record: Record<string, V>, key: string, value: V): void {
   Object.defineProperty(record, key, {
     value,
@@ -496,34 +456,27 @@ function own<V>(record: Record<string, V>, key: string, value: V): void {
   });
 }
 
-// `:count="3"` is the number and a bare `featured` arrives as `:featured="true"`.
-function binding(value: string, data: Data): unknown {
+function readBinding(value: string, data: Data): { value: unknown; literal: boolean } {
   try {
-    return JSON.parse(value);
+    return { value: JSON.parse(value), literal: true };
   } catch {
-    // Not JSON: the binding is a path into the page's data, such as `frontmatter.title`, which
-    // Comark's renderers look up the same way.
+    // Not JSON: resolve as a path into `data`, matching Comark's renderers.
   }
   try {
-    return get(data, value);
+    return { value: get(data, value), literal: false };
   } catch {
-    // A getter on the way threw, so the path gives nothing a block can read.
-    return undefined;
+    return { value: undefined, literal: false };
   }
 }
 
 const NO_DATA = { frontmatter: {}, meta: {}, data: {}, props: {} };
 
-// Comark's renderers leave out a bound value that is unsafe where it lands, such as a `javascript:`
-// `href`. Its own resolver is asked, so the rule is Comark's.
 function unsafe(tag: string, name: string, value: unknown): boolean {
-  // The resolver assigns its result by key, which loses this one; it is no URL prop either.
   if (name === "__proto__") return false;
   try {
     const bound = { [`:${name}`]: typeof value === "string" ? JSON.stringify(value) : value };
     return !Object.hasOwn(resolveAttributes(bound, NO_DATA, { parseJson: true, tag }), name);
   } catch {
-    // A value that cannot be read is kept, and `safeParse` reports it.
     return false;
   }
 }
