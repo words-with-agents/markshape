@@ -34,56 +34,38 @@ export type PropOptions<T> = {
     : { type: PropType<Value<T, K>>; required: true };
 };
 
-/** The constructor Vue checks a value against in development. */
+const ATOM_TYPES: Record<string, PropType<unknown>> = {
+  string: String,
+  picklist: String,
+  text: String,
+  number: Number,
+  boolean: Boolean,
+  richText: Array,
+  list: Array,
+  array: Array,
+  quote: Array,
+};
+
+const JSON_TYPES: Record<string, PropType<unknown>> = {
+  string: String,
+  number: Number,
+  integer: Number,
+  boolean: Boolean,
+  array: Array,
+  object: Object,
+};
+
 function runtimeType(atom: AtomView): PropType<unknown> | null {
-  // A bound prop is what its schema reads, and any value without one.
   if (atom.type === "bound") return atom.of ? runtimeType(view(atom.of)) : null;
   if (atom.part && (atom.type === "heading" || atom.type === "paragraph")) {
     return runtimeType(view(atom.part));
   }
-  switch (atom.type) {
-    case "string":
-    case "picklist":
-    case "text":
-      return String;
-    case "number":
-      return Number;
-    case "boolean":
-      return Boolean;
-    case "flag":
-      // SAFETY: Vue takes a list of constructors, and a flag is `true` or what its schema reads.
-      return [Boolean, atom.of ? runtimeType(view(atom.of)) : String] as PropType<unknown>;
-    case "table":
-      // With free columns a table is `{ headers, rows }`.
-      return atom.rest ? Object : Array;
-    case "richText":
-    case "list":
-    case "array":
-    case "quote":
-      return Array;
-    // An entry, a code block, an image and a link.
-    default:
-      return Object;
+  if (atom.type === "flag") {
+    // SAFETY: Vue takes a list of constructors, and a flag is `true` or what its schema reads.
+    return [Boolean, atom.of ? runtimeType(view(atom.of)) : String] as PropType<unknown>;
   }
-}
-
-/** The constructor for what another library's validator outputs, when its JSON Schema names one type. */
-function describedType(described: Record<string, unknown> | undefined): PropType<unknown> | null {
-  switch (described?.type) {
-    case "string":
-      return String;
-    case "number":
-    case "integer":
-      return Number;
-    case "boolean":
-      return Boolean;
-    case "array":
-      return Array;
-    case "object":
-      return Object;
-    default:
-      return null;
-  }
+  if (atom.type === "table") return atom.rest ? Object : Array;
+  return ATOM_TYPES[atom.type] ?? Object;
 }
 
 /**
@@ -98,15 +80,17 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
   for (const shape of shapes) {
     const fragments = shape.fragments ?? {};
     for (const [name, prop] of Object.entries({ ...shape.props, ...fragments })) {
-      // A validator from another library says what Vue can check only through its JSON Schema.
-      if (isStandardSchema(prop))
-        options[name] = { type: describedType(jsonSchemaOf(prop, "output")) };
-      // Rich text is the slot as a fragment, and a list of nodes as a prop.
-      else if (prop.type !== "richText" || !Object.hasOwn(fragments, name)) {
-        const { fallback, optional } = view(prop);
+      if (isStandardSchema(prop)) {
+        const type = jsonSchemaOf(prop, "output")?.type;
         options[name] = {
-          type: runtimeType(view(prop)),
-          // A key of one variant is not there in another.
+          type:
+            typeof type === "string" && Object.hasOwn(JSON_TYPES, type) ? JSON_TYPES[type] : null,
+        };
+      } else if (prop.type !== "richText" || !Object.hasOwn(fragments, name)) {
+        const atom = view(prop);
+        const { fallback, optional } = atom;
+        options[name] = {
+          type: runtimeType(atom),
           required: !optional && shapes.length === 1,
           // Vue takes a list or an object as a default only from a function.
           ...(fallback !== undefined && {
