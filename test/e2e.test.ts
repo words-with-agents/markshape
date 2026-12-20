@@ -1135,6 +1135,11 @@ test("sections: a schema that names no depth, or a key that is no block, throws 
   expect(() => m.block("steps", { sections: ["steps"], fragments: { steps: m.list() } })).toThrow(
     /lists "steps" in sections, which takes the names of fragments that are a block schema/,
   );
+  expect(() =>
+    m.block("steps", { sections: ["steps"], fragments: { steps: undefined as never } }),
+  ).toThrow(
+    /lists "steps" in sections, which takes the names of fragments that are a block schema/,
+  );
   expect(() => m.block("hero", { slots: ["title"], fragments: { body: m.richText() } })).toThrow(
     /lists "title" in slots/,
   );
