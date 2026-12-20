@@ -1307,149 +1307,85 @@ function rowsOf(table: Node): Node[] {
 
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
   const rows = rowsOf(node);
-  const headerCells = cellsOf(rows[0]);
-  const written: string[] = [];
-  const headers: string[] = [];
-  for (const cell of headerCells) {
-    const text = plainText(inlineOf(cell)).trim();
-    written.push(text);
-    headers.push(text.toLowerCase());
-  }
-
-  const columns: [string, AtomView, number][] = [];
-  const atomColumns = atom.columns;
-  let absentCount = 0;
-  if (atomColumns) {
-    for (const key in atomColumns) {
-      if (!Object.hasOwn(atomColumns, key)) continue;
-      const part = atomColumns[key];
-      if (!part) continue;
-      const viewed = view(part);
-      const index = headers.indexOf(key.toLowerCase());
-      if (index < 0 && !viewed.optional) {
-        absentCount++;
-        emit(
-          "fragment-invalid",
-          at(place, key, `${place.words}, column ${key}`),
-          `the table has no ${quoted(key)} column.`,
-          "Add a column with that header.",
-        );
-      } else {
-        columns.push([key, viewed, index]);
-      }
+  const written = cellsOf(rows[0]).map((cell) => plainText(inlineOf(cell)).trim());
+  const headers = written.map((header) => header.toLowerCase());
+  const columns: { key: string; part: AtomView; index: number; free?: boolean }[] = [];
+  let sound = true;
+  for (const [key, column] of Object.entries(atom.columns ?? {})) {
+    const part = view(column);
+    const index = headers.indexOf(key.toLowerCase());
+    if (index < 0 && !part.optional) {
+      sound = false;
+      emit(
+        "fragment-invalid",
+        at(place, key, `${place.words}, column ${key}`),
+        `the table has no ${quoted(key)} column.`,
+        "Add a column with that header.",
+      );
+    } else {
+      columns.push({ key, part, index });
     }
   }
-  if (absentCount > 0) return undefined;
+  if (!sound) return undefined;
 
-  // The columns no key names. A row keeps them by header, so each needs one of its own.
-  const free = atom.rest ? view(atom.rest) : undefined;
-  const others: [index: number, header: string][] = [];
-  if (free) {
-    const named = columns.length > 0 ? new Set(columns.map(([, , index]) => index)) : undefined;
-    let sound = true;
-    for (let index = 0; index < written.length; index++) {
-      if (named?.has(index)) continue;
-      const header = written[index] ?? "";
-      if (header === "") {
-        emit(
-          "fragment-invalid",
-          at(
-            at(place, "headers", place.words),
-            index,
-            `${place.words}, column ${index + 1}`,
-            rows[0],
-          ),
-          "the column has no header.",
-          "Name it in the first row.",
-        );
-        sound = false;
-      } else if (written.indexOf(header) !== index) {
-        emit(
-          "fragment-invalid",
-          at(
-            at(place, "headers", place.words),
-            index,
-            `${place.words}, column ${index + 1}`,
-            rows[0],
-          ),
-          `the table has two columns named ${quoted(header)}.`,
-          "Give each column its own header.",
-          header,
-        );
-        sound = false;
-      } else {
-        others.push([index, header]);
+  // A row keeps the free columns by header, so each needs one of its own.
+  if (atom.rest) {
+    const part = view(atom.rest);
+    const named = new Set(columns.map(({ index }) => index));
+    for (const [index, key] of written.entries()) {
+      if (named.has(index)) continue;
+      if (key && written.indexOf(key) === index) {
+        columns.push({ key, part, index, free: true });
+        continue;
       }
+      sound = false;
+      emit(
+        "fragment-invalid",
+        at(
+          at(place, "headers", place.words),
+          index,
+          `${place.words}, column ${index + 1}`,
+          rows[0],
+        ),
+        key ? `the table has two columns named ${quoted(key)}.` : "the column has no header.",
+        key ? "Give each column its own header." : "Name it in the first row.",
+        key || undefined,
+      );
     }
     if (!sound) return undefined;
   }
 
   const kept: Record<string, unknown>[] = [];
-  const bodyLength = Math.max(rows.length - 1, 0);
-  let curRowIndex = 0;
-  let curRow: Node | undefined;
-  let curColKey = "";
-  const cellPlace = (): Place => {
-    const rowWords = `${place.words} row ${curRowIndex + 1}`;
-    return {
-      path: [...place.path, curRowIndex, curColKey],
-      words: `${rowWords}, ${curColKey}`,
-      node: place.node,
-      line: (curRow ? lineOf(curRow) : undefined) ?? place.line,
-    };
-  };
-
   for (let r = 1; r < rows.length; r++) {
-    const row = rows[r];
-    if (!row) continue;
-    const rowIndex = r - 1;
-    curRowIndex = rowIndex;
-    curRow = row;
-    const rowCells = cellsOf(row);
+    const row = rows[r]!;
+    const cells = cellsOf(row);
     const out: Record<string, unknown> = {};
+    const rest: Record<string, unknown> = {};
     let valid = true;
-    for (const [key, part, index] of columns) {
-      const cell = index >= 0 ? rowCells[index] : undefined;
-      if (!cell) {
-        if (part.fallback !== undefined) out[key] = part.fallback;
+    for (const { key, part, index, free } of columns) {
+      const cell = cells[index];
+      const inline = cell && inlineOf(cell);
+      const text = inline && (free || part.optional) ? plainText(inline).trim() : undefined;
+      // An empty free cell is a gap. An optional image without alt text still counts as written.
+      if (!inline || (text === "" && (free || part.type !== "image" || !sole(inline, "image")))) {
+        if (!free && part.fallback !== undefined) out[key] = part.fallback;
         continue;
       }
-      const inline = inlineOf(cell);
-      let precomputed: string | undefined;
-      // An optional column with nothing in its cell reads as a column left out of the table.
-      if (part.optional) {
-        precomputed = plainText(inline).trim();
-        // An image with no alt text has no text and is still a cell that was written.
-        if (precomputed === "" && !(part.type === "image" && sole(inline, "image"))) {
-          if (part.fallback !== undefined) out[key] = part.fallback;
-          continue;
-        }
-      }
-      curColKey = key;
-      const value = readPart(part, inline, cellPlace, emit, precomputed);
+      const cellPlace = (): Place => ({
+        path: [...place.path, r - 1, key],
+        words: `${place.words} row ${r}, ${key}`,
+        node: place.node,
+        line: lineOf(row) ?? place.line,
+      });
+      const value = readPart(part, inline, cellPlace, emit, text);
       if (value === undefined) valid = false;
-      else out[key] = value;
+      else (free ? rest : out)[key] = value;
     }
-    if (free) {
-      const rest: Record<string, unknown> = {};
-      for (const [index, header] of others) {
-        const cell = rowCells[index];
-        if (!cell) continue;
-        const inline = inlineOf(cell);
-        const trimmed = plainText(inline).trim();
-        // An empty cell of a free column is a value left out, as in a chart with a gap.
-        if (trimmed === "") continue;
-        curColKey = header;
-        const value = readPart(free, inline, cellPlace, emit, trimmed);
-        if (value === undefined) valid = false;
-        else rest[header] = value;
-      }
-      out.rest = rest;
-    }
+    if (atom.rest) out.rest = rest;
     if (valid) kept.push(out);
   }
-  const whole = kept.length === bodyLength;
-  return free ? { value: { headers: written, rows: kept }, whole } : { value: kept, whole };
+  const whole = kept.length === Math.max(rows.length - 1, 0);
+  return { value: atom.rest ? { headers: written, rows: kept } : kept, whole };
 }
 
 interface FragmentState {
