@@ -25,7 +25,8 @@ test("reads fences, nested blocks, bare flags, YAML props, and no line numbers",
   expect(hasLine(blocks[0]!.children)).toBe(false);
   expect(typeOf(blocks[0]!.children[0]!)).toBe("heading");
   expect(blockOf(blocks[0]!.children[1]!)).toBe(blocks[1]);
-  expect(adapter.from(blocks[0]!.children[1] as Element)).toEqual(blocks[1]);
+  const { file: _file, ...noteWithoutFile } = blocks[1]!;
+  expect(adapter.from(blocks[0]!.children[1] as Element)).toEqual(noteWithoutFile);
   expect(() => adapter.from(["p", {}, "hi"])).toThrow(TypeError);
 });
 

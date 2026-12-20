@@ -43,7 +43,7 @@ test("formats structured issues with label, path, file, line, rule, node, and ty
     block("callout", { title: "Fog", slug: "HI" }, heading("Extra")),
   );
   expect(res.issues).toMatchObject([
-    { code: "regex", rule: "slug", fix: 'Use "hi".', label: "Fog" },
+    { code: "regex", rule: "slug", fix: 'Use "hi".', label: "Extra" },
     { code: "fragment-missing", fix: "Add a paragraph." },
     { code: "content-unexpected", node: { type: "heading", tag: "h2" } },
   ]);

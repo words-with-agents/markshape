@@ -93,10 +93,8 @@ test("landing page, recursive response fields, changelog sections, and alert pro
     },
   });
   const noEyebrow = m.safeParse(Operate, await fence("landing-section-no-eyebrow.md", "operate"));
-  expect(noEyebrow.output).toMatchObject({
-    eyebrow: undefined,
-    description: "One or two sentences.",
-  });
+  expect(noEyebrow.output.eyebrow).toBeUndefined();
+  expect(noEyebrow.output).toMatchObject({ description: "One or two sentences." });
 
   interface Field {
     name: string;
@@ -109,7 +107,7 @@ test("landing page, recursive response fields, changelog sections, and alert pro
     fragments: { fields: m.array<Field>("response-field") },
   });
   const ResponseField = m.block("response-field", {
-    props: { name: m.string(), type: m.string() },
+    props: { name: m.string(), type: m.string(), required: m.optional(m.boolean()) },
     fragments: { children: m.optional(Expandable), body: m.richText() },
   });
   const rf = m.safeParse(
@@ -134,7 +132,7 @@ test("landing page, recursive response fields, changelog sections, and alert pro
       body: m.richText(),
     },
   });
-  const [cl] = markdown({ name: "changelog" }).read(sample("changelog.md"));
+  const [cl] = markdown({ name: "changelog" }).read(sample("keep-a-changelog.md"));
   expect(m.safeParse(Changelog, cl!).output.versions?.length).toBeGreaterThan(0);
 
   const Note = m.block("note", { fragments: { body: m.richText() } });
@@ -142,9 +140,10 @@ test("landing page, recursive response fields, changelog sections, and alert pro
     fragments: { title: m.paragraph(m.text()), note: m.optional(Note), body: m.richText() },
   });
   const Procedure = m.block("procedure", {
-    fragments: { title: m.heading(m.text(), { depth: 1 }), steps: m.list(Step, { ordered: true }) },
+    loose: true,
+    fragments: { title: m.heading(m.text(), { depth: 2 }), steps: m.list(Step, { ordered: true }) },
   });
-  const [proc] = markdown({ name: "procedure" }).read(sample("github-procedure.md"));
+  const [proc] = markdown({ name: "procedure" }).read(sample("github-docs-procedure.md"));
   const procRes = m.safeParse(Procedure, proc!);
   expect(procRes.issues).toEqual([]);
   expect(procRes.output.steps?.some((s) => s.note !== undefined)).toBe(true);

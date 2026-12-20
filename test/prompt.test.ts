@@ -33,7 +33,7 @@ test("prints instructions, limits, Standard Schema props, placeholders, and filt
     },
     fragments: {
       code: m.pipe(m.array(m.code({ lang: "sh" })), m.minLength(2)),
-      links: m.list(m.link()),
+      refs: m.list(m.link()),
     },
   });
   const pagePrompt = m.prompt([Page]);

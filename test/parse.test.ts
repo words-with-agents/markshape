@@ -129,7 +129,8 @@ test("nodesOf tracks claimed nodes, repeated atoms keep sides, and closed richTe
   ];
   const res = m.safeParse(Tabs, { name: "tabs", props: {}, children });
 
-  expect(res.output).toMatchObject({ eyebrow: undefined, title: "Routes", description: "Desc." });
+  expect(res.output.eyebrow).toBeUndefined();
+  expect(res.output).toMatchObject({ title: "Routes", description: "Desc." });
   expect(m.nodesOf(res.output, "title")).toEqual([children[0]]);
   expect(m.nodesOf(res.output.tabs![0]!, "label")).toEqual([childrenOf(tab)[0]]);
   expect(res.issues).toMatchObject([
