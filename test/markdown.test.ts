@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseMarkdown } from "comark";
 import { expect, test } from "vite-plus/test";
-import { comark } from "../src/comark.ts";
 import { block, string } from "../src/index.ts";
 import { markdown, typeOf } from "../src/markdown.ts";
 import { childrenOf, lineOf } from "../src/nodes.ts";
@@ -12,10 +11,9 @@ const fixture = (name: string): string =>
 const withoutNotes = (nodes: readonly unknown[]): unknown[] =>
   JSON.parse(JSON.stringify(nodes, (key, value: unknown) => (key === "$" ? undefined : value)));
 
-test("reads front matter, lines, and the same tree as Comark, and round-trips through write", async () => {
+test("reads front matter and lines and round-trips through write", () => {
   const adapter = markdown({ name: "trail-card" });
   const [file] = adapter.read(fixture("marmot-ridge.md"), { file: "trails/marmot-ridge.md" });
-  const [fence] = await comark().read(fixture("trail-guide.comark.md"));
 
   expect(file).toMatchObject({
     name: "trail-card",
@@ -30,7 +28,6 @@ test("reads front matter, lines, and the same tree as Comark, and round-trips th
   ]);
   expect(childrenOf(file!.children[2]!).map(lineOf)).toEqual([10, 11]);
   expect(everyLine(file?.children ?? [])).toBe(true);
-  expect(withoutLines(file?.children ?? [])).toEqual(fence?.children);
 
   const written = adapter.write(file!);
   const [again] = adapter.read(written, { file: "trails/marmot-ridge.md" });

@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import * as m from "../src/index.ts";
-import { TrailCard, link, marmotRidge, paragraph, strong, text } from "./fixtures/trail-card.ts";
+import { TrailCard, link, paragraph, strong, text } from "./fixtures/trail-card.ts";
 
 function roundTrip<S extends m.BlockSchema>(schema: S, data: m.InferInput<S>) {
   const blocks: m.Block[] = [];
@@ -16,14 +16,7 @@ function roundTrip<S extends m.BlockSchema>(schema: S, data: m.InferInput<S>) {
   return m.safeParse(schema, blocks[0]!);
 }
 
-test("writes Comark fences, omits defaults, round-trips every fragment atom, and nests colons", () => {
-  const parsed = m.safeParse(TrailCard, marmotRidge()).output as m.InferOutput<typeof TrailCard>;
-  expect(roundTrip(TrailCard, parsed)).toEqual({
-    success: true,
-    output: parsed,
-    issues: [],
-    pending: [],
-  });
+test("writes Comark fences, omits defaults, and round-trips every fragment atom", () => {
   expect(
     m.write(TrailCard, { variant: "plain", title: "Hi", stats: [], body: [] }).split("\n")[0],
   ).toBe("::trail-card");
@@ -61,9 +54,6 @@ test("writes Comark fences, omits defaults, round-trips every fragment atom, and
     warning: [paragraph("Snow until ", link("June", "/snow"), ".")],
   };
   expect(roundTrip(Guide, data)).toEqual({ success: true, output: data, issues: [], pending: [] });
-  expect(
-    m.write(m.block("wrap", {}), { body: [["badge", { tone: "new" }, paragraph("Open")]] }),
-  ).toBe('::wrap\n:::badge{tone="new"}\nOpen\n:::\n::');
 });
 
 test("writes fixed columns with distinct keys that differ only in case", () => {

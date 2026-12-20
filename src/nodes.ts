@@ -321,8 +321,11 @@ export function checkedOf(item: Node): boolean | undefined {
 }
 
 /** The rows of a table in order, whether `thead` and `tbody` hold them or the table does. */
-export function rowsOf(node: Node): Node[] {
-  return childrenOf(node).flatMap((child) => (typeOf(child) === "row" ? [child] : rowsOf(child)));
+export function rowsOf(node: Node, depth = Infinity): Node[] {
+  return childrenOf(node).flatMap((child) => {
+    if (typeOf(child) === "row") return [child];
+    return depth > 1 ? rowsOf(child, depth - 1) : [];
+  });
 }
 
 /** `1,3-4` as `[1, 3, 4]`. */

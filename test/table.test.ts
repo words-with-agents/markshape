@@ -95,3 +95,19 @@ test("a rule on an item gives one issue per bad one", () => {
   ]);
   expect(told.output.steps).toEqual(["one"]);
 });
+
+test("parsing ignores rows nested below a table section", () => {
+  const result = m.safeParse(Chart, {
+    name: "chart",
+    props: {},
+    children: [
+      [
+        "table",
+        {},
+        ["tr", {}, ["th", {}, "day"]],
+        ["tbody", {}, ["tr", {}, ["td", {}, "Mon"]], ["div", {}, ["tr", {}, ["td", {}, "Tue"]]]],
+      ],
+    ],
+  });
+  expect(result.output.data?.rows).toEqual([{ day: "Mon", rest: {} }]);
+});

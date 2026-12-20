@@ -1,5 +1,3 @@
-// `safeParse`: reads a block against its schema. It never throws, and it keeps every value that is
-// valid, so a page still renders what it can.
 import {
   at,
   blockName,
@@ -122,89 +120,77 @@ export function readBlock(
   const outer = reading;
   if (isRecord(input) && typeof input.file === "string") reading = input.file;
   try {
-    return within(schema, () => readIn(schema, input, partial, trustedChildren, tag));
+    return within(schema, () => {
+      const source = isRecord(input) ? input : undefined;
+      const props = entriesOf(source?.props);
+      // SAFETY: Only list items and nested blocks reuse children from a tree checked by soundNodes.
+      const children: Node[] =
+        schema.type !== "block"
+          ? []
+          : trustedChildren && Array.isArray(source?.children)
+            ? (source.children as Node[])
+            : soundNodes(source?.children);
+
+      let cachedContext: Context | undefined;
+      const getContext = (): Context =>
+        (cachedContext ??= {
+          name: schema.name,
+          label: labelOf(
+            schema.type === "block" ? children : soundNodes(source?.children),
+            props.get("title"),
+          ),
+          file: typeof source?.file === "string" ? source.file : undefined,
+          line: typeof source?.line === "number" ? source.line : undefined,
+        });
+
+      const issues: Issue[] = [];
+      const pending: string[] = [];
+      const output: Record<string, unknown> = tag === undefined ? {} : { block: tag };
+      const emit: Emit = (code, place, problem, fix, received, more) => {
+        issues.push(issue(getContext(), code, resolvePlace(place), problem, fix, received, more));
+      };
+      const shape = pickShape(schema, props, children, partial, pending, emit);
+      if (shape) {
+        readProps(
+          shape,
+          {
+            props,
+            unbound: entriesOf(source?.unbound),
+            unsafe: entriesOf(source?.unsafe),
+            bound: entriesOf(source?.bound),
+            written: Array.isArray(source?.written) ? source.written.map(String) : undefined,
+          },
+          output,
+          partial,
+          pending,
+          emit,
+        );
+        if (schema.type === "block") {
+          readFragments(
+            shape,
+            children,
+            output,
+            partial,
+            () => pending,
+            getContext,
+            () => issues,
+          );
+        }
+        if (issues.length > 0) {
+          const ownRefused = new Set<unknown>();
+          for (const found of issues) {
+            if (deep.has(found)) nestedRefused.add(output);
+            else ownRefused.add(found.path[0]);
+          }
+          if (ownRefused.size > 0) refused.set(output, ownRefused);
+        }
+        if (pending.length === 0) runChecks(schema, shape, output, emit);
+      }
+      return { output, issues, pending };
+    });
   } finally {
     reading = outer;
   }
-}
-
-function readIn(
-  schema: BlockSchema,
-  input: unknown,
-  partial: boolean,
-  trustedChildren: boolean,
-  tag: string | undefined,
-): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
-  const source = isRecord(input) ? input : undefined;
-  const props = entriesOf(source?.props);
-  // SAFETY: Only list items and nested blocks reuse children from a tree checked by soundNodes.
-  const children: Node[] =
-    schema.type !== "block"
-      ? []
-      : trustedChildren && Array.isArray(source?.children)
-        ? (source.children as Node[])
-        : soundNodes(source?.children);
-
-  let cachedContext: Context | undefined;
-  const getContext = (): Context =>
-    (cachedContext ??= {
-      name: schema.name,
-      label: labelOf(
-        schema.type === "block" ? children : soundNodes(source?.children),
-        props.get("title"),
-      ),
-      file: typeof source?.file === "string" ? source.file : undefined,
-      line: typeof source?.line === "number" ? source.line : undefined,
-    });
-
-  const issues: Issue[] = [];
-  const pending: string[] = [];
-  const output: Record<string, unknown> = tag === undefined ? {} : { block: tag };
-  const emit: Emit = (code, place, problem, fix, received, more) => {
-    issues.push(issue(getContext(), code, resolvePlace(place), problem, fix, received, more));
-  };
-  const addPending = (key: string): void => {
-    pending.push(key);
-  };
-  const written = Array.isArray(source?.written) ? source.written.map(String) : undefined;
-  const shape = pickShape(schema, props, children, partial, addPending, emit);
-  if (shape) {
-    readProps(
-      shape,
-      {
-        props,
-        unbound: entriesOf(source?.unbound),
-        unsafe: entriesOf(source?.unsafe),
-        bound: entriesOf(source?.bound),
-        written,
-      },
-      output,
-      partial,
-      addPending,
-      emit,
-    );
-    if (schema.type === "block") {
-      readFragments(
-        shape,
-        children,
-        output,
-        partial,
-        () => pending,
-        getContext,
-        () => issues,
-      );
-    }
-    if (issues.length > 0) {
-      const ownRefused = new Set<unknown>();
-      for (const found of issues) {
-        if (deep.has(found)) nestedRefused.add(output);
-        else ownRefused.add(found.path[0]);
-      }
-      if (ownRefused.size > 0) refused.set(output, ownRefused);
-    }
-    if (pending.length === 0) runChecks(schema, shape, output, emit);
-  }
-  return { output, issues, pending };
 }
 
 function pickShape(
@@ -212,7 +198,7 @@ function pickShape(
   props: ReadonlyMap<string, unknown>,
   children: readonly Node[],
   partial: boolean,
-  addPending: (key: string) => void,
+  pending: string[],
   emit: Emit,
 ): Shape | undefined {
   if (!schema.variant) return schema;
@@ -235,7 +221,7 @@ function pickShape(
   );
   if (found) return found;
   if (partial && value === undefined) {
-    addPending(key);
+    pending.push(key);
     return undefined;
   }
   emit(
@@ -270,7 +256,7 @@ function readProps(
   { props, unbound, unsafe, bound, written }: Written,
   output: Record<string, unknown>,
   partial: boolean,
-  addPending: (key: string) => void,
+  pending: string[],
   report: Emit,
 ): void {
   const known = shape.props;
@@ -282,7 +268,10 @@ function readProps(
     found.push([current, [code, resolvePlace(place), problem, fix, received, more]]);
   };
   const missing = (key: string, atom?: AtomView): void => {
-    if (partial) return addPending(key);
+    if (partial) {
+      pending.push(key);
+      return;
+    }
     const { fix, rule } = atom ? ownMissing(atom) : {};
     emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, { rule });
   };
@@ -368,7 +357,7 @@ function readProps(
       } else if (atom.type !== "array") missing(key, atom);
       else if (!atom.pipe || runPipe(atom, [], propPlace, partial ? () => {} : emit))
         output[key] = [];
-      else if (partial) addPending(key);
+      else if (partial) pending.push(key);
       continue;
     }
     if (atom.type === "bound" && !bound.has(key)) {
@@ -381,10 +370,8 @@ function readProps(
       );
       continue;
     }
-    const value = readScalar(atom, raw, propPlace, emit, "prop-invalid");
-    if (value !== undefined && (!atom.pipe || runPipe(atom, value, propPlace, emit, textOf(raw)))) {
-      output[key] = value;
-    }
+    const value = readInner(atom, raw, propPlace, emit, "prop-invalid");
+    if (value !== undefined) output[key] = value;
   }
 
   if (shape.loose !== true) {
@@ -417,10 +404,6 @@ function readProps(
     return index < 0 ? order.length : index;
   };
   for (const [, parts] of found.sort(([a], [b]) => rank(a) - rank(b))) report(...parts);
-}
-
-function textOf(raw: unknown): string | undefined {
-  return typeof raw === "string" ? raw : undefined;
 }
 
 function inside(
@@ -507,7 +490,8 @@ function readInner(
   code: "prop-invalid" | "fragment-invalid",
 ): unknown {
   const value = readScalar(inner, raw, place, emit, code);
-  return value !== undefined && (!inner.pipe || runPipe(inner, value, place, emit, textOf(raw)))
+  const text = typeof raw === "string" ? raw : undefined;
+  return value !== undefined && (!inner.pipe || runPipe(inner, value, place, emit, text))
     ? value
     : undefined;
 }
@@ -1192,7 +1176,7 @@ function cellsOf(row: Node | undefined): readonly Node[] {
 }
 
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
-  const [headerRow, ...bodyRows] = rowsOf(node);
+  const [headerRow, ...bodyRows] = rowsOf(node, 2);
   const written = cellsOf(headerRow).map((cell) => plainText(inlineOf(cell)).trim());
   const headers = written.map((text) => text.toLowerCase());
 
