@@ -12,21 +12,19 @@ import { REPORT_SCHEMA, type Report } from "./schema.ts";
 import type { Adapter, Block, Issue, Node } from "./types.ts";
 
 const CONFIG_FILE = "markshape.config.ts";
+const OPENER = /^\s*:{2,}([\w.-]+)/;
+const CODE_FENCE = /^\s*(`{3,}|~{3,})/;
 
-/** A whole-file schema of `config.files`, with the glob that picks its files. */
 interface FileRule {
   glob: string;
   schema: BlockSchema;
   adapter?: Adapter;
 }
 
-/** The config as the commands read it. */
 export interface Loaded {
-  /** The config's path as the user would type it, for messages. */
   path: string;
   blocks: readonly BlockSchema[];
   files: readonly FileRule[];
-  /** `Config.adapter`: what reads the fences, and the files of a rule that names no adapter. */
   adapter?: Adapter;
 }
 
@@ -35,18 +33,14 @@ export function cannotRun(kind: "usage" | "config", message: string, fix: string
   return new FailureError(failure(kind, message, { fix, exitCode: 2 }));
 }
 
-function isBlockSchema(value: unknown): value is BlockSchema {
-  return isRecord(value) && value.kind === "block" && typeof value.name === "string";
-}
+const isBlockSchema = (value: unknown): value is BlockSchema =>
+  isRecord(value) && value.kind === "block" && typeof value.name === "string";
 
-function isAdapter(value: unknown): value is Adapter {
-  return (
-    isRecord(value) &&
-    typeof value.name === "string" &&
-    typeof value.read === "function" &&
-    typeof value.write === "function"
-  );
-}
+const isAdapter = (value: unknown): value is Adapter =>
+  isRecord(value) &&
+  typeof value.name === "string" &&
+  typeof value.read === "function" &&
+  typeof value.write === "function";
 
 /** Imports the config with Node's own type stripping, so a project needs no build step for it. */
 export async function loadConfig(cwd: string, given: string | undefined): Promise<Loaded> {
@@ -76,51 +70,45 @@ export async function loadConfig(cwd: string, given: string | undefined): Promis
 
 /** Checks a config object, from the file at `path` or handed over by a caller that names it so. */
 export function readConfig(config: unknown, path: string): Loaded {
+  const fail: (message: string, fix: string) => never = (message, fix) => {
+    throw cannotRun("config", message, fix);
+  };
   if (!isRecord(config)) {
-    throw cannotRun(
-      "config",
-      `${path} has no default export.`,
-      "Add `export default defineConfig({ blocks: [...] })`.",
-    );
+    fail(`${path} has no default export.`, "Add `export default defineConfig({ blocks: [...] })`.");
   }
   const blocks: unknown = config.blocks ?? [];
   const files = config.files ?? {};
   if (!Array.isArray(blocks) || !blocks.every(isBlockSchema)) {
-    throw cannotRun(
-      "config",
+    fail(
       `\`blocks\` in ${path} is not a list of block schemas.`,
       "Give it the schemas that `block()` returns, such as `blocks: [TrailCard]`.",
     );
   }
   if (!isRecord(files)) {
-    throw cannotRun(
-      "config",
+    fail(
       `\`files\` in ${path} is not an object.`,
       'Map a glob to a schema, such as `files: { "routes/*.md": RouteGuide }`.',
     );
   }
   const { adapter } = config;
   if (adapter !== undefined && !isAdapter(adapter)) {
-    throw cannotRun(
-      "config",
+    fail(
       `\`adapter\` in ${path} is not an adapter.`,
       "Give it what an adapter's function returns, such as `adapter: comark()`.",
     );
   }
   const rules = Object.entries(files).map(([glob, rule]): FileRule => {
     if (isBlockSchema(rule)) return { glob, schema: rule };
-    if (isRecord(rule) && isBlockSchema(rule.schema)) {
-      if (isAdapter(rule.adapter)) return { glob, schema: rule.schema, adapter: rule.adapter };
+    if (isRecord(rule) && isBlockSchema(rule.schema) && isAdapter(rule.adapter)) {
+      return { glob, schema: rule.schema, adapter: rule.adapter };
     }
-    throw cannotRun(
-      "config",
+    return fail(
       `\`files["${glob}"]\` in ${path} is not a schema.`,
       "Give it a schema or `{ schema, adapter }` for another adapter. `split` was removed: read sections with `sections` on the schema.",
     );
   });
   if (blocks.length === 0 && rules.length === 0) {
-    throw cannotRun(
-      "config",
+    fail(
       `${path} names no schema.`,
       "Add `blocks` for Comark fences or `files` for whole Markdown files.",
     );
@@ -139,8 +127,8 @@ export function findFiles(cwd: string, globs: readonly string[]): string[] {
       exclude: (entry) => entry.name === "node_modules" || entry.name === ".git",
     });
     for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      found.add(relative(cwd, join(entry.parentPath, entry.name)).split(sep).join("/"));
+      if (entry.isFile())
+        found.add(relative(cwd, join(entry.parentPath, entry.name)).split(sep).join("/"));
     }
   }
   if (found.size === 0) {
@@ -153,11 +141,11 @@ export function findFiles(cwd: string, globs: readonly string[]): string[] {
   return [...found].sort();
 }
 
-const OPENER = /^\s*:{2,}([\w.-]+)/;
-const CODE_FENCE = /^\s*(`{3,}|~{3,})/;
-
-/** The line of every `::name` opener outside a code block, by name, in file order. */
-function openerLines(source: string): Map<string, number[]> {
+/**
+ * Comark's tree has no positions, so the line of a fence is the line of its `::name` in the
+ * source. Blocks and openers of one name are paired in order, and only when there are as many of each.
+ */
+function addLines(blocks: readonly Block[], source: string): void {
   const lines = new Map<string, number[]>();
   let code: string | undefined;
   for (const [index, line] of source.split("\n").entries()) {
@@ -171,30 +159,14 @@ function openerLines(source: string): Map<string, number[]> {
       continue;
     }
     const name = OPENER.exec(line)?.[1];
-    if (name === undefined) continue;
-    lines.set(name, [...(lines.get(name) ?? []), index + 1]);
+    if (name !== undefined) lines.set(name, [...(lines.get(name) ?? []), index + 1]);
   }
-  return lines;
-}
-
-/**
- * Comark's tree has no positions, so the line of a fence is the line of its `::name` in the
- * source. Blocks and openers of one name are paired in order, and only when there are as many of
- * each: an inline `:name` or an opener in an indented code block would shift every later pair.
- */
-function addLines(blocks: readonly Block[], source: string): void {
-  const lines = openerLines(source);
   for (const [name, found] of lines) {
     const named = blocks.filter((block) => block.name === name);
-    if (named.length !== found.length) continue;
-    for (const [index, block] of named.entries()) {
-      const line = found[index];
-      if (line !== undefined) block.line = line;
-    }
+    if (named.length === found.length) named.forEach((block, i) => (block.line = found[i]));
   }
 }
 
-/** Every element under the nodes that an adapter read as a block, by the block it returned for it. */
 function blockNodes(nodes: readonly Node[], found = new Map<Block, Node>()): Map<Block, Node> {
   for (const node of nodes) {
     const block = blockOf(node);
@@ -204,11 +176,9 @@ function blockNodes(nodes: readonly Node[], found = new Map<Block, Node>()): Map
   return found;
 }
 
-/** `markshape/comark` needs the `comark` package, an optional peer that only fences call for. */
 async function fenceAdapter(): Promise<Adapter> {
   try {
-    const { comark } = await import("./comark.ts");
-    return comark();
+    return (await import("./comark.ts")).comark();
   } catch (error) {
     if (!isRecord(error) || error.code !== "ERR_MODULE_NOT_FOUND") throw error;
     throw cannotRun(
@@ -224,7 +194,6 @@ export async function check(
   config: Loaded,
   files: readonly string[],
   cwd: string,
-  // Vite Doctor records what a rule reads, so its extension reads through Doctor's file system.
   read: (file: string) => string = (file) => readFileSync(file, "utf8"),
 ): Promise<Report> {
   const report: Report = { schema: REPORT_SCHEMA, files: files.length, blocks: 0, issues: [] };
@@ -239,13 +208,16 @@ export async function check(
       report.blocks++;
       issues.push(...safeParse(schema, block).issues);
     };
-    // The fences of the file, once a whole-file read by the adapter of `blocks` has given them.
     let inside: Block[] | undefined;
     for (const { glob, schema, adapter = config.adapter } of config.files) {
       if (!matchesGlob(file, glob)) continue;
       if (!adapter) {
-        const plain = markdown({ name: schema.name });
-        for (const block of plain.read(source, { file, blocks: [schema] })) parse(schema, block);
+        for (const block of markdown({ name: schema.name }).read(source, {
+          file,
+          blocks: [schema],
+        })) {
+          parse(schema, block);
+        }
         continue;
       }
       const [page, ...rest] = await adapter.read(source, {
@@ -274,7 +246,7 @@ export async function check(
     }
     // A reader fixes a file from the top, whichever schema found the issue.
     issues.sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
-    for (const issue of issues) report.issues.push({ ...issue, file });
+    for (const found of issues) report.issues.push({ ...found, file });
   }
   return report;
 }
