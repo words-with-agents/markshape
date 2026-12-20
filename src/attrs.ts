@@ -60,3 +60,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
     return false;
   }
 }
+
+/** A JSON literal cannot be undefined, so the caller can tell a path from any literal. */
+export function jsonLiteral(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    // Comark also writes paths into the page's data as bindings.
+    return undefined;
+  }
+}

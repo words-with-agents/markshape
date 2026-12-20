@@ -9,7 +9,7 @@ import {
 } from "comark";
 import type { ComarkParseFn } from "comark";
 import { get, resolveAttributes } from "comark/utils";
-import { entriesOf } from "./attrs.ts";
+import { entriesOf, jsonLiteral } from "./attrs.ts";
 import { richProps, type BlockSchema } from "./model.ts";
 import { blockOf, childrenOf, isElement, registerBlock, typeOf } from "./nodes.ts";
 import { stringify } from "./stringify.ts";
@@ -243,72 +243,46 @@ export function comark(): ComarkAdapter {
     partial: boolean,
     data: Data | undefined,
   ): Promise<Block[]> {
-    if (!partial) {
+    // Reference link definitions anywhere in the document can affect earlier text.
+    if (!partial || source.includes("]:")) {
       cache = undefined;
-      return readFresh(source, file, false, data);
+      return readFresh(source, file, partial, data);
+    }
+    if (
+      cache &&
+      (cache.data !== data || cache.file !== file || !source.startsWith(cache.committedPrefix))
+    ) {
+      cache = undefined;
     }
 
-    // Incremental reuse of completed blocks inside a single streaming top-level fence.
-    // Reference link definitions (`]:`) anywhere in the document can affect earlier text.
-    if (!source.includes("]:")) {
-      if (
-        cache &&
-        cache.data === data &&
-        cache.file === file &&
-        source.startsWith(cache.committedPrefix)
-      ) {
-        if (source.length - cache.committedPrefix.length >= STREAM_COMMIT_THRESHOLD) {
-          const nextSplit = findSafeSplit(source, cache.committedPrefix.length, cache.openerColons);
-          if (nextSplit > cache.committedPrefix.length) {
-            const part = await commitChunk(
-              cache.opener,
-              cache.openerColons,
-              source.slice(cache.committedPrefix.length, nextSplit),
-              data,
-            );
-            if (part) {
-              cache.children = [...cache.children, ...part];
-              cache.committedPrefix = source.slice(0, nextSplit);
-            }
-          }
-        }
-        const blocks = await readWithCache(cache, source, file, data);
-        if (blocks) return blocks;
-        cache = undefined;
-      } else {
-        cache = undefined;
-        const openMatch = FENCE_OPENER.exec(source);
-        if (openMatch?.[1] && source.length - openMatch[0].length >= STREAM_COMMIT_THRESHOLD) {
-          const opener = openMatch[0];
-          const openerColons = openMatch[1].length;
-          const split = findSafeSplit(source, opener.length, openerColons);
-          if (split > opener.length) {
-            const part = await commitChunk(
+    // On the first split only the opener is committed. Later splits extend the same prefix.
+    const match = cache ? undefined : FENCE_OPENER.exec(source);
+    const opener = cache?.opener ?? match?.[0];
+    const openerColons = cache?.openerColons ?? match?.[1]?.length;
+    if (opener && openerColons) {
+      const start = cache?.committedPrefix.length ?? opener.length;
+      if (source.length - start >= STREAM_COMMIT_THRESHOLD) {
+        const split = findSafeSplit(source, start, openerColons);
+        if (split > start) {
+          const part = await commitChunk(opener, openerColons, source.slice(start, split), data);
+          if (part) {
+            cache = {
               opener,
               openerColons,
-              source.slice(opener.length, split),
               data,
-            );
-            if (part) {
-              cache = {
-                opener,
-                openerColons,
-                committedPrefix: source.slice(0, split),
-                data,
-                file,
-                children: part,
-              };
-              const blocks = await readWithCache(cache, source, file, data);
-              if (blocks) return blocks;
-              cache = undefined;
-            }
+              file,
+              committedPrefix: source.slice(0, split),
+              children: cache ? [...cache.children, ...part] : part,
+            };
           }
         }
       }
-    } else {
+    }
+    if (cache) {
+      const blocks = await readWithCache(cache, source, file, data);
+      if (blocks) return blocks;
       cache = undefined;
     }
-
     return readFresh(source, file, true, data);
   }
 
@@ -374,22 +348,6 @@ function isComponent(node: Element): boolean {
   return typeOf(node) === "block" && !["blockquote", "span", "input"].includes(node[0]);
 }
 
-function componentBlock(node: Element, data: Data): Block {
-  const [tag, attrs] = node;
-  const { read, unbound, refused, bound, written } = props(tag, attrs, data);
-  const left = Object.keys(unbound).length + Object.keys(refused).length > 0;
-  return {
-    name: tag,
-    props: read,
-    children: childrenOf(node).slice(),
-    ...(Object.keys(unbound).length === 0 ? {} : { unbound }),
-    ...(Object.keys(refused).length === 0 ? {} : { unsafe: refused }),
-    ...(Object.keys(bound).length === 0 ? {} : { bound }),
-    // `props` holds the others in the order they are written, so only these need a note.
-    ...(left ? { written } : {}),
-  };
-}
-
 function collect(nodes: readonly Node[], file: string | undefined, blocks: Block[]): void {
   for (const node of nodes) {
     const block = blockOf(node);
@@ -416,11 +374,6 @@ function markOpen(nodes: readonly Node[], closing: number): void {
 // The fence closers at the end of a source: lines of colons alone, blank lines aside.
 function closers(source: string): number {
   let end = source.length;
-  while (end > 0) {
-    const ch = source.charCodeAt(end - 1);
-    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) end--;
-    else break;
-  }
   let count = 0;
   while (end > 0) {
     const nl = source.lastIndexOf("\n", end - 1);
@@ -432,19 +385,8 @@ function closers(source: string): number {
   return count;
 }
 
-// The props of a block, the bound ones that name nothing in `data`, by the path they gave, the ones
-// Comark refuses, by the value they gave, the ones bound to a path, and every name as written.
-function props(
-  tag: string,
-  attrs: Element[1],
-  data: Data,
-): {
-  read: Record<string, unknown>;
-  unbound: Record<string, string>;
-  refused: Record<string, unknown>;
-  bound: Record<string, string>;
-  written: string[];
-} {
+function componentBlock(node: Element, data: Data): Block {
+  const [tag, attrs] = node;
   const out: Record<string, unknown> = {};
   const unbound: Record<string, string> = {};
   const refused: Record<string, unknown> = {};
@@ -455,12 +397,13 @@ function props(
     else if (typeof value !== "string") own(out, key.slice(1), value);
     else {
       const name = key.slice(1);
-      const read = binding(value, data);
+      const literal = jsonLiteral(value);
+      const read = literal === undefined ? lookup(value, data) : literal;
       if (read === undefined) own(unbound, name, value);
       else if (unsafe(tag, name, read)) own(refused, name, read);
       else {
         own(out, name, read);
-        if (!isJson(value)) own(bound, name, value);
+        if (literal === undefined) own(bound, name, value);
       }
     }
   }
@@ -470,20 +413,21 @@ function props(
   for (const [key, value] of noted) {
     if (Object.hasOwn(attrs, key)) continue;
     if (!key.startsWith(":")) own(refused, key, value);
-    else if (typeof value === "string") own(refused, key.slice(1), binding(value, data) ?? value);
+    else if (typeof value === "string") {
+      const literal = jsonLiteral(value);
+      own(refused, key.slice(1), (literal === undefined ? lookup(value, data) : literal) ?? value);
+    }
   }
-  const written = noted.size > 0 ? [...noted.keys()] : Object.keys(attrs);
-  return { read: out, unbound, refused, bound, written: written.filter((key) => key !== "$") };
-}
-
-function isJson(value: string): boolean {
-  try {
-    JSON.parse(value);
-    return true;
-  } catch {
-    // Not JSON, so the binding is a path into the data.
-    return false;
+  const block: Block = { name: tag, props: out, children: childrenOf(node).slice() };
+  if (Object.keys(unbound).length) block.unbound = unbound;
+  if (Object.keys(refused).length) block.unsafe = refused;
+  if (Object.keys(bound).length) block.bound = bound;
+  // Props retain their order unless the parser removed a value.
+  if (block.unbound || block.unsafe) {
+    const written = noted.size ? [...noted.keys()] : Object.keys(attrs);
+    block.written = written.filter((key) => key !== "$");
   }
+  return block;
 }
 
 // Assigning `__proto__` would set the prototype and lose the prop, so every key is defined as its own.
@@ -496,14 +440,8 @@ function own<V>(record: Record<string, V>, key: string, value: V): void {
   });
 }
 
-// `:count="3"` is the number and a bare `featured` arrives as `:featured="true"`.
-function binding(value: string, data: Data): unknown {
-  try {
-    return JSON.parse(value);
-  } catch {
-    // Not JSON: the binding is a path into the page's data, such as `frontmatter.title`, which
-    // Comark's renderers look up the same way.
-  }
+// Look up paths such as frontmatter.title the same way Comark's renderers do.
+function lookup(value: string, data: Data): unknown {
   try {
     return get(data, value);
   } catch {
