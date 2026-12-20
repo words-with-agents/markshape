@@ -69,3 +69,29 @@ test("free tables keep extra columns under rest, validate headers/cells, round-t
   expect(propsOf(Chart).data).toEqual({ type: Object, required: true });
   expect(() => m.table({ rest: m.text() }, { rest: m.number() })).toThrow(TypeError);
 });
+
+test("a rule on an item gives one issue per bad one", () => {
+  const Steps = m.block("data", {
+    fragments: { steps: m.list(m.pipe(m.text(), m.maxLength(4))) },
+  });
+  const item = (value: string): m.Node => ["li", {}, ["p", {}, value]];
+  const told = m.safeParse(Steps, {
+    name: "data",
+    props: {},
+    children: [["ul", {}, item("one"), item("three"), item("eleven")]],
+  });
+
+  expect(told.issues.map(({ code, path, message }) => [code, path, message])).toEqual([
+    [
+      "too-long",
+      ["steps", 1],
+      "data, steps item 2: it has 5 characters and the limit is 4. Remove 1.",
+    ],
+    [
+      "too-long",
+      ["steps", 2],
+      "data, steps item 3: it has 6 characters and the limit is 4. Remove 2.",
+    ],
+  ]);
+  expect(told.output.steps).toEqual(["one"]);
+});

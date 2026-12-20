@@ -59,14 +59,20 @@ test("fragment variant switches on presence and runs per-shape and block checks"
       "chart",
       m.variant("spec", [
         m.pipe(
-          { fragments: { spec: m.code({ lang: "vega-lite" }) } },
+          {
+            props: { title: m.optional(m.string()) },
+            fragments: { spec: m.code({ lang: "vega-lite" }) },
+          },
           m.check(({ spec }) => spec.value.startsWith("{"), "Write JSON.", {
             id: "spec-json",
             path: ["spec"],
           }),
         ),
         m.pipe(
-          { fragments: { points: m.list(m.text()) } },
+          {
+            props: { type: m.optional(m.picklist(["bar", "line"])) },
+            fragments: { points: m.list(m.text()) },
+          },
           m.check(({ points }) => points.every(Boolean), "Write point."),
         ),
       ]),
@@ -79,5 +85,8 @@ test("fragment variant switches on presence and runs per-shape and block checks"
   ).toMatchObject({ rule: "spec-json", path: ["spec"] });
   expect(m.safeParse(Chart, block("chart", {}, list(""))).issues).toHaveLength(2);
   expect(m.safeParse(Chart, block("chart", {}, list("A", "B"))).success).toBe(true);
-  expect(m.prompt([Chart])).toContain("With a `vega-lite` code block (`spec`):");
+  expect(m.write(Chart, { spec: { lang: "vega-lite", value: "{}" } })).toContain("```vega-lite");
+  expect(m.write(Chart, { points: ["One"] })).toBe("::chart\n- One\n::");
+  expect(m.prompt([Chart])).toContain("With a `vega-lite` code block (`spec`):\nProps");
+  expect(m.prompt([Chart])).toContain("Without `spec`:\nProps");
 });

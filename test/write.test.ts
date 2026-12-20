@@ -65,3 +65,13 @@ test("writes Comark fences, omits defaults, round-trips every fragment atom, and
     m.write(m.block("wrap", {}), { body: [["badge", { tone: "new" }, paragraph("Open")]] }),
   ).toBe('::wrap\n:::badge{tone="new"}\nOpen\n:::\n::');
 });
+
+test("writes fixed columns with distinct keys that differ only in case", () => {
+  const Card = m.block("card", {
+    fragments: { rows: m.table({ ID: m.text(), id: m.text() }) },
+  });
+
+  expect(m.write(Card, { rows: [{ ID: "first", id: "second" }] })).toMatch(
+    /\|\s*first\s*\|\s*second\s*\|/,
+  );
+});

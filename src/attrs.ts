@@ -26,34 +26,27 @@ export function tryJson(text: string): unknown {
   }
 }
 
-/**
- * The entries of a record that came from outside: a getter that throws gives `UNREADABLE`, and a
- * value that is no record gives none.
- */
 export function entriesOf(value: unknown): ReadonlyMap<string, unknown> {
   if (!isRecord(value)) return EMPTY_MAP;
-  const out = new Map<string, unknown>();
+  let keys: string[];
   try {
-    for (const [key, val] of Object.entries(value)) out.set(key, val);
-    return out.size ? out : EMPTY_MAP;
-  } catch {
-    // A throwing getter or proxy: fall back to reading each key individually so sound keys stay.
-  }
-  try {
-    for (const key of Object.keys(value)) {
-      try {
-        out.set(key, Reflect.get(value, key));
-      } catch {
-        out.set(key, UNREADABLE);
-      }
-    }
+    keys = Object.keys(value);
   } catch {
     // A proxy that refuses to list its keys has none to read.
+    return EMPTY_MAP;
   }
-  return out.size ? out : EMPTY_MAP;
+  if (keys.length === 0) return EMPTY_MAP;
+  const out = new Map<string, unknown>();
+  for (const key of keys) {
+    try {
+      out.set(key, Reflect.get(value, key));
+    } catch {
+      out.set(key, UNREADABLE);
+    }
+  }
+  return out;
 }
 
-/** Props are a plain object; YAML and a hand-built node can hold anything else. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   try {
     return typeof value === "object" && value !== null && !Array.isArray(value);

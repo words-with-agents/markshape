@@ -82,6 +82,19 @@ test("propsOf maps atoms, Standard Schema, variants, defaults, and escapes raw H
   });
   expect(steps?.default?.()).toEqual([]);
 
+  const Notice = m.block(
+    "notice",
+    m.variant("type", [
+      { props: { type: m.picklist(["closed"]), until: m.string() } },
+      { props: { type: m.picklist(["tip"]) }, fragments: { title: m.heading() } },
+    ]),
+  );
+  expect(propsOf(Notice)).toEqual({
+    type: { type: String, required: false },
+    until: { type: String, required: false },
+    title: { type: String, required: false },
+  });
+
   const { nodes: of } = await createMarkdownParser()(
     "<div>raw</div>\n\n<!-- hidden -->\n\nHi <b>there</b>",
   );

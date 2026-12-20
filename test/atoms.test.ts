@@ -145,3 +145,14 @@ test("fragments and parts: heading, paragraph, list, entry, table, code, image, 
   expect(() => m.array(m.richText())).toThrow(TypeError);
   expect(() => m.array(m.array(m.code()))).toThrow(TypeError);
 });
+
+test("array issues fall back to the block line when an item has no line", () => {
+  const value = m.array(m.pipe(m.heading(m.text()), m.maxWords(2)));
+  const result = m.safeParse(m.block("demo", { fragments: { value } }), {
+    name: "demo",
+    props: {},
+    line: 1,
+    children: [heading("The first day"), ["h2", { $: { start: 9 } }, "Day two"]],
+  });
+  expect(result.issues).toMatchObject([{ path: ["value", 0], line: 1 }]);
+});

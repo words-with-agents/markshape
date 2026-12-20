@@ -6,6 +6,7 @@ import { comark } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import { jsonRender, toCatalog } from "../src/json-render.ts";
 import { markdown } from "../src/markdown.ts";
+import { checkedOf, childrenOf } from "../src/nodes.ts";
 import { openui } from "../src/openui.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
 
@@ -157,4 +158,28 @@ test("corpus json-render spec and openui program read cleanly through adapters",
   const { program } = JSON.parse(sample("openui-program.json")) as { program: string[] };
   const oui = openui({ blocks: [TrailCard] });
   expect(m.safeParse(TrailCard, oui.read(program.join("\n"))[0]!).success).toBe(true);
+});
+
+const Task = m.block("task", {
+  props: { checked: m.boolean() },
+  fragments: { text: m.paragraph(m.text()) },
+});
+const Checklist = m.block("checklist", {
+  fragments: { title: m.heading(m.text(), { depth: 2 }), tasks: m.list(Task) },
+});
+
+test("task list: checked state in output and through nodes", () => {
+  const result = m.safeParse(
+    Checklist,
+    markdown({ name: "checklist" }).read(sample("task-list.md"))[0]!,
+  );
+  const [list] = result.success ? m.nodesOf(result.output, "tasks") : [];
+
+  expect(result.issues).toEqual([]);
+  expect(result.output.tasks).toEqual([
+    { checked: true, text: "Update the changelog" },
+    { checked: true, text: "Tag the release" },
+    { checked: false, text: "Publish the package" },
+  ]);
+  expect(list && childrenOf(list).map(checkedOf)).toEqual([true, true, false]);
 });

@@ -84,6 +84,9 @@ test("tree utilities read children, lines, slots, alerts, and checkboxes", () =>
 
 test("soundNodes, componentOf, blockOf, and codeOf handle valid and malformed nodes", () => {
   const valid: Element = ["p", {}, "ok"];
+  expect(soundNodes(["a", undefined, null, "b"])).toEqual(["a", "b"]);
+  expect(soundNodes([["p", {}, undefined]])).toEqual([["p", {}]]);
+  expect(codeOf(["pre", { meta: "" }])).toEqual({ value: "" });
   expect(soundNodes([valid, null, 7, ["h2", "bad"]])[0]).toBe(valid);
 
   const comp: Element = ["card", { title: "Hi", ":n": "2", ":ref": "data.x" }, valid];

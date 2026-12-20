@@ -1,119 +1,82 @@
 // The atoms: one small function each, returning a frozen plain object. Nothing here reads a node.
 import { withChecks } from "./block.ts";
-import {
-  shapesOf,
-  view,
-  type Action,
-  type ActionView,
-  type Atom,
-  type BlockSchema,
-  type CheckIssue,
-  type CheckSource,
-  type Fragment,
-  type InferFailed,
-  type InferOutput,
-  type Kind,
-  type Meta,
-  type Part,
-  type RecordOutput,
-  type Scalar,
-  type Schema,
-  type Shape,
-  type ShapeOutput,
-  type Tagged,
-  type TaggedFailed,
+import type {
+  Action,
+  ActionView,
+  Atom,
+  BlockSchema,
+  CheckIssue,
+  CheckSource,
+  Fragment,
+  InferFailed,
+  InferOutput,
+  Kind,
+  Meta,
+  Part,
+  RecordOutput,
+  Schema,
+  Scalar,
+  Shape,
+  ShapeOutput,
+  Tagged,
+  TaggedFailed,
 } from "./model.ts";
+import { shapesOf, view } from "./model.ts";
 import { isStandardSchema, type StandardSchemaV1 } from "./standard.ts";
 import type { Nodes } from "./types.ts";
 
-const freeze = Object.freeze;
-const makeAtom = <T extends object>(obj: T): Readonly<T> => freeze(obj);
-const makeAction = <I>(type: string, extra?: Record<string, unknown>): Action<I> =>
-  freeze({ kind: "action" as const, type, ...extra });
+export function string(): Scalar<string> {
+  return Object.freeze({ kind: "scalar", type: "string" });
+}
 
-const STRING: Scalar<string> = /* @__PURE__ */ makeAtom({ kind: "scalar", type: "string" });
-const NUMBER: Scalar<number> = /* @__PURE__ */ makeAtom({ kind: "scalar", type: "number" });
-const BOOLEAN: Scalar<boolean> = /* @__PURE__ */ makeAtom({ kind: "scalar", type: "boolean" });
-const BOUND_ANY: Scalar<unknown> = /* @__PURE__ */ makeAtom({
-  kind: "scalar",
-  type: "bound",
-  of: undefined,
-});
-const TEXT: Part<string> = /* @__PURE__ */ makeAtom({ kind: "part", type: "text" });
-const RICH_TEXT: Atom<"richText", Nodes> = /* @__PURE__ */ makeAtom({
-  kind: "richText",
-  type: "richText",
-  blocks: undefined,
-});
-const HEADING_DEFAULT: Fragment<string> = /* @__PURE__ */ makeAtom({
-  kind: "fragment",
-  type: "heading",
-  part: TEXT,
-  depth: undefined,
-});
-const PARAGRAPH_DEFAULT: Fragment<Nodes> = /* @__PURE__ */ makeAtom({
-  kind: "fragment",
-  type: "paragraph",
-  part: RICH_TEXT,
-});
-const LIST_DEFAULT: Fragment<Nodes[]> = /* @__PURE__ */ makeAtom({
-  kind: "fragment",
-  type: "list",
-  part: RICH_TEXT,
-  ordered: undefined,
-});
-const CODE_DEFAULT = /* @__PURE__ */ makeAtom({
-  kind: "fragment" as const,
-  type: "code" as const,
-  lang: undefined,
-});
-const IMAGE: Atom<"inline", { src: string; alt: string; title?: string }> =
-  /* @__PURE__ */ makeAtom({
-    kind: "inline",
-    type: "image",
-  });
-const LINK: Atom<"inline", { href: string; text: string; title?: string }> =
-  /* @__PURE__ */ makeAtom({
-    kind: "inline",
-    type: "link",
-  });
-const QUOTE: Fragment<Nodes> = /* @__PURE__ */ makeAtom({ kind: "fragment", type: "quote" });
-const INTEGER: Action<number> = /* @__PURE__ */ makeAction("integer");
-const URL_ACTION: Action<string> = /* @__PURE__ */ makeAction("url");
+/**
+ * Reads `8` and `"8"`, since a fence gives every prop as a string. Text is a number when it is
+ * decimal digits with an optional sign and fraction: `-3.5`, never `0x10`, `1e3` or `1,200`.
+ */
+export function number(): Scalar<number> {
+  return Object.freeze({ kind: "scalar", type: "number" });
+}
 
-export const string = (): Scalar<string> => STRING;
-export const number = (): Scalar<number> => NUMBER;
-export const boolean = (): Scalar<boolean> => BOOLEAN;
-export const text = (): Part<string> => TEXT;
-export const image = (): Atom<"inline", { src: string; alt: string; title?: string }> => IMAGE;
-export const link = (): Atom<"inline", { href: string; text: string; title?: string }> => LINK;
-export const quote = (): Fragment<Nodes> => QUOTE;
-export const integer = (): Action<number> => INTEGER;
-export const url = (): Action<string> => URL_ACTION;
+/** Reads `true`, `"true"`, `false` and `"false"`. A bare fence attribute is `true`. */
+export function boolean(): Scalar<boolean> {
+  return Object.freeze({ kind: "scalar", type: "boolean" });
+}
 
 export function picklist<const T extends string>(options: readonly T[]): Scalar<T> {
-  return makeAtom({ kind: "scalar", type: "picklist", options: freeze([...options]) });
+  return Object.freeze({ kind: "scalar", type: "picklist", options: Object.freeze([...options]) });
 }
 
+/**
+ * A prop that is a bare flag or a value: `log` is `true`, `log="false"` is `false`, and `log="x"`
+ * is read by `schema`.
+ */
 export function flag<O>(schema: Scalar<O>): Scalar<boolean | O> {
-  return makeAtom({ kind: "scalar", type: "flag", of: schema });
+  return Object.freeze({ kind: "scalar", type: "flag", of: schema });
 }
 
+/**
+ * A prop that must be written as a binding to the data, as in `:author="frontmatter.author"`. A
+ * value written in its place is `prop-literal`. With a schema, the value the binding gives is read
+ * by it; without one, any value passes.
+ */
 export function bound<O = unknown>(schema?: Scalar<O>): Scalar<O> {
-  // SAFETY: `BOUND_ANY` has output `unknown`, which matches the default `O = unknown` when no schema is passed.
-  return schema === undefined
-    ? (BOUND_ANY as Scalar<O>)
-    : makeAtom({ kind: "scalar", type: "bound", of: schema });
+  return Object.freeze({ kind: "scalar", type: "bound", of: schema });
 }
 
+/** The text of the inline content, marks dropped. */
+export function text(): Part<string> {
+  return Object.freeze({ kind: "part", type: "text" });
+}
+
+/** Splits the inline content at the separator, `":"` by default: n keys split at the first n-1. */
 export function entry<S extends Record<string, Part<unknown>>>(
   shape: S,
   options?: { separator?: string },
 ): Part<RecordOutput<S>> {
-  return makeAtom({
+  return Object.freeze({
     kind: "part",
     type: "entry",
-    shape: freeze({ ...shape }),
+    shape: Object.freeze({ ...shape }),
     separator: options?.separator ?? ":",
   });
 }
@@ -122,22 +85,24 @@ export function heading<P extends Part<unknown> = Part<string>>(
   part?: P,
   options?: { depth?: 1 | 2 | 3 | 4 | 5 | 6 },
 ): Fragment<InferOutput<P>> {
-  if (part === undefined && options?.depth === undefined) {
-    // SAFETY: with no `part`, `P` defaults to `Part<string>`, matching `HEADING_DEFAULT`.
-    return HEADING_DEFAULT as Fragment<InferOutput<P>>;
-  }
-  return makeAtom({ kind: "fragment", type: "heading", part: part ?? TEXT, depth: options?.depth });
+  return Object.freeze({
+    kind: "fragment",
+    type: "heading",
+    part: part ?? text(),
+    depth: options?.depth,
+  });
 }
 
 export function paragraph<P extends Part<unknown> = Part<Nodes>>(
   part?: P,
 ): Fragment<InferOutput<P>> {
-  // SAFETY: with no `part`, `P` defaults to `Part<Nodes>`, matching `PARAGRAPH_DEFAULT`.
-  return part === undefined
-    ? (PARAGRAPH_DEFAULT as Fragment<InferOutput<P>>)
-    : makeAtom({ kind: "fragment", type: "paragraph", part });
+  return Object.freeze({ kind: "fragment", type: "paragraph", part: part ?? richText() });
 }
 
+/**
+ * One value per item. A part reads the item's one paragraph. A block schema reads the item as that
+ * block: what the item holds fills the schema's fragments, and its task box is the prop `checked`.
+ */
 export function list<S extends BlockSchema>(
   item: S,
   options?: { ordered?: boolean },
@@ -146,6 +111,10 @@ export function list<P extends Part<unknown> = Part<Nodes>>(
   item?: P,
   options?: { ordered?: boolean },
 ): Fragment<InferOutput<P>[]>;
+/**
+ * Each item read as the nearest enclosing block of that name, for a list that holds lists of the
+ * same kind. `Output` is the type of one item, which a block that holds itself must be given.
+ */
 export function list<Output = unknown>(
   ref: string,
   options?: { ordered?: boolean },
@@ -154,36 +123,35 @@ export function list(
   item?: Part<unknown> | BlockSchema | string,
   options?: { ordered?: boolean },
 ): Fragment<unknown> {
-  if (item === undefined && options?.ordered === undefined) return LIST_DEFAULT;
   if (typeof item === "string") {
-    return makeAtom({
-      kind: "fragment",
-      type: "list",
-      part: makeAtom({ kind: "fragment", type: "block", ref: item }),
-      ordered: options?.ordered,
-    });
+    const part = Object.freeze({ kind: "fragment", type: "block", ref: item });
+    return Object.freeze({ kind: "fragment", type: "list", part, ordered: options?.ordered });
   }
   if (item?.kind === "block") {
     for (const { props } of shapesOf(item)) {
       const name = Object.keys(props ?? {}).find((key) => key !== "checked");
-      if (name !== undefined) {
-        throw new TypeError(
-          `${item.name} has a prop named "${name}", and a list item holds no prop but \`checked\`, its task box. Make it a fragment.`,
-        );
-      }
+      if (name === undefined) continue;
+      throw new TypeError(
+        `${item.name} has a prop named "${name}", and a list item holds no prop but \`checked\`, its task box. Make it a fragment.`,
+      );
     }
   }
-  return makeAtom({
+  return Object.freeze({
     kind: "fragment",
     type: "list",
-    part: item ?? RICH_TEXT,
+    part: item ?? richText(),
     ordered: options?.ordered,
   });
 }
 
+/** One object per body row. A column is found by its header text, any case. */
 export function table<S extends Record<string, Part<unknown>>>(
   columns: S,
 ): Fragment<RecordOutput<S>[]>;
+/**
+ * With `rest`, the table may hold any other column: each row keeps them under `rest`, keyed by the
+ * header as written, and `headers` lists every header in table order.
+ */
 export function table<S extends Record<string, Part<unknown>>, R extends Part<unknown>>(
   columns: S,
   options: { rest: R },
@@ -200,16 +168,25 @@ export function table(
       'A table with free columns keeps them under "rest". Rename the column "rest".',
     );
   }
-  return makeAtom({
+  return Object.freeze({
     kind: "fragment",
     type: "table",
-    columns: freeze({ ...columns }),
+    columns: Object.freeze({ ...columns }),
     rest: options?.rest,
   });
 }
 
-const isBlockList = (item: unknown): item is readonly BlockSchema[] => Array.isArray(item);
+function isList(value: unknown): value is readonly BlockSchema[] {
+  return Array.isArray(value);
+}
 
+/**
+ * Zero or more of one thing, as a list. Of a scalar it is a list in a prop, from YAML or from a
+ * `:key='["a","b"]'` attribute, each item read by the scalar. Of a block schema it is every nested
+ * block of the schema's name, of a fragment every node that fragment can claim, and of a list of
+ * block schemas every nested block of one of their names, each output with that name as `block`. All
+ * in document order. None is an empty list, so `minLength` asks for one.
+ */
 export function array<O>(item: Scalar<O>): Scalar<O[]>;
 export function array<S extends BlockSchema>(
   schema: S,
@@ -218,38 +195,42 @@ export function array<O, F>(item: Fragment<O, F>): Fragment<O[], F[]>;
 export function array<const L extends readonly BlockSchema[]>(
   schemas: L,
 ): Fragment<Tagged<L[number]>[], TaggedFailed<L[number]>[]>;
+/**
+ * Every nested block named `ref`, read by the nearest enclosing block of that name, for a block
+ * that holds itself. `Output` is the type of one block, which must be written down.
+ */
 export function array<Output = unknown>(ref: string): Fragment<Output[]>;
 export function array(
   item: Atom<Kind, unknown> | BlockSchema | readonly BlockSchema[] | string,
 ): Atom<Kind, unknown> {
-  if (typeof item === "string") return makeAtom({ kind: "fragment", type: "array", ref: item });
-  if (isBlockList(item)) {
-    const schemas = item;
-    const names = schemas.map(({ name }) => name);
+  if (typeof item === "string")
+    return Object.freeze({ kind: "fragment", type: "array", ref: item });
+  // `Array.isArray` does not narrow a readonly list out of the union.
+  if (isList(item)) {
+    const names = item.map(({ name }) => name);
     const twice = names.find((name, at) => names.indexOf(name) !== at);
     if (twice !== undefined) {
       throw new TypeError(
         `Two blocks of the list are named ${twice}, and \`array([…])\` tells its blocks apart by name. Rename one.`,
       );
     }
-    for (const schema of schemas) {
+    for (const schema of item) {
       for (const { props, fragments } of shapesOf(schema)) {
         const taken = Object.hasOwn(props ?? {}, "block")
           ? "prop"
           : Object.hasOwn(fragments ?? {}, "block")
             ? "fragment"
             : undefined;
-        if (taken !== undefined) {
-          throw new TypeError(
-            `${schema.name} has a ${taken} named "block", which is where \`array([…])\` puts the name of each block. Rename the ${taken}.`,
-          );
-        }
+        if (taken === undefined) continue;
+        throw new TypeError(
+          `${schema.name} has a ${taken} named "block", which is where \`array([…])\` puts the name of each block. Rename the ${taken}.`,
+        );
       }
     }
-    return makeAtom({ kind: "fragment", type: "array", schemas: freeze([...schemas]) });
+    return Object.freeze({ kind: "fragment", type: "array", schemas: Object.freeze([...item]) });
   }
   const one = view(item);
-  if (one.schema) return makeAtom({ kind: "fragment", type: "array", schema: one.schema });
+  if (one.schema) return Object.freeze({ kind: "fragment", type: "array", schema: one.schema });
   if (one.type === "array") {
     throw new TypeError(
       "`array` takes no `array`: Markdown has no list of lists. Write `array(…)` once, or `array(list(…))` for one item per list.",
@@ -260,39 +241,75 @@ export function array(
       "`array` takes no `richText()`, which claims every node at once. Write `richText()` alone, or `array(paragraph())` for one item per paragraph.",
     );
   }
-  return makeAtom({ kind: one.kind === "scalar" ? "scalar" : "fragment", type: "array", item });
+  return Object.freeze({
+    kind: one.kind === "scalar" ? "scalar" : "fragment",
+    type: "array",
+    item,
+  });
 }
 
 export function code(options?: { lang?: string | readonly string[] }): Fragment<{
   lang?: string;
+  /** The info string after the language, as written. */
   meta?: string;
+  /** The `[src/a.ts]` of the info string. */
   filename?: string;
+  /** The lines its `{1,3-4}` asks to highlight, counted from 1. */
   highlights?: number[];
   value: string;
 }> {
   const lang = options?.lang;
-  return lang === undefined
-    ? CODE_DEFAULT
-    : makeAtom({
-        kind: "fragment",
-        type: "code",
-        lang: freeze(typeof lang === "string" ? [lang] : [...lang]),
-      });
+  return Object.freeze({
+    kind: "fragment",
+    type: "code",
+    lang:
+      lang === undefined ? undefined : Object.freeze(typeof lang === "string" ? [lang] : [...lang]),
+  });
 }
 
+/**
+ * One image. As a fragment it claims a paragraph that holds nothing else; as a part it is the whole
+ * of a list item, a table cell or an entry's piece.
+ */
+export function image(): Atom<"inline", { src: string; alt: string; title?: string }> {
+  return Object.freeze({ kind: "inline", type: "image" });
+}
+
+/** One link, as a fragment or as a part: see `image`. */
+export function link(): Atom<"inline", { href: string; text: string; title?: string }> {
+  return Object.freeze({ kind: "inline", type: "link" });
+}
+
+export function quote(): Fragment<Nodes> {
+  return Object.freeze({ kind: "fragment", type: "quote" });
+}
+
+/**
+ * Nodes, so bold and links reach the component. As a part it is the inline content. As a fragment
+ * it is every node no other fragment claimed, in document order: with `blocks`, a nested block
+ * left there must have one of those names, and `[]` takes none. Any other is `block-unknown`.
+ */
 export function richText(options?: { blocks?: readonly string[] }): Atom<"richText", Nodes> {
-  return options?.blocks === undefined
-    ? RICH_TEXT
-    : makeAtom({ kind: "richText", type: "richText", blocks: freeze([...options.blocks]) });
+  return Object.freeze({
+    kind: "richText",
+    type: "richText",
+    blocks: options?.blocks ? Object.freeze([...options.blocks]) : undefined,
+  });
 }
 
+/** The kind of an optional atom: a block schema becomes the fragment that claims one nested block. */
 type Wrapped<K extends Kind> = K extends "block" ? "fragment" : K;
 
+/** A Standard Schema prop: absent is `undefined` and raises no issue, and the validator reads what is written. */
 export function optional<S extends StandardSchemaV1>(
   schema: S extends Atom<Kind, unknown> ? never : S,
 ): S extends StandardSchemaV1<infer I, infer O>
   ? StandardSchemaV1<I | undefined, O | undefined>
   : never;
+/**
+ * Without a fallback the output may be `undefined`; with one it never is. A block schema is the
+ * optional nested block of its name.
+ */
 export function optional<K extends Kind, O, F = O>(
   schema: Atom<K, O, F>,
 ): Atom<Wrapped<K>, O | undefined, F | undefined>;
@@ -316,16 +333,26 @@ export function optional(
     };
   }
   // SAFETY: `view` changes a block schema alone, into the fragment that gives that schema's output.
-  return makeAtom({ ...view(schema as Atom<Kind, unknown>), optional: true as const, fallback });
+  return Object.freeze({
+    ...view(schema as Atom<Kind, unknown>),
+    optional: true as const,
+    fallback,
+  });
 }
 
+/** What the actions of a `pipe` see: an atom's or a block's output, or that of one shape of a variant. */
 type Piped<S> = S extends Schema<Kind, unknown> ? InferOutput<S> : ShapeOutput<S>;
 
+/**
+ * Adds limits to an atom. They run on a value that is there, so an optional atom takes them too.
+ * On a block they see the whole output, and one runs unless it reads a key that has an issue.
+ * On one shape of a `variant` they see the output of that shape, and run when it is the one read.
+ */
 export function pipe<S extends Atom<Kind, unknown> | BlockSchema | Shape>(
   schema: S,
   ...actions: Action<NonNullable<Piped<S>>>[]
 ): S {
-  const steps: readonly ActionView[] = freeze([...(schema.pipe ?? []), ...actions]);
+  const steps: readonly ActionView[] = Object.freeze([...(schema.pipe ?? []), ...actions]);
   // A shape has keys for both, and one way to label a block. A variant and a front matter have none.
   const shaped =
     "~standard" in schema ? schema.type === "block" && !schema.variant : !("kind" in schema);
@@ -339,10 +366,13 @@ export function pipe<S extends Atom<Kind, unknown> | BlockSchema | Shape>(
   }
   // SAFETY: both sides are a copy of `schema` with only `pipe` changed.
   return (
-    "~standard" in schema ? withChecks(schema, steps) : freeze({ ...schema, pipe: steps })
+    "~standard" in schema ? withChecks(schema, steps) : Object.freeze({ ...schema, pipe: steps })
   ) as S;
 }
 
+/** Characters of a string, or items of a list. */
+const makeAction = <I>(type: string, extra?: Record<string, unknown>): Action<I> =>
+  Object.freeze({ kind: "action" as const, type, ...extra });
 export const minLength = (value: number): Action<string | readonly unknown[]> =>
   makeAction("minLength", { value });
 export const maxLength = (value: number): Action<string | readonly unknown[]> =>
@@ -365,7 +395,7 @@ export function missing(fix: string, options?: { id?: string }): Action<unknown>
 }
 
 export function meta(meta: Meta): Action<unknown> & { readonly meta: Meta } {
-  return freeze({ kind: "action" as const, type: "meta", meta: freeze({ ...meta }) });
+  return Object.freeze({ kind: "action" as const, type: "meta", meta: Object.freeze({ ...meta }) });
 }
 
 type Path = readonly (string | number)[];
@@ -377,3 +407,6 @@ export function check<I>(
 ): Action<I> {
   return makeAction("check", { check, fix, id: options?.id, path: options?.path });
 }
+
+export const integer = (): Action<number> => makeAction("integer");
+export const url = (): Action<string> => makeAction("url");

@@ -157,3 +157,8 @@ test.each([
   expect(throughMarkdown(nodes)).toEqual(nodes);
   expect(await throughComark(nodes)).toEqual(nodes);
 });
+
+test("code fences handle many separate backtick runs", () => {
+  const value = "`x".repeat(200_000) + "```";
+  expect(stringify([["pre", {}, ["code", {}, value]]])).toBe(["````", value, "````"].join("\n"));
+});
