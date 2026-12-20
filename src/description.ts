@@ -150,16 +150,22 @@ function bodyOf(schema: BlockSchema, walk: Walk): BlockBody {
   };
 }
 
-function shapeOf(shape: Shape, walk: Walk): ShapeDescription {
+function attributes(shape: Shape | ShapeDescription) {
   return {
     ...(shape.title === undefined ? {} : { title: shape.title }),
     ...(shape.description === undefined ? {} : { description: shape.description }),
+    ...(shape.slots && { slots: [...shape.slots] }),
+    ...(shape.sections && { sections: [...shape.sections] }),
+    ...(shape.loose === true && { loose: true as const }),
+    ...(shape.example === undefined ? {} : { example: shape.example }),
+  };
+}
+
+function shapeOf(shape: Shape, walk: Walk): ShapeDescription {
+  return {
+    ...attributes(shape),
     props: mapValues(shape.props ?? {}, (prop) => propOf(prop, walk)),
     fragments: mapValues(shape.fragments ?? {}, (fragment) => atomOf(fragment, walk)),
-    ...(shape.slots === undefined ? {} : { slots: [...shape.slots] }),
-    ...(shape.sections === undefined ? {} : { sections: [...shape.sections] }),
-    ...(shape.loose === true ? { loose: true as const } : {}),
-    ...(shape.example === undefined ? {} : { example: shape.example }),
     ...pipeOf(shape, walk),
   };
 }
@@ -306,14 +312,9 @@ function propsFrom(shape: ShapeDescription, resolve: Resolve): Record<string, Pr
 function shapeFrom(shape: ShapeDescription, resolve: Resolve): Shape {
   const actions = actionsFrom(shape.pipe);
   return {
-    ...(shape.title === undefined ? {} : { title: shape.title }),
-    ...(shape.description === undefined ? {} : { description: shape.description }),
+    ...attributes(shape),
     props: propsFrom(shape, resolve),
     fragments: mapValues(shape.fragments ?? {}, (fragment) => cast(atomFrom(fragment, resolve))),
-    ...(shape.slots === undefined ? {} : { slots: shape.slots }),
-    ...(shape.sections === undefined ? {} : { sections: shape.sections }),
-    ...(shape.loose === true ? { loose: true as const } : {}),
-    ...(shape.example === undefined ? {} : { example: shape.example }),
     ...(actions.length === 0 ? {} : { pipe: actions }),
   };
 }
@@ -334,125 +335,74 @@ function standardFrom(description: AtomDescription): StandardSchemaV1 {
   };
 }
 
-function actionsFrom(actions: readonly ActionDescription[] | undefined): Action<never>[] {
-  return (actions ?? []).flatMap((action): Action<never>[] => {
-    const { value = 0, source = "", flags = "", fix, id } = action;
+const limits = new Map(
+  Object.entries({ minLength, maxLength, maxWords, minValue, maxValue, integer, url }),
+);
+
+function actionsFrom(actions: readonly ActionDescription[] = []): Action<never>[] {
+  const built: Action<never>[] = [];
+  for (const { type, value = 0, source = "", flags, fix, id, meta: labels } of actions) {
     const rule = id === undefined ? undefined : { id };
-    switch (action.type) {
-      case "minLength":
-        return [cast(minLength(value))];
-      case "maxLength":
-        return [cast(maxLength(value))];
-      case "maxWords":
-        return [cast(maxWords(value))];
-      case "minValue":
-        return [cast(minValue(value))];
-      case "maxValue":
-        return [cast(maxValue(value))];
-      case "integer":
-        return [cast(integer())];
-      case "url":
-        return [cast(url())];
-      case "regex":
-        return [cast(regex(new RegExp(source, flags), fix ?? `Match /${source}/.`, rule))];
-      case "missing":
-        return [cast(missing(fix ?? "", rule))];
-      case "meta":
-        return [cast(meta(action.meta ?? {}))];
-      // A `check` has no function here, and an unknown action is ignored, as the draft says.
-      default:
-        return [];
-    }
-  });
+    const limit = limits.get(type);
+    if (limit) built.push(limit(value));
+    else if (type === "regex")
+      built.push(regex(new RegExp(source, flags), fix ?? `Match /${source}/.`, rule));
+    else if (type === "missing") built.push(missing(fix ?? "", rule));
+    else if (type === "meta") built.push(meta(labels ?? {}));
+    // A `check` has no function here, and an unknown action is ignored, as the draft says.
+  }
+  return built;
 }
 
 type Built = Atom<Kind, unknown> | BlockSchema;
 
-function atomFrom(description: AtomDescription, resolve: Resolve): Built {
-  const from = (one: AtomDescription): Built => atomFrom(one, resolve);
-  const all = (record: Record<string, AtomDescription> = {}): Record<string, never> =>
-    mapValues(record, (one) => cast(from(one)));
-  const part = (): never | undefined => description.part && cast(from(description.part));
-  let out: Built;
-  switch (description.type) {
-    case "string":
-      out = string();
-      break;
-    case "number":
-      out = number();
-      break;
-    case "boolean":
-      out = boolean();
-      break;
+const simple = new Map(Object.entries({ string, number, boolean, text, image, link, quote }));
+
+function baseAtom(description: AtomDescription, resolve: Resolve): Built {
+  const { type, part, of, ref, rest } = description;
+  const make = simple.get(type);
+  if (make) return make();
+  const from = (one: AtomDescription): never => cast(atomFrom(one, resolve));
+  const all = (record: Record<string, AtomDescription> = {}) => mapValues(record, from);
+  switch (type) {
     case "picklist":
-      out = picklist(description.options ?? []);
-      break;
+      return picklist(description.options ?? []);
     case "flag":
-      out = flag(cast(description.of && !Array.isArray(description.of) && from(description.of)));
-      break;
+      return flag(cast(of && !Array.isArray(of) && from(of)));
     case "bound":
-      out =
-        description.of && !Array.isArray(description.of)
-          ? bound(cast(from(description.of)))
-          : bound();
-      break;
-    case "text":
-      out = text();
-      break;
+      return of && !Array.isArray(of) ? bound(from(of)) : bound();
     case "entry":
-      out = entry(all(description.shape), { separator: description.separator });
-      break;
+      return entry(all(description.shape), { separator: description.separator });
     case "heading":
-      out = heading(part(), { depth: description.depth });
-      break;
+      return heading(part && from(part), { depth: description.depth });
     case "paragraph":
-      out = paragraph(part());
-      break;
+      return paragraph(part && from(part));
     case "list": {
       const options = { ordered: description.ordered };
-      out =
-        description.part?.ref !== undefined
-          ? list(description.part.ref, options)
-          : description.part?.type === "block"
-            ? list(resolve(description.part.name ?? ""), options)
-            : list(part(), options);
-      break;
+      if (part?.ref !== undefined) return list(part.ref, options);
+      if (part?.type === "block") return list(resolve(part.name ?? ""), options);
+      return list(part && from(part), options);
     }
-    case "table":
-      out = description.rest
-        ? table(all(description.columns), { rest: cast(from(description.rest)) })
-        : table(all(description.columns));
-      break;
+    case "table": {
+      const columns = all(description.columns);
+      return rest ? table(columns, { rest: from(rest) }) : table(columns);
+    }
     case "code":
-      out = code({ lang: description.lang });
-      break;
-    case "image":
-      out = image();
-      break;
-    case "link":
-      out = link();
-      break;
-    case "quote":
-      out = quote();
-      break;
+      return code({ lang: description.lang });
     case "block":
-      out = resolve(description.name ?? "");
-      break;
-    case "array": {
-      const of = description.of;
-      out =
-        description.ref !== undefined
-          ? array(description.ref)
-          : Array.isArray(of)
-            ? array(of.map((one) => resolve(one.name ?? "")))
-            : of?.type === "block"
-              ? array(resolve(of.name ?? ""))
-              : array(cast(of && from(of)));
-      break;
-    }
+      return resolve(description.name ?? "");
+    case "array":
+      if (ref !== undefined) return array(ref);
+      if (Array.isArray(of)) return array(of.map((one) => resolve(one.name ?? "")));
+      if (of?.type === "block") return array(resolve(of.name ?? ""));
+      return array(cast(of && from(of)));
     default:
-      out = richText({ blocks: description.blocks });
+      return richText({ blocks: description.blocks });
   }
+}
+
+function atomFrom(description: AtomDescription, resolve: Resolve): Built {
+  let out = baseAtom(description, resolve);
   const actions = actionsFrom(description.pipe);
   if (actions.length > 0) out = pipe(out, ...actions.map(cast));
   if (description.optional !== true) return out;
