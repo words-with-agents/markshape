@@ -26,14 +26,15 @@ export function variant<const K extends string, const Shapes extends readonly Sh
   key: K,
   shapes: Shapes,
 ): Variant<K, Shapes> {
-  for (const shape of byFragment({ kind: "variant", key, shapes }) ? [] : shapes) {
+  const result = Object.freeze({ kind: "variant" as const, key, shapes });
+  for (const shape of byFragment(result) ? [] : shapes) {
     if (variantOptions(shape, key).length === 0) {
       throw new TypeError(
         `Every shape of a variant on "${key}" needs props.${key} to be a picklist.`,
       );
     }
   }
-  return Object.freeze({ kind: "variant", key, shapes });
+  return result;
 }
 
 export function block<const N extends string, S extends Shape | Variant>(
@@ -60,30 +61,27 @@ export function frontmatter<P extends Record<string, Prop>>(
   }) as BlockSchema<"frontmatter", RecordOutput<P>>;
 }
 
-const EMPTY_RECORD: Readonly<Record<string, never>> = /* @__PURE__ */ Object.freeze({});
-
 function define<N extends string>(
   name: N,
   type: BlockSchema["type"],
   shape: Shape | Variant,
 ): BlockSchema<N> {
-  const variants = isVariant(shape) ? shape : undefined;
-  const plain: Shape = isVariant(shape) ? {} : shape;
-  for (const one of variants ? variants.shapes : [plain]) {
-    const props = one.props;
-    const fragments = one.fragments;
+  const variants = "shapes" in shape ? shape : undefined;
+  const plain: Shape = "shapes" in shape ? {} : shape;
+  for (const { props, fragments, slots, sections } of variants ? variants.shapes : [plain]) {
     if (props && fragments === undefined && Object.hasOwn(props, "body")) {
       throw new TypeError(
         `${name} has a prop named "body", which is where the content of a block with no fragments goes. Rename the prop, or write fragments: {} for a block that takes no content.`,
       );
     }
-    for (const key of one.slots ?? []) {
-      if (fragments && Object.hasOwn(fragments, key) && !one.sections?.includes(key)) continue;
-      throw new TypeError(
-        `${name} lists "${key}" in slots, which takes the names of fragments that are not sections. Add the fragment, or remove the name.`,
-      );
+    for (const key of slots ?? []) {
+      if (!fragments || !Object.hasOwn(fragments, key) || sections?.includes(key)) {
+        throw new TypeError(
+          `${name} lists "${key}" in slots, which takes the names of fragments that are not sections. Add the fragment, or remove the name.`,
+        );
+      }
     }
-    for (const key of one.sections ?? []) {
+    for (const key of sections ?? []) {
       const fragment = fragments && Object.hasOwn(fragments, key) ? fragments[key] : undefined;
       const read = fragment && view(fragment).schema;
       if (!read) {
@@ -91,17 +89,14 @@ function define<N extends string>(
           `${name} lists "${key}" in sections, which takes the names of fragments that are a block schema or an \`array\` of one. Add that fragment, or remove the name.`,
         );
       }
-      // Without a depth every heading would open a section, and a sub-heading would end one.
       if (sectionDepth(read) === undefined) {
         throw new TypeError(
           `${read.name} is a section of ${name}, so its first heading needs a depth, as in heading(text(), { depth: 2 }): that heading opens each section.`,
         );
       }
     }
-    // The output is one flat object, so a name on both sides would hide one of the two values.
-    if (!props || !fragments) continue;
-    for (const key in props) {
-      if (Object.hasOwn(props, key) && Object.hasOwn(fragments, key)) {
+    for (const key of props && fragments ? Object.keys(props) : []) {
+      if (Object.hasOwn(fragments!, key)) {
         throw new TypeError(
           `${name} uses "${key}" for a prop and a fragment. Rename one: both land in the same object.`,
         );
@@ -113,28 +108,26 @@ function define<N extends string>(
     kind: "block",
     type,
     name,
-    ...(plain.title === undefined ? {} : { title: plain.title }),
-    ...(plain.description === undefined ? {} : { description: plain.description }),
-    props: plain.props ? Object.freeze({ ...plain.props }) : EMPTY_RECORD,
-    fragments: variants ? EMPTY_RECORD : Object.freeze({ ...withBody(plain).fragments }),
-    ...(plain.slots === undefined ? {} : { slots: Object.freeze([...plain.slots]) }),
-    ...(plain.sections === undefined ? {} : { sections: Object.freeze([...plain.sections]) }),
-    ...(plain.example === undefined ? {} : { example: plain.example }),
-    ...(plain.loose === true ? { loose: true as const } : {}),
-    ...(variants
-      ? { variant: Object.freeze({ ...variants, shapes: variants.shapes.map(withBody) }) }
-      : {}),
+    ...(plain.title !== undefined && { title: plain.title }),
+    ...(plain.description !== undefined && { description: plain.description }),
+    props: Object.freeze({ ...plain.props }),
+    fragments: variants ? Object.freeze({}) : Object.freeze({ ...withBody(plain).fragments }),
+    ...(plain.slots !== undefined && { slots: Object.freeze([...plain.slots]) }),
+    ...(plain.sections !== undefined && { sections: Object.freeze([...plain.sections]) }),
+    ...(plain.example !== undefined && { example: plain.example }),
+    ...(plain.loose === true && { loose: true as const }),
+    ...(variants && {
+      variant: Object.freeze({ ...variants, shapes: variants.shapes.map(withBody) }),
+    }),
   });
 }
 
-/** A shape that names no fragments takes any Markdown, as `body`. `fragments: {}` takes none. */
 function withBody(shape: Shape): Shape {
   return shape.fragments === undefined
     ? Object.freeze({ ...shape, fragments: Object.freeze({ body: richText() }) })
     : shape;
 }
 
-/** The same block with these checks on its whole output. `pipe` calls it. */
 export function withChecks(schema: BlockSchema, pipe: readonly Action<never>[]): BlockSchema {
   return seal({ ...schema, pipe });
 }
@@ -155,8 +148,4 @@ function seal<N extends string>(fields: Omit<BlockSchema<N>, "~standard">): Bloc
     }),
   });
   return schema;
-}
-
-function isVariant(shape: Shape | Variant): shape is Variant {
-  return "shapes" in shape;
 }

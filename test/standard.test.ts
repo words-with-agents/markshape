@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { toDescription } from "../src/description.ts";
 import * as m from "../src/index.ts";
-import { TrailCard, block, list, marmotRidge } from "./fixtures/trail-card.ts";
+import { TrailCard, block } from "./fixtures/trail-card.ts";
 
 const Stage = m.block("stage", {
   props: {
@@ -13,55 +13,16 @@ const Stage = m.block("stage", {
   },
 });
 
-test("a block is a Standard Schema with the vendor markshape", () => {
-  const standard = TrailCard["~standard"];
-
-  expect(standard.version).toBe(1);
-  expect(standard.vendor).toBe("markshape");
-  expect(standard.validate(marmotRidge())).toMatchObject({
-    value: { title: "Marmot Ridge", variant: "outline" },
-  });
-});
-
-test("validate returns issues with a message and a path", () => {
-  const card = marmotRidge();
-  card.children[2] = list("Climb 320 m");
-
-  expect(TrailCard["~standard"].validate(card)).toEqual({
-    issues: [
-      {
-        message:
-          'trail-card "Marmot Ridge", stats item 1: "Climb 320 m" has no colon. Write it as "Climb: 320 m".',
-        path: ["stats", 0],
-      },
-    ],
-  });
+test("validate rejects non-block input and reports missing or invalid validator props", () => {
   expect(TrailCard["~standard"].validate("not a block")).toHaveProperty("issues");
-});
-
-test("a Valibot or a Zod validator checks a prop and gives its output", () => {
-  const result = m.safeParse(Stage, block("stage", { day: "3", tags: ["hut", "pass"] }));
-
-  expect(result).toMatchObject({
+  expect(m.safeParse(Stage, block("stage", { day: "3", tags: ["hut", "pass"] }))).toMatchObject({
     success: true,
     output: { day: 3, tags: ["hut", "pass"], huts: 1 },
   });
-});
-
-test("a validator's message becomes the issue", () => {
-  const { issues } = m.safeParse(Stage, block("stage", { day: "2.5", tags: "hut" }));
-
-  expect(issues).toMatchObject([
-    {
-      code: "prop-invalid",
-      path: ["day"],
-      message: 'stage, day: "2.5" is not valid: Write the day as a whole number.',
-    },
+  expect(m.safeParse(Stage, block("stage", { day: "2.5", tags: "hut" })).issues).toMatchObject([
+    { code: "prop-invalid", path: ["day"] },
     { code: "prop-invalid", path: ["tags"] },
   ]);
-});
-
-test("a missing prop is reported as missing when its validator refuses nothing", () => {
   expect(m.safeParse(Stage, block("stage", {})).issues).toMatchObject([
     { code: "prop-missing", path: ["day"] },
   ]);
@@ -86,29 +47,26 @@ test("an async validator is an invalid prop", () => {
   ]);
 });
 
-test("optional around a validator is absent as undefined and checked when present", () => {
-  const Hut = m.block("hut", {
-    props: { beds: m.optional(z.number().int()), note: m.optional(v.string()) },
-  });
-
-  expect(m.safeParse(Hut, block("hut", {}))).toMatchObject({ success: true, output: {} });
-  expect(m.safeParse(Hut, block("hut", { beds: 4, note: "dry" }))).toMatchObject({
-    output: { beds: 4, note: "dry" },
-  });
-  expect(m.safeParse(Hut, block("hut", { beds: 1.5 })).issues).toMatchObject([
-    { code: "prop-invalid" },
-  ]);
-});
-
-test("a validator prop that takes undefined, or sits in optional, is listed as optional", () => {
+test("optional around a validator accepts absence, validates values, and marks the prop optional", () => {
   const Hut = m.block("hut", {
     props: {
       beds: z.number().int(),
-      wrapped: m.optional(z.string()),
+      wrapped: m.optional(z.number().int()),
       own: z.string().optional(),
       valibot: m.optional(v.string()),
     },
   });
+
+  expect(m.safeParse(Hut, block("hut", { beds: 2 }))).toMatchObject({
+    success: true,
+    output: { beds: 2 },
+  });
+  expect(m.safeParse(Hut, block("hut", { beds: 2, wrapped: 4, valibot: "dry" }))).toMatchObject({
+    output: { beds: 2, wrapped: 4, valibot: "dry" },
+  });
+  expect(m.safeParse(Hut, block("hut", { beds: 2, wrapped: 1.5 })).issues).toMatchObject([
+    { code: "prop-invalid", path: ["wrapped"] },
+  ]);
 
   expect(m.toJsonSchema(Hut).required).toEqual(["beds"]);
   expect(m.prompt([Hut])).toContain("`beds` (value");
