@@ -214,3 +214,12 @@ test("a growing fence reads like a fresh parse across chunk boundaries", async (
     expect(await stream.read(input, options)).toEqual(await comark().read(input, options));
   }
 });
+
+test("concurrent streams keep their own completed paragraphs", async () => {
+  const stream = comark();
+  const sources = ["Ridge", "Lake"].map((word) => "::note\n" + (word + ".\n\n").repeat(100));
+  const read = (adapter: ReturnType<typeof comark>, source: string) =>
+    adapter.read(source, { partial: true });
+  const results = await Promise.all(sources.map((source) => read(stream, source)));
+  expect(results).toEqual(await Promise.all(sources.map((source) => read(comark(), source))));
+});

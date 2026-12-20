@@ -248,40 +248,42 @@ export function comark(): ComarkAdapter {
       cache = undefined;
       return readFresh(source, file, partial, data);
     }
-    if (
+    // A concurrent read may replace the cache while this one parses a chunk.
+    let active =
       cache &&
-      (cache.data !== data || cache.file !== file || !source.startsWith(cache.committedPrefix))
-    ) {
-      cache = undefined;
-    }
-
+      cache.data === data &&
+      cache.file === file &&
+      source.startsWith(cache.committedPrefix)
+        ? cache
+        : undefined;
     // On the first split only the opener is committed. Later splits extend the same prefix.
-    const match = cache ? undefined : FENCE_OPENER.exec(source);
-    const opener = cache?.opener ?? match?.[0];
-    const openerColons = cache?.openerColons ?? match?.[1]?.length;
+    const match = active ? undefined : FENCE_OPENER.exec(source);
+    const opener = active?.opener ?? match?.[0];
+    const openerColons = active?.openerColons ?? match?.[1]?.length;
     if (opener && openerColons) {
-      const start = cache?.committedPrefix.length ?? opener.length;
+      const start = active?.committedPrefix.length ?? opener.length;
       if (source.length - start >= STREAM_COMMIT_THRESHOLD) {
         const split = findSafeSplit(source, start, openerColons);
         if (split > start) {
           const part = await commitChunk(opener, openerColons, source.slice(start, split), data);
           if (part) {
-            cache = {
+            active = {
               opener,
               openerColons,
               data,
               file,
               committedPrefix: source.slice(0, split),
-              children: cache ? [...cache.children, ...part] : part,
+              children: active ? [...active.children, ...part] : part,
             };
           }
         }
       }
     }
-    if (cache) {
-      const blocks = await readWithCache(cache, source, file, data);
+    cache = active;
+    if (active) {
+      const blocks = await readWithCache(active, source, file, data);
       if (blocks) return blocks;
-      cache = undefined;
+      if (cache === active) cache = undefined;
     }
     return readFresh(source, file, true, data);
   }
