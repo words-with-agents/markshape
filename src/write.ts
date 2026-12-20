@@ -37,7 +37,7 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
     if (schema.variant && byFragment(schema.variant)) {
       return Object.hasOwn(one.fragments ?? {}, key) === (keyVal !== undefined);
     }
-    return variantOptions(one, key).includes(keyVal as never);
+    return variantOptions(one, key).some((option) => option === keyVal);
   });
   if (!shape) {
     throw new TypeError(
@@ -92,26 +92,29 @@ export function blockNode(block: Block): Element {
 function writeTable(atom: AtomView, value: unknown): Node {
   const free = atom.rest ? view(atom.rest) : undefined;
   const cols = Object.entries(atom.columns ?? {}).map(([k, p]) => [k, view(p)] as const);
-  const byLower = new Map(cols.map(([k, v]) => [k.toLowerCase(), [k, v] as const]));
   const data = free && isRecord(value) ? value : undefined;
-  const headers = free
-    ? (Array.isArray(propOf(data, "headers")) ? (propOf(data, "headers") as unknown[]) : []).map(
-        String,
-      )
-    : cols.map(([k]) => k);
-  const resolved = headers.map((h) => [h, byLower.get(h.toLowerCase())] as const);
+  let resolved = cols.map((column) => ({ header: column[0], column, rest: false }));
+  if (free) {
+    const byLower = new Map(cols.map((column) => [column[0].toLowerCase(), column]));
+    const headers = propOf(data, "headers");
+    resolved = (Array.isArray(headers) ? headers : []).map((value) => {
+      const header = String(value);
+      const named = byLower.get(header.toLowerCase());
+      return { header, column: named ?? ([header, free] as const), rest: !named };
+    });
+  }
   const sourceRows = free ? propOf(data, "rows") : value;
   const rowList = Array.isArray(sourceRows) ? sourceRows : [];
 
-  const rows: Node[][][] = [headers.map((h) => [h])];
+  const rows: Node[][][] = [resolved.map(({ header }) => [header])];
   for (const row of rowList) {
     const rec = isRecord(row) ? row : undefined;
     const restVal = free ? propOf(rec, "rest") : undefined;
     const restRec = isRecord(restVal) ? restVal : undefined;
     rows.push(
-      resolved.map(([header, named]) => {
-        const cell = named ? propOf(rec, named[0]) : propOf(restRec, header);
-        return cell === undefined ? [] : partNodes(named ? named[1] : free!, cell);
+      resolved.map(({ column: [key, part], rest }) => {
+        const cell = propOf(rest ? restRec : rec, key);
+        return cell === undefined ? [] : partNodes(part, cell);
       }),
     );
   }
