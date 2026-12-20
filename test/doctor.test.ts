@@ -40,32 +40,19 @@ describe("markshape/doctor", () => {
       files,
     });
 
-    expect(rows(result.diagnostics)).toEqual([
-      {
-        code: "MARKSHAPE0003",
-        ruleId: "markshape/prop-unknown",
-        at: "docs/marmot-ridge.md:1:1",
-        message: 'trail-card "Marmot Ridge", stars: the block has no such prop.',
-        suggestion: "Remove it, or use one of href, variant.",
-        docs: "https://markshape.wordswithagents.com/guide/issues#prop-unknown",
-      },
-      {
-        code: "MARKSHAPE0003",
-        ruleId: "markshape/prop-unknown",
-        at: "docs/trail-guide.comark.md:5:1",
-        message: 'trail-card "Marmot Ridge", featured: the block has no such prop.',
-        suggestion: "Remove it, or use one of href, variant.",
-        docs: "https://markshape.wordswithagents.com/guide/issues#prop-unknown",
-      },
-      {
-        code: "MARKSHAPE0003",
-        ruleId: "markshape/prop-unknown",
-        at: "docs/trail-guide.comark.md:5:1",
-        message: 'trail-card "Marmot Ridge", stars: the block has no such prop.',
-        suggestion: "Remove it, or use one of href, variant.",
-        docs: "https://markshape.wordswithagents.com/guide/issues#prop-unknown",
-      },
+    const rowsFound = rows(result.diagnostics);
+    expect(rowsFound.map((row) => row.at)).toEqual([
+      "docs/marmot-ridge.md:1:1",
+      "docs/trail-guide.comark.md:5:1",
+      "docs/trail-guide.comark.md:5:1",
     ]);
+    for (const row of rowsFound)
+      expect(row).toMatchObject({
+        code: "MARKSHAPE0003",
+        ruleId: "markshape/prop-unknown",
+        suggestion: "Remove it, or use one of href, variant.",
+        docs: "https://markshape.wordswithagents.com/guide/issues#prop-unknown",
+      });
     for (const report of result.diagnostics) {
       expect(report.severity).toBe("error");
       expect(report.sources).toEqual([

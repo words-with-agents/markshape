@@ -168,7 +168,7 @@ test("a nested block the description does not hold is a TypeError that names the
   const description = wire(Everything);
   delete description.blocks;
 
-  expect(() => fromDescription(description)).toThrow(/nested block "details".*Add it/);
+  expect(() => fromDescription(description)).toThrow(/nested block "item".*Add it/);
 });
 
 test("a rebuilt schema reads the same block", () => reads(TrailCard, marmotRidge()));
