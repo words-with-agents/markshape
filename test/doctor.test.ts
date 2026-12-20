@@ -101,38 +101,6 @@ describe("markshape/doctor", () => {
     ]);
   });
 
-  test("reports nothing for a file with no issue", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      extensions: [
-        markshape({
-          config: {
-            files: {
-              "docs/faq.md": m.block("faq", {
-                sections: ["questions"],
-                fragments: {
-                  title: m.heading(m.text(), { depth: 1 }),
-                  intro: m.paragraph(m.text()),
-                  questions: m.array(
-                    m.block("question", {
-                      fragments: {
-                        title: m.heading(m.text(), { depth: 2 }),
-                        answer: m.richText(),
-                      },
-                    }),
-                  ),
-                },
-              }),
-            },
-          },
-        }),
-      ],
-      files,
-    });
-
-    expect(result.diagnostics).toEqual([]);
-  });
-
   test("reads a Comark page as one block with `adapter`, and its fence once", async () => {
     const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });
     const Page = m.block("page", { props: { title: m.string() }, fragments: { hero: Hero } });

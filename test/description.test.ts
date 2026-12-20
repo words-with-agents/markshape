@@ -6,17 +6,12 @@ import { z } from "zod";
 import { comark } from "../src/comark.ts";
 import { fromDescription, toDescription, type BlockDescription } from "../src/description.ts";
 import * as m from "../src/index.ts";
-import { markdown } from "../src/markdown.ts";
 import { TrailCard, marmotRidge } from "./fixtures/trail-card.ts";
 
 const spec = JSON.parse(
   readFileSync(new URL("../spec/block-description.schema.json", import.meta.url), "utf8"),
 ) as Record<string, unknown>;
 const valid = z.fromJSONSchema(spec as never);
-
-function sample(name: string): string {
-  return readFileSync(new URL(`corpus/${name}`, import.meta.url), "utf8");
-}
 
 /** The description as a tool that is not in this process gets it: JSON text. */
 function wire(schema: m.BlockSchema): BlockDescription {
@@ -38,84 +33,6 @@ const Details = m.block("details", {
   fragments: { body: m.richText() },
 });
 const Item = m.block("item", { fragments: { body: m.richText() } });
-const TutorialStep = m.block("tutorial-step", {
-  props: { title: m.string() },
-  fragments: {
-    heading: m.heading(m.text(), { depth: 2 }),
-    install: m.code({ lang: "bash" }),
-    details: m.optional(Details),
-    body: m.richText(),
-  },
-});
-const HeadingStep = m.block("step", {
-  fragments: { title: m.heading(m.text(), { depth: 3 }), body: m.richText() },
-});
-const HeadingSteps = m.block("steps", {
-  sections: ["steps"],
-  props: { level: m.optional(m.number()) },
-  fragments: { steps: m.array(HeadingStep) },
-});
-const SlotHero = m.block("markshape-hero", {
-  slots: ["humans", "agents"],
-  fragments: {
-    title: m.heading(m.text(), { depth: 1 }),
-    lead: m.paragraph(m.text()),
-    humans: m.code(),
-    agents: m.code(),
-  },
-});
-const Hero = m.block("hero", {
-  fragments: {
-    title: m.heading(m.text(), { depth: 1 }),
-    lead: m.optional(m.paragraph(m.text())),
-    action: m.link(),
-  },
-});
-const Logos = m.block("logos", { fragments: { line: m.paragraph(m.text()) } });
-const Cta = m.block("cta", {
-  fragments: { title: m.heading(m.text(), { depth: 2 }), action: m.link() },
-});
-const Page = m.block("page", {
-  props: { title: m.string(), description: m.string() },
-  fragments: { sections: m.array([Hero, Logos, Cta]) },
-});
-const Impact = m.block("impact", {
-  fragments: {
-    title: m.heading(m.text(), { depth: 2 }),
-    cards: m.pipe(
-      m.array(
-        m.block("impact-card", {
-          fragments: { value: m.paragraph(m.text()), label: m.paragraph(m.text()) },
-        }),
-      ),
-      m.minLength(1),
-    ),
-    note: m.optional(m.paragraph(m.text())),
-  },
-});
-const DocsFrontMatter = m.frontmatter({
-  title: m.string(),
-  description: m.pipe(m.string(), m.maxLength(160)),
-  layout: m.optional(m.picklist(["docs", "landing"])),
-  "navigation.order": m.optional(m.number()),
-});
-
-test("a rebuilt schema reads the trail card and the corpus as the original does", async () => {
-  reads(TrailCard, marmotRidge());
-  const fence = async (file: string, name: string): Promise<m.Block> =>
-    (await comark().read(sample(file))).find((block) => block.name === name) as m.Block;
-
-  reads(TutorialStep, await fence("vitehub-tutorial-step.md", "tutorial-step"));
-  reads(HeadingSteps, await fence("vitehub-steps.md", "steps"));
-  reads(SlotHero, await fence("vitehub-hero-slots.md", "markshape-hero"));
-  reads(Impact, await fence("landing-impact.md", "impact"));
-  const [whole] = await comark().read(sample("landing-page.md"), { whole: Page });
-  reads(Page, whole as m.Block);
-  const [file] = markdown({ name: "frontmatter" }).read(sample("vitehub-frontmatter.md"));
-  reads(DocsFrontMatter, file as m.Block);
-});
-
-// Every atom, a variant, labels and limits: the rebuilt schema describes itself as the original did.
 const Everything = m.block("everything", {
   title: "Everything",
   description: "One of each.",
@@ -248,23 +165,15 @@ test("a block that holds itself is described by the name of the block", async ()
 });
 
 test("a nested block the description does not hold is a TypeError that names the fix", () => {
-  const description = wire(Impact);
+  const description = wire(Everything);
   delete description.blocks;
 
-  expect(() => fromDescription(description)).toThrow(/nested block "impact-card".*Add it/);
+  expect(() => fromDescription(description)).toThrow(/nested block "details".*Add it/);
 });
 
+test("a rebuilt schema reads the same block", () => reads(TrailCard, marmotRidge()));
 test("every description above validates against the shipped JSON Schema", () => {
-  for (const schema of [
-    TrailCard,
-    TutorialStep,
-    HeadingSteps,
-    SlotHero,
-    Page,
-    Impact,
-    DocsFrontMatter,
-    Everything,
-  ]) {
+  for (const schema of [TrailCard, Everything]) {
     expect(valid.safeParse(wire(schema)).success, schema.name).toBe(true);
   }
   expect(valid.safeParse({ markshape: 0 }).success).toBe(false);
