@@ -67,7 +67,7 @@ export interface Field {
   slot?: { body: boolean; many: boolean; types?: string[] };
 }
 
-export type Library = ReadonlyMap<string, BlockSchema>;
+type Library = ReadonlyMap<string, BlockSchema>;
 
 /** `trail-card` is the component `TrailCard`. */
 function componentName(block: string): string {
