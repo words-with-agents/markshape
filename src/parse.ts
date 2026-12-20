@@ -1285,30 +1285,6 @@ function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read |
 
 type Fragments = NonNullable<Shape["fragments"]>;
 
-/** The fragments of a shape outside its slots, and those of each slot. Built once per shape. */
-interface Layout {
-  own: Fragments;
-  slots: readonly (readonly [key: string, fragments: Fragments])[];
-}
-
-const layouts = new WeakMap<Shape, Layout>();
-
-function layoutOf(shape: Shape, slots: readonly string[]): Layout {
-  const known = layouts.get(shape);
-  if (known) return known;
-  const all = Object.entries(shape.fragments ?? {});
-  const layout: Layout = {
-    own: Object.fromEntries(all.filter(([key]) => !slots.includes(key))),
-    slots: all.filter(([key]) => slots.includes(key)).map(([key, one]) => [key, { [key]: one }]),
-  };
-  layouts.set(shape, layout);
-  return layout;
-}
-
-/**
- * The fragments of a shape. One the shape lists in `slots` reads what its `#key` holds, by the
- * same rules as the block's own content, and the others read the nodes outside those slots.
- */
 function readFragments(
   shape: Shape,
   children: readonly Node[],
@@ -1320,45 +1296,32 @@ function readFragments(
     getIssues: () => Issue[],
   ]
 ): void {
-  if (!shape.slots || shape.slots.length === 0) {
+  if (!shape.slots?.length) {
     return claim(shape.fragments, shape.sections, undefined, children, true, ...rest);
   }
-  const { own, slots } = layoutOf(shape, shape.slots);
+  const all = Object.entries(shape.fragments ?? {});
+  const own = Object.fromEntries(all.filter(([key]) => !shape.slots!.includes(key)));
+  const slots = all.filter(([key]) => shape.slots!.includes(key));
   const found = slots.map(([key]) => children.find((child) => slotOf(child) === key));
   const outside = children.filter((child) => !found.includes(child));
-  // Only what ends the block may be half-written, so each call is told whether its nodes do.
-  const last = children[children.length - 1];
-  claim(own, shape.sections, undefined, outside, outside[outside.length - 1] === last, ...rest);
-  for (const [index, [key, fragments]] of slots.entries()) {
+  const last = children.at(-1);
+  claim(own, shape.sections, undefined, outside, outside.at(-1) === last, ...rest);
+  for (const [index, [key, one]] of slots.entries()) {
     const slot = found[index];
     claim(
-      fragments,
+      { [key]: one },
       undefined,
       key,
-      slot === undefined ? [] : childrenOf(slot),
-      slot !== undefined && slot === last,
+      slot ? childrenOf(slot) : [],
+      slot === last && slot !== undefined,
       ...rest,
     );
   }
 }
 
-// The key of the fragment each section belongs to, by the node that stands for the section.
 type Owners = Map<Node, string>;
-
 const ROOT: Place = { path: [], words: "" };
 const quiet: Emit = () => {};
-
-/**
- * The nodes of a block with each section as one `block` node, which holds its heading and every
- * node up to the next heading of that depth or above. A fragment that takes one section gets the
- * first heading its own `heading` reads with no issue, wherever it is, and an `array` every other
- * heading of its depth.
- */
-// A section is at the line of its heading.
-function sectionNotes(heading: Node): Element[1] {
-  const start = lineOf(heading);
-  return start === undefined ? {} : { $: { start } };
-}
 
 function grouped(
   fragments: Fragments,
@@ -1368,15 +1331,13 @@ function grouped(
   const wanted = keys.flatMap((key) => {
     const atom = Object.hasOwn(fragments, key) ? fragments[key] && view(fragments[key]) : undefined;
     const schema = atom?.schema;
-    // `block()` refuses a key that names no block schema, so only a shape built by hand has one.
     if (!schema) return [];
     const heading = Object.values(schema.fragments)
       .map(view)
       .find((one) => one.type === "heading");
-    return [{ key, schema, heading, depth: sectionDepth(schema), every: atom?.type === "array" }];
+    return [{ key, schema, heading, depth: sectionDepth(schema), every: atom.type === "array" }];
   });
   const filled = new Set<string>();
-  // Whether the heading of a section's schema reads this heading with no issue.
   const reads = (heading: AtomView | undefined, node: Node): boolean => {
     const read = heading && readFragment(heading, node, ROOT, quiet);
     return read !== undefined && heading !== undefined && runPipe(heading, read.value, ROOT, quiet);
@@ -1393,7 +1354,8 @@ function grouped(
       const taker =
         same.find((one) => !one.every && !filled.has(one.key) && reads(one.heading, child)) ??
         same.find((one) => one.every);
-      open = taker && [taker.schema.name, sectionNotes(child)];
+      const start = lineOf(child);
+      open = taker && [taker.schema.name, start === undefined ? {} : { $: { start } }];
       if (taker && open) {
         openDepth = depth;
         filled.add(taker.key);
@@ -1420,64 +1382,49 @@ function claim(
 ): void {
   const { fragments, claimers, order, sided, kinds, specific, hasRest, allowed } =
     planOf(shapeFragments);
-  // A rest takes inline nodes as they are; the other fragments read them as one paragraph.
   let children = hasRest ? given : blockChildren(given);
   let owners: Owners | undefined;
-  if (shapeFragments && sections && sections.length > 0) {
+  if (shapeFragments && sections?.length) {
     ({ nodes: children, owners } = grouped(shapeFragments, sections, children));
   }
-  /** The nodes of the source a claimed node stands for: itself, or what its section holds. */
   const behind = (node: Node): readonly Node[] => (owners?.has(node) ? childrenOf(node) : [node]);
 
-  // Two rounds, so a fragment whose options fit claims its node before one that would only report it.
+  // Two rounds so a fragment whose options match claims before one that would only report a mismatch.
   const claimed = new Map<string, Node>();
   const nested = new Map<string, Node[]>();
-  const taken = new Uint8Array(children.length);
-  let takenCount = 0;
-  let needFallbackRound = false;
-  // Per fragment, the index of the first and of the last node it claimed.
-  const spans = sided ? new Int32Array(fragments.length * 2).fill(-1) : undefined;
+  const taken = new Set<number>();
+  const spans: ([number, number] | undefined)[] | undefined = sided ? [] : undefined;
 
-  for (let round = 0; round < 2; round++) {
-    const exact = round === 0;
-    if (!exact && (!needFallbackRound || takenCount === children.length)) break;
+  for (const exact of [true, false]) {
+    if (!exact && taken.size === children.length) break;
     for (const index of order) {
-      const entry = fragments[index];
-      if (!entry) continue;
-      const [name, atom] = entry;
+      const [name, atom] = fragments[index]!;
       const every = atom.type === "array";
       if (!exact && (every || atom.optional || claimed.has(name))) continue;
       const by = claimers[index] ?? atom;
-      // A fragment of sections takes the sections found for it and nothing else, wherever they are.
       const sectioned = sections?.includes(name) === true;
       let low = 0;
       let high = children.length;
       if (spans && sided?.[index] && !sectioned) {
         for (let other = 0; other < fragments.length; other++) {
-          const first = spans[other * 2] ?? -1;
-          if (first < 0 || kinds[other] === kinds[index]) continue;
-          if (other < index) low = Math.max(low, (spans[other * 2 + 1] ?? -1) + 1);
-          else high = Math.min(high, first);
+          const span = spans[other];
+          if (!span || kinds[other] === kinds[index]) continue;
+          if (other < index) low = Math.max(low, span[1] + 1);
+          else high = Math.min(high, span[0]);
         }
       }
-      // Every nested block of the name, so the limits of its `pipe` count them all.
       const all: Node[] | undefined = every ? [] : undefined;
       for (let i = low; i < high; i++) {
-        if (taken[i] === 1) continue;
-        const child = children[i];
-        if (!child) continue;
+        if (taken.has(i)) continue;
+        const child = children[i]!;
         const owner = owners?.get(child);
         if (owner === undefined ? sectioned || !matches(by, child, exact) : owner !== name)
           continue;
-        // A paragraph that holds only a link is the link's, wherever the two are declared.
+        // A paragraph holding only a link or image belongs to that fragment regardless of order.
         if (exact && by.type === "paragraph" && specific.some((one) => matches(one, child, true)))
           continue;
-        taken[i] = 1;
-        takenCount++;
-        if (spans) {
-          if (spans[index * 2] === -1) spans[index * 2] = i;
-          spans[index * 2 + 1] = i;
-        }
+        taken.add(i);
+        if (spans) spans[index] = [spans[index]?.[0] ?? i, i];
         if (!all) {
           claimed.set(name, child);
           break;
@@ -1485,72 +1432,42 @@ function claim(
         all.push(child);
       }
       if (all) nested.set(name, all);
-      else if (!atom.optional && !claimed.has(name)) needFallbackRound = true;
     }
   }
 
-  const last = ends ? children[children.length - 1] : undefined;
-  const left: Node[] = [];
-  if (takenCount < children.length) {
-    for (let i = 0; i < children.length; i++) {
-      if (taken[i] === 0) {
-        const child = children[i];
-        if (child) left.push(child);
-      }
-    }
-  }
-  // Rich text that names its blocks keeps only those: any other block is reported and left out.
-  let unknown: Node[] | undefined;
-  let kept = left;
-  if (allowed && left.length > 0) {
-    for (const node of left) {
-      if (!fits(node, allowed)) {
-        unknown ??= [];
-        unknown.push(node);
-      }
-    }
-    if (unknown) {
-      const bad = unknown;
-      kept = left.filter((node) => !bad.includes(node));
-    }
-  }
+  const last = ends ? children.at(-1) : undefined;
+  const left = children.filter((node, i) => node !== "" && !taken.has(i));
+  const unknown = allowed ? left.filter((node) => !fits(node, allowed)) : [];
+  const kept = unknown.length > 0 ? left.filter((node) => !unknown.includes(node)) : left;
 
   if (fragments.length > 0) {
-    const map = new Map<string, readonly Node[]>();
+    const map = new Map(claims.get(output));
     for (const [name, atom] of fragments) {
-      if (atom.type === "richText") {
-        map.set(name, kept);
-      } else {
-        const one = claimed.get(name);
-        map.set(name, (nested.get(name) ?? (one ? [one] : [])).flatMap(behind));
-      }
+      const nodes =
+        atom.type === "richText"
+          ? kept
+          : (nested.get(name) ?? (claimed.has(name) ? [claimed.get(name)!] : [])).flatMap(behind);
+      map.set(name, nodes);
     }
-    // A block with slots claims once for its own content and once per slot.
-    const before = claims.get(output);
-    claims.set(output, before ? new Map([...before, ...map]) : map);
+    claims.set(output, map);
   }
 
-  for (let index = 0; index < fragments.length; index++) {
-    const entry = fragments[index];
-    if (!entry) continue;
-    const [name, atom] = entry;
+  for (const [index, [name, atom]] of fragments.entries()) {
     const blocks = nested.get(name);
-    const node = atom.type === "array" ? blocks?.[blocks.length - 1] : claimed.get(name);
+    const node = atom.type === "array" ? blocks?.at(-1) : claimed.get(name);
     const place: Place = { path: [name], words: name, node };
-    let found: Issue[] | undefined;
+    const found: Issue[] = [];
     const emit: Emit = (code, where, problem, fix, received, more) => {
-      found ??= [];
       found.push(issue(getContext(), code, resolvePlace(where), problem, fix, received, more));
     };
 
     let read: Read | undefined;
     if (atom.type === "richText") {
-      if (unknown) {
-        const names: string[] = [];
-        for (const [, other] of fragments) {
-          for (const one of nestedOf(other)) names.push(one.name);
-        }
-        if (allowed) names.push(...allowed);
+      if (unknown.length > 0) {
+        const names = [
+          ...fragments.flatMap(([, other]) => nestedOf(other).map((one) => one.name)),
+          ...(allowed ?? []),
+        ];
         for (const one of unknown) {
           const written = blockName(one);
           const near = nearest(written, names);
@@ -1562,7 +1479,7 @@ function claim(
               ? `Did you mean \`${near}\`?`
               : names.length === 0
                 ? "Remove it: this block takes no nested block."
-                : `Remove it, or use ${names.length === 1 ? `the ${names[0] ?? ""} block` : `one of the blocks ${names.join(", ")}`}.`,
+                : `Remove it, or use ${names.length === 1 ? `the ${names[0]!} block` : `one of the blocks ${names.join(", ")}`}.`,
             written,
             { node: nodePart(one) },
           );
@@ -1579,14 +1496,10 @@ function claim(
         partial,
         (...parts) => {
           emit(...parts);
-          const emitted = found?.[found.length - 1];
-          if (emitted) deep.add(emitted);
+          deep.add(found.at(-1)!);
         },
       );
-      if (inner.pending) {
-        const pending = getPending();
-        if (!pending.includes(name)) pending.push(name);
-      }
+      if (inner.pending && !getPending().includes(name)) getPending().push(name);
       read = inner;
     } else if (node) {
       read = readFragment(atom, node, place, emit);
@@ -1596,20 +1509,16 @@ function claim(
       } else if (partial) {
         getPending().push(name);
       } else {
-        // The fix says where it goes: beside the nearest fragment of the schema that is there.
-        const there = ([other]: readonly [string, AtomView]): boolean => claimed.has(other);
-        const before = fragments.slice(0, index).findLast(there);
-        const after = fragments.slice(index + 1).find(there);
-        const beside = before ?? after;
+        const before = fragments.slice(0, index).findLast(([other]) => claimed.has(other));
+        const beside = before ?? fragments.slice(index + 1).find(([other]) => claimed.has(other));
         const where = beside ? ` ${before ? "after" : "before"} the ${kindName(beside[1])}` : "";
-        // Beside one of its own kind, as the second code block of a diff, it is one more of them.
         const what =
           beside && kindName(beside[1]) === kindName(atom)
             ? wanted(atom).replace(/^an? /, "another ")
             : wanted(atom);
         const { fix, rule } = ownMissing(atom);
         const depth =
-          sections?.includes(name) === true && atom.schema ? sectionDepth(atom.schema) : undefined;
+          sections?.includes(name) && atom.schema ? sectionDepth(atom.schema) : undefined;
         getIssues().push(
           issue(
             getContext(),
@@ -1617,7 +1526,7 @@ function claim(
             place,
             depth === undefined
               ? `the ${kindName(atom)} is missing.`
-              : `the ${atom.schema?.name ?? ""} section is missing.`,
+              : `the ${atom.schema!.name} section is missing.`,
             fix ??
               (depth === undefined
                 ? `Add ${what}${where}${slot === undefined ? "" : ` under #${slot}`}.`
@@ -1634,18 +1543,12 @@ function claim(
     const passed =
       read?.whole === true &&
       (!atom.pipe || runPipe(atom, inside ? guard(read.value) : read.value, place, emit));
-    // While a model is still writing, the last node is unfinished: its problems may be gone a token later.
     const held =
-      partial &&
-      found !== undefined &&
-      found.length > 0 &&
-      (atom.type === "richText" ? left[left.length - 1] : node) === last;
+      partial && found.length > 0 && (atom.type === "richText" ? left.at(-1) : node) === last;
     if (held) getPending().push(name);
-    else if (found && found.length > 0) getIssues().push(...found);
-    // A nested block that did not read leaves no value, and a key set to `undefined` is not a valid one.
-    if (read && read.value !== undefined && (passed || held || !read.whole)) {
+    else if (found.length > 0) getIssues().push(...found);
+    if (read && read.value !== undefined && (passed || held || !read.whole))
       output[name] = read.value;
-    }
   }
 
   if (hasRest) return;
@@ -1667,46 +1570,39 @@ function claim(
   }
 }
 
-/** How the fragments of one shape claim. It depends on the shape alone, so it is built once. */
 interface Plan {
   fragments: readonly (readonly [string, AtomView])[];
-  /** What each fragment claims as: itself, or for an `array` of a fragment that fragment. */
   claimers: readonly AtomView[];
-  /** The fragments that claim, by index: first those alone of their kind, whose node the others are held to. */
   order: readonly number[];
-  /** The fragments that share their kind with another, and so keep their side. None when no kind is declared twice. */
   sided: readonly boolean[] | undefined;
   kinds: readonly string[];
-  /** The `link` and `image` fragments, whose paragraphs a `paragraph` leaves to them. */
   specific: readonly AtomView[];
   hasRest: boolean;
   allowed: readonly string[] | undefined;
 }
 
-const NO_FRAGMENTS: Plan = {
-  fragments: [],
-  claimers: [],
-  order: [],
-  sided: undefined,
-  kinds: [],
-  specific: [],
-  hasRest: false,
-  allowed: undefined,
-};
-
 const plans = new WeakMap<object, Plan>();
 
 function planOf(shapeFragments: Shape["fragments"]): Plan {
-  if (!shapeFragments) return NO_FRAGMENTS;
+  if (!shapeFragments) {
+    return {
+      fragments: [],
+      claimers: [],
+      order: [],
+      sided: undefined,
+      kinds: [],
+      specific: [],
+      hasRest: false,
+      allowed: undefined,
+    };
+  }
   const known = plans.get(shapeFragments);
   if (known) return known;
-  const fragments = Object.entries(shapeFragments).map(
-    ([name, fragment]) => [name, view(fragment)] as const,
-  );
-  const atoms = fragments.map(([, atom]) =>
+  const fragments = Object.entries(shapeFragments).map(([name, f]) => [name, view(f)] as const);
+  const claimers = fragments.map(([, atom]) =>
     atom.type === "array" && atom.item ? view(atom.item) : atom,
   );
-  const kinds = atoms.map((atom) =>
+  const kinds = claimers.map((atom) =>
     atom.type === "richText"
       ? ""
       : atom.schema || atom.ref !== undefined || atom.schemas
@@ -1716,18 +1612,17 @@ function planOf(shapeFragments: Shape["fragments"]): Plan {
         : atom.type,
   );
   const sided = kinds.map((kind) => kind !== "" && kinds.indexOf(kind) !== kinds.lastIndexOf(kind));
-  const claiming = kinds.flatMap((kind, index) => (kind === "" ? [] : [index]));
-  const rest = atoms.find((atom) => atom.type === "richText");
+  const rest = claimers.find((atom) => atom.type === "richText");
   // Paragraphs claim after the rest of their group: of all the kinds, theirs marks a side the least.
-  const late = (index: number): number =>
-    (sided[index] ? 2 : 0) + (atoms[index]?.type === "paragraph" ? 1 : 0);
+  const late = (i: number): number =>
+    (sided[i] ? 2 : 0) + (claimers[i]?.type === "paragraph" ? 1 : 0);
   const plan: Plan = {
     fragments,
-    claimers: atoms,
-    order: claiming.toSorted((a, b) => late(a) - late(b)),
+    claimers,
+    order: kinds.flatMap((kind, i) => (kind ? [i] : [])).toSorted((a, b) => late(a) - late(b)),
     sided: sided.includes(true) ? sided : undefined,
     kinds,
-    specific: atoms.filter((atom) => atom.type === "link" || atom.type === "image"),
+    specific: claimers.filter((atom) => atom.type === "link" || atom.type === "image"),
     hasRest: rest !== undefined,
     allowed: rest?.blocks,
   };
@@ -1735,7 +1630,6 @@ function planOf(shapeFragments: Shape["fragments"]): Plan {
   return plan;
 }
 
-// The nodes each fragment of an output claimed. Beside the output, which stays the plain data `write` takes.
 const claims = new WeakMap<object, ReadonlyMap<string, readonly Node[]>>();
 
 type KeyOf<O> = O extends unknown ? keyof O & string : never;
