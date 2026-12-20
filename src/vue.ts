@@ -2,8 +2,9 @@
 // component of a block.
 import { defineComponent, h } from "vue";
 import type { Component, DefineSetupFnComponent, PropType, VNodeChild } from "vue";
+import { propOf } from "./attrs.ts";
 import { draw, own } from "./draw.ts";
-import type { Drawn } from "./draw.ts";
+import type { ComponentProps, Drawn } from "./draw.ts";
 import { shapesOf, view } from "./model.ts";
 import type { AtomView, BlockSchema, InferOutput } from "./model.ts";
 import { isStandardSchema, jsonSchemaOf } from "./standard.ts";
@@ -14,9 +15,7 @@ export type { Node, RichText } from "./types.ts";
 export type Nodes = NodeList;
 
 /** The props of the component that renders a block: its output, without the key a `richText()` fragment filled, which is the default slot. */
-export type Props<T> = {
-  [K in keyof T as [NonNullable<T[K]>] extends [RichText] ? never : K]: T[K];
-};
+export type Props<T> = ComponentProps<T>;
 
 // A block with variants has one output per shape, so a key is looked up in each.
 type Keys<T> = T extends unknown ? keyof T : never;
@@ -34,56 +33,34 @@ export type PropOptions<T> = {
     : { type: PropType<Value<T, K>>; required: true };
 };
 
-/** The constructor Vue checks a value against in development. */
-function runtimeType(atom: AtomView): PropType<unknown> | null {
-  // A bound prop is what its schema reads, and any value without one.
-  if (atom.type === "bound") return atom.of ? runtimeType(view(atom.of)) : null;
-  if (atom.part && (atom.type === "heading" || atom.type === "paragraph")) {
-    return runtimeType(view(atom.part));
-  }
-  switch (atom.type) {
-    case "string":
-    case "picklist":
-    case "text":
-      return String;
-    case "number":
-      return Number;
-    case "boolean":
-      return Boolean;
-    case "flag":
-      // SAFETY: Vue takes a list of constructors, and a flag is `true` or what its schema reads.
-      return [Boolean, atom.of ? runtimeType(view(atom.of)) : String] as PropType<unknown>;
-    case "table":
-      // With free columns a table is `{ headers, rows }`.
-      return atom.rest ? Object : Array;
-    case "richText":
-    case "list":
-    case "array":
-    case "quote":
-      return Array;
-    // An entry, a code block, an image and a link.
-    default:
-      return Object;
-  }
-}
+const constructors: Record<string, PropType<unknown>> = {
+  string: String,
+  number: Number,
+  integer: Number,
+  boolean: Boolean,
+  array: Array,
+  object: Object,
+};
 
-/** The constructor for what another library's validator outputs, when its JSON Schema names one type. */
-function describedType(described: Record<string, unknown> | undefined): PropType<unknown> | null {
-  switch (described?.type) {
-    case "string":
-      return String;
-    case "number":
-    case "integer":
-      return Number;
-    case "boolean":
-      return Boolean;
-    case "array":
-      return Array;
-    case "object":
-      return Object;
-    default:
-      return null;
-  }
+const runtime = {
+  ...constructors,
+  picklist: String,
+  text: String,
+  richText: Array,
+  list: Array,
+  quote: Array,
+};
+
+/** The constructor Vue checks a value against in development. */
+function runtimeType({ type, of, part, rest }: AtomView): PropType<unknown> | null {
+  // A bound prop is what its schema reads, and any value without one.
+  if (type === "bound") return of ? runtimeType(view(of)) : null;
+  if (part && (type === "heading" || type === "paragraph")) return runtimeType(view(part));
+  // SAFETY: Vue takes a list of constructors, and a flag is `true` or what its schema reads.
+  if (type === "flag") return [Boolean, of ? runtimeType(view(of)) : String] as PropType<unknown>;
+  // With free columns a table is `{ headers, rows }`.
+  if (type === "table") return rest ? Object : Array;
+  return propOf<PropType<unknown>>(runtime, type) ?? Object;
 }
 
 /**
@@ -99,8 +76,12 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
     const fragments = shape.fragments ?? {};
     for (const [name, prop] of Object.entries({ ...shape.props, ...fragments })) {
       // A validator from another library says what Vue can check only through its JSON Schema.
-      if (isStandardSchema(prop))
-        options[name] = { type: describedType(jsonSchemaOf(prop, "output")) };
+      if (isStandardSchema(prop)) {
+        const type = jsonSchemaOf(prop, "output")?.type;
+        options[name] = {
+          type: typeof type === "string" ? (propOf(constructors, type) ?? null) : null,
+        };
+      }
       // Rich text is the slot as a fragment, and a list of nodes as a prop.
       else if (prop.type !== "richText" || !Object.hasOwn(fragments, name)) {
         const { fallback, optional } = view(prop);

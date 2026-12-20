@@ -2,7 +2,7 @@
 // it into its own elements, so the tags, the table layout and the URL rule are written once.
 import { alertOf, childrenOf, codeOf, componentOf, typeOf } from "./nodes.ts";
 import { rawHtml } from "./stringify.ts";
-import type { Element, Node, Nodes } from "./types.ts";
+import type { Element, Node, Nodes, RichText } from "./types.ts";
 
 /** An HTML element. A void element such as `br` has no `children`. */
 interface Tag {
@@ -20,32 +20,19 @@ interface Nested {
 
 export type Drawn = string | Tag | Nested;
 
+export type ComponentProps<T> = {
+  [K in keyof T as [NonNullable<T[K]>] extends [RichText] ? never : K]: T[K];
+};
+
 export function draw(nodes: Nodes): Drawn[] {
-  return nodes.flatMap((node, i) => {
+  return nodes.flatMap<Drawn>((node, i) => {
     // The space Markdown puts after a task's checkbox is not shown.
-    const drawn = drawNode(node);
-    return typeof node === "string" && isCheckbox(nodes[i - 1]) ? [node.trimStart()] : drawn;
+    if (typeof node === "string") return nodes[i - 1]?.[0] === "input" ? node.trimStart() : node;
+    // A comment is not shown, unless it is raw HTML that Markdown could not read.
+    if (node[0] === null) return node[1].$?.html ? node[2] : [];
+    // An agent can write HTML too, so it is shown and never run.
+    return typeOf(node) === "html" ? rawHtml(node) : drawElement(node);
   });
-}
-
-function isCheckbox(node: Node | undefined): boolean {
-  return node !== undefined && typeof node !== "string" && node[0] === "input";
-}
-
-function drawNode(node: Node): Drawn[] {
-  // A comment is not shown, unless it is raw HTML that Markdown could not read.
-  if (typeof node !== "string" && node[0] === null) return node[1].$?.html ? [node[2]] : [];
-  switch (typeOf(node)) {
-    case "text":
-      // SAFETY: `typeOf` reads a string as text.
-      return [node as string];
-    // `html` is written by whoever wrote the Markdown, an agent included, so it is shown and never run.
-    case "html":
-      return [rawHtml(node)];
-    default:
-      // SAFETY: a string and a comment are handled above.
-      return [drawElement(node as Element)];
-  }
 }
 
 function drawElement(element: Element): Drawn {
