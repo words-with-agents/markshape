@@ -389,10 +389,15 @@ function attributes(node: Element, fence: boolean): [inline: string, yaml: strin
     else if (fence && typeof value === "object" && value !== null)
       lines.push(`${yamlScalar(name)}:${yaml(value, "  ")}`);
     else if (value === true) parts.push(name);
-    else if (typeof value === "string" && !UNQUOTED_DOUBLE.test(value))
-      parts.push(`${name}="${value}"`);
-    else if (typeof value === "string" && !UNQUOTED_SINGLE.test(value))
-      parts.push(`${name}='${value}'`);
+    else if (
+      typeof value === "string" &&
+      !value.includes("\n") &&
+      !escapesClosingQuote(value) &&
+      !(value.includes('"') && value.includes("'"))
+    ) {
+      const quote = value.includes('"') ? "'" : '"';
+      parts.push(`${name}=${quote}${value}${quote}`);
+    }
     // A `:` attribute holds JSON, the one form that carries a number, `false`, a list or any string.
     else parts.push(binding(`:${name}`, JSON.stringify(value)));
   }
@@ -400,6 +405,16 @@ function attributes(node: Element, fence: boolean): [inline: string, yaml: strin
     parts.length > 0 ? `{${parts.join(" ")}}` : "",
     lines.length > 0 ? `---\n${lines.join("\n")}\n---\n` : "",
   ];
+}
+
+// Comark keeps backslashes in quoted values. After a backslash it checks the character
+// two places ahead for the closing quote, then resumes scanning at the next character.
+function escapesClosingQuote(value: string): boolean {
+  if (!value.endsWith("\\")) return false;
+  for (let i = value.indexOf("\\"); i !== -1; i = value.indexOf("\\", i + 3)) {
+    if (i === value.length - 1) return true;
+  }
+  return false;
 }
 
 function binding(key: string, value: string): string {
@@ -453,7 +468,6 @@ function longestRun(value: string, char: string): number {
 
 const NEWLINE_GLOBAL = /\n/g;
 const UNQUOTED_DOUBLE = /["\n\\]/;
-const UNQUOTED_SINGLE = /['\n\\]/;
 const SINGLE_QUOTE_GLOBAL = /'/g;
 const NEEDS_INLINE_ESCAPE = /[\n\\*`[\]<~|{_&:@]|www\./i;
 const NEEDS_LINE_START = /^\s*(?:[#>:+-=]|\d+[.)](?:\s|$))/;
