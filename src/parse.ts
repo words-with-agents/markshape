@@ -1815,12 +1815,18 @@ const claims = new WeakMap<object, ReadonlyMap<string, readonly Node[]>>();
 
 type KeyOf<O> = O extends unknown ? keyof O & string : never;
 
+/**
+ * The top-level nodes a fragment of `output` claimed, in document order: one for most fragments,
+ * every one of its items for `array`, what is left for `richText`. A prop, or a fragment with no node, is
+ * `[]`. The output must be the object `safeParse` returned, or a nested block's inside it.
+ */
 export function nodesOf<O extends object>(output: O, key: KeyOf<O>): Nodes {
   return claims.get(output)?.get(key) ?? [];
 }
 
 function brand(nodes: Node[]): RichText {
-  // Not enumerable so the rich text still compares and spreads as a plain list of nodes.
+  // Not enumerable, so the rich text still compares and spreads as a plain list of nodes.
+  // SAFETY: `defineProperty` sets the `~richText` key that its return type does not show.
   return Object.defineProperty(nodes, "~richText", { value: true }) as Node[] & {
     "~richText": true;
   };
