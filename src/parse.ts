@@ -1036,7 +1036,11 @@ function readEvery(item: AtomView, nodes: readonly Node[], place: Place, emit: E
   const kept: unknown[] = [];
   let whole = true;
   for (const [index, node] of nodes.entries()) {
-    const inner = at(place, index, `${place.words} item ${index + 1}`, node);
+    const inner: Place = {
+      path: [...place.path, index],
+      words: `${place.words} item ${index + 1}`,
+      node,
+    };
     const read = readFragment(item, node, inner, emit);
     const sound = read?.whole === true && (!item.pipe || runPipe(item, read.value, inner, emit));
     whole &&= sound;
