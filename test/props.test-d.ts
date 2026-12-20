@@ -25,9 +25,11 @@ test("each renderer moves the rich text fragment to its slot or children and kee
   expectTypeOf<VueProps<Trail>>().toEqualTypeOf<Kept>();
   expectTypeOf<Omit<ReactProps<Trail>, "children">>().toEqualTypeOf<Kept>();
   expectTypeOf<ReactProps<Trail>["children"]>().toEqualTypeOf<ReactNode>();
+  expectTypeOf<ReactProps<Trail>>().not.toHaveProperty("body");
   expectTypeOf<ReactProps<{ body?: RichText }>>().not.toHaveProperty("body");
   expectTypeOf<Omit<SvelteProps<Trail>, "children">>().toEqualTypeOf<Kept>();
   expectTypeOf<SvelteProps<Trail>["children"]>().toEqualTypeOf<Snippet | undefined>();
+  expectTypeOf<SvelteProps<Trail>>().not.toHaveProperty("body");
 
   const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
   expectTypeOf<VueProps<m.InferOutput<typeof Note>>>().toEqualTypeOf<{ tone: "info" | "warn" }>();
@@ -67,10 +69,18 @@ test("optional validator props and nested blocks stay typed in every renderer", 
   expectTypeOf<Omit<ReactProps<Output>, "children">>().toEqualTypeOf<Tabbed>();
   expectTypeOf<Omit<SvelteProps<Output>, "children">>().toEqualTypeOf<Tabbed>();
   expectTypeOf<ReactProps<Output>["tabs"][number]["body"]>().toExtend<Nodes>();
+  defineComponent({
+    props: propsOf(Tabs),
+    setup(props) {
+      expectTypeOf(props.lead).toEqualTypeOf<{ label: string; body: RichText } | undefined>();
+      expectTypeOf(props.tabs).toEqualTypeOf<{ label: string; body: RichText }[]>();
+      return () => h("section", props.tabs.length);
+    },
+  });
   expectTypeOf<m.InferInput<typeof Tabs>["tabs"]>().toExtend<{ label: string; body: Nodes }[]>();
 });
 
-test("propsOf types component props for plain blocks, variants, and nested blocks", () => {
+test("propsOf types component props for plain blocks and variants", () => {
   const Notice = m.block(
     "notice",
     m.variant("type", [
@@ -87,7 +97,8 @@ test("propsOf types component props for plain blocks, variants, and nested block
       expectTypeOf(props.stats).toEqualTypeOf<{ label: string; value: Nodes }[]>();
       expectTypeOf(props).not.toHaveProperty("body");
       // @ts-expect-error The schema has no `stars`.
-      return () => h("article", props.stars);
+      h("article", props.stars);
+      return () => h("article", props.title);
     },
   });
   defineComponent({
@@ -120,7 +131,10 @@ test("components map accepts typed components and rejects unknown or missing req
   expectTypeOf(BadReact).toBeFunction();
   // @ts-expect-error `title` is required.
   const title: ReactProps<Card>["title"] = undefined;
-  expectTypeOf(title).toEqualTypeOf<string>();
+  const href: ReactProps<Card>["href"] = undefined;
+  expectTypeOf([title, href]).toBeArray();
+  expectTypeOf<ReactProps<Card>["title"]>().toEqualTypeOf<string>();
+  expectTypeOf<ReactProps<Card>["href"]>().toEqualTypeOf<string | undefined>();
   expectTypeOf<undefined>().not.toExtend<VueProps<Card>["title"]>();
   expectTypeOf<undefined>().not.toExtend<SvelteProps<Card>["title"]>();
 });
