@@ -3,37 +3,9 @@
 import { isRecord, jsonLiteral } from "./attrs.ts";
 import type { Block, Comment, Element, Node, NodeType } from "./types.ts";
 
-const HTML_KINDS = new Map<string, NodeType>(
-  Object.entries({
-    h1: "heading",
-    h2: "heading",
-    h3: "heading",
-    h4: "heading",
-    h5: "heading",
-    h6: "heading",
-    p: "paragraph",
-    ul: "list",
-    ol: "list",
-    li: "item",
-    table: "table",
-    thead: "table",
-    tbody: "table",
-    tfoot: "table",
-    tr: "row",
-    th: "cell",
-    td: "cell",
-    pre: "code",
-    blockquote: "quote",
-    hr: "rule",
-    strong: "strong",
-    em: "emphasis",
-    del: "delete",
-    code: "inlineCode",
-    br: "break",
-    a: "link",
-    img: "image",
-  } satisfies Record<string, NodeType>),
-);
+import { kinds } from "./vocabulary.ts";
+
+const HTML_KINDS = new Map<string, NodeType>(Object.entries(kinds));
 
 // Tags that sit inside a sentence. An unknown tag is a component, which is a block unless it stands
 // in a paragraph.
