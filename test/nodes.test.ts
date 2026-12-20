@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import { typeOf } from "../src/comark.ts";
+import { codeOf, soundNodes } from "../src/nodes.ts";
 import type { Node } from "../src/types.ts";
 
 describe("typeOf", () => {
@@ -35,4 +36,13 @@ describe("typeOf", () => {
   ])("%j is read as %s", (node, type) => {
     expect(typeOf(node)).toBe(type);
   });
+});
+
+test("drops undefined entries even before another repair", () => {
+  expect(soundNodes(["a", undefined, null, "b"])).toEqual(["a", "b"]);
+  expect(soundNodes([["p", {}, undefined]])).toEqual([["p", {}]]);
+});
+
+test("empty metadata has no filename", () => {
+  expect(codeOf(["pre", { meta: "" }])).toStrictEqual({ value: "" });
 });

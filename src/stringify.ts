@@ -40,6 +40,20 @@ interface Scope {
   cell?: boolean;
 }
 
+const ALIGN = /text-align:\s*(left|right|center)/;
+const ALIGN_RULE = new Map([
+  ["left", ":--"],
+  ["right", "--:"],
+  ["center", ":-:"],
+]);
+const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr"]);
+const HTML_ENTITIES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+};
+
 function flow(nodes: Nodes, scope: Scope): string {
   let bullet = "";
   return mapFlow(
@@ -83,7 +97,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
       const text = inline(children, scope, false).replace(/\n/g, " ").replace(/#+$/, "\\$&");
       // Comark reads the attributes of a heading; a plain file only knows `{#id}`.
       const id = scope.plain ? string(node[1].id) : "";
-      const attrs = scope.plain ? "" : markAttributes(node, []);
+      const attrs = scope.plain ? "" : mark(node, scope, [], true);
       return `${"#".repeat(Number(node[0].slice(1)))} ${text}${id && ` {#${id}}`}${attrs}`.trimEnd();
     }
     case "paragraph":
@@ -152,24 +166,24 @@ function component(node: Element, scope: Scope): string {
 function item(node: Node, scope: Scope, bullet: string, number: number): string {
   const mark = bullet === "-" || bullet === "*" ? bullet : `${number}${bullet}`;
   const checked = checkedOf(node);
-  const task = checked === undefined ? "" : checked ? "[x] " : "[ ] ";
   // A task's checkbox is written as `[x] `, so its paragraph is rebuilt without it.
+  const task = checked === undefined ? "" : checked ? "[x] " : "[ ] ";
   const children =
     checked === undefined
       ? blockChildren(childrenOf(node))
       : [["p", {}, ...inlineOf(node)] satisfies Node, ...besideText(node)];
   let body = "";
-  let previous: Node | undefined;
-  for (const child of children) {
-    // A list right under its paragraph keeps the list tight.
-    const tight =
-      previous !== undefined && typeOf(previous) === "paragraph" && typeOf(child) === "list";
-    if (previous) body += tight ? "\n" : "\n\n";
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]!;
+    if (i > 0) {
+      // A list right under its paragraph keeps the list tight.
+      body += typeOf(children[i - 1]!) === "paragraph" && typeOf(child) === "list" ? "\n" : "\n\n";
+    }
     body += flow([child], scope);
-    previous = child;
   }
-  const indent = " ".repeat(mark.length + 1);
-  return `${mark} ${task}${body}`.replace(/\n(?=[^\n])/g, `\n${indent}`).trimEnd();
+  return `${mark} ${task}${body}`
+    .replace(/\n(?=[^\n])/g, `\n${" ".repeat(mark.length + 1)}`)
+    .trimEnd();
 }
 
 // The rows of a table, in a `thead` and a `tbody` or beside each other.
@@ -177,19 +191,11 @@ function rowsOf(node: Node): Node[] {
   return childrenOf(node).flatMap((child) => (child[0] === "tr" ? [child] : rowsOf(child)));
 }
 
-const ALIGN = /text-align:\s*(left|right|center)/;
-
 function table(rows: Nodes, scope: Scope): string {
   const header = rows[0] ? childrenOf(rows[0]) : [];
   const rule = header.map((cell) => {
     const align = typeof cell !== "string" ? ALIGN.exec(string(cell[1].style))?.[1] : undefined;
-    return align === "left"
-      ? ":--"
-      : align === "right"
-        ? "--:"
-        : align === "center"
-          ? ":-:"
-          : "---";
+    return ALIGN_RULE.get(align ?? "") ?? "---";
   });
   const line = (cells: Nodes): string =>
     cells.length === 0 ? "|  |" : `| ${cells.map((cell) => cellText(cell, scope)).join(" | ")} |`;
@@ -207,10 +213,9 @@ function cellBars(value: string, scope: Scope): string {
 function cellText(cell: Node, scope: Scope): string {
   const children = childrenOf(cell);
   if (children.length === 0) return "";
-  const [only] = children;
   const text =
-    children.length === 1 && typeof only === "string"
-      ? escape(only, false, true, scope.plain)
+    children.length === 1 && typeof children[0] === "string"
+      ? escape(children[0], false, true, scope.plain)
       : inline(children, { ...scope, cell: true }, false);
   return text.replace(NEWLINE_GLOBAL, " ");
 }
@@ -218,11 +223,11 @@ function cellText(cell: Node, scope: Scope): string {
 // `lineStart` is false where the text follows a marker on its line, such as a heading's `#`.
 function inline(nodes: Nodes, scope: Scope, lineStart = true, parent?: Node): string {
   let out = "";
-  for (let index = 0; index < nodes.length; index++) {
-    const node = nodes[index];
-    if (node === undefined) continue;
-    const atStart = out === "" ? lineStart : out.endsWith("\n");
-    out += phrase(node, scope, atStart, parent, nodes[index + 1]);
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node !== undefined) {
+      out += phrase(node, scope, out === "" ? lineStart : out.endsWith("\n"), parent, nodes[i + 1]);
+    }
   }
   return out;
 }
@@ -238,9 +243,7 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
       // `***a***` reads back as emphasis around strong, whichever was outside.
       const besideStrong =
         (parent !== undefined && typeOf(parent) === "strong") ||
-        [children[0], children.at(-1)].some(
-          (child) => child !== undefined && typeOf(child) === "strong",
-        );
+        [children[0], children.at(-1)].some((c) => c !== undefined && typeOf(c) === "strong");
       return wrap(
         besideStrong ? "_" : "*",
         inline(children, scope, false, node),
@@ -275,15 +278,14 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
       // SAFETY: `typeOf` gives `block` to an element only.
       const props = cellBars(attributes(node as Element, false)[0], scope);
       // Comark's span is `[text]{attrs}`; `:span[text]` reads back as a block of its own.
-      if (node[0] === "span") return `[${content}]${props || "{}"}`;
-      return `:${node[0]}${content && `[${content}]`}${props}`;
+      return node[0] === "span"
+        ? `[${content}]${props || "{}"}`
+        : `:${node[0]}${content && `[${content}]`}${props}`;
     }
     default:
       return block(node, scope, "-");
   }
 }
-
-const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr"]);
 
 // Raw HTML as it was written: a source kept whole, or an element put back as its tag. A comment
 // that is no HTML source is `<!-- … -->`. This is what a page shows; `htmlSource` is what a file gets.
@@ -294,15 +296,7 @@ export function rawHtml(node: Node): string {
 // The same for a file: the text and the attribute values of an element were unescaped when read,
 // so they are escaped again, and `&lt;script&gt;` does not come back as a live `<script>`.
 function htmlSource(node: Node): string {
-  return html(node, escapeHtml);
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  return html(node, (value) => value.replace(/[&<>"]/g, (ch) => HTML_ENTITIES[ch] ?? ch));
 }
 
 function html(node: Node, escapeValue: (value: string) => string): string {
@@ -320,22 +314,25 @@ function html(node: Node, escapeValue: (value: string) => string): string {
 }
 
 // `** a**` is not bold, so the spaces move outside the marks.
-function wrap(mark: string, content: string, attrs = ""): string {
+function wrap(delim: string, content: string, attrs = ""): string {
   const [, lead = "", core = "", trail = ""] = /^(\s*)(.*?)(\s*)$/s.exec(content) ?? [];
-  return core ? `${lead}${mark}${core}${mark}${attrs}${trail}` : content;
+  return core ? `${lead}${delim}${core}${delim}${attrs}${trail}` : content;
 }
 
 // Comark's `{#id .class key="value"}` after a heading, a mark, a link or an image. What the syntax
 // of the element itself gives is left out; a plain file has no such syntax.
-function markAttributes(node: Exclude<Node, string>, own: string[]): string {
+function mark(
+  node: Exclude<Node, string>,
+  scope: Scope,
+  own: string[],
+  leadingSpace = false,
+): string {
+  if (scope.plain) return "";
   const kept = { ...node[1] };
   for (const key of own) delete kept[key];
   const [attrs] = attributes(["mark", kept], false);
-  return attrs && ` ${attrs}`;
-}
-
-function mark(node: Exclude<Node, string>, scope: Scope, own: string[]): string {
-  return scope.plain ? "" : cellBars(markAttributes(node, own).trimStart(), scope);
+  if (!attrs) return "";
+  return leadingSpace ? ` ${attrs}` : cellBars(attrs, scope);
 }
 
 function target(url: unknown, title: unknown, scope: Scope): string {

@@ -267,9 +267,8 @@ function readProps(
 
   for (const [key, prop] of Object.entries(known)) {
     const raw = props.get(key);
-    if (unbound.has(key)) continue;
     // Refused and written nowhere else: that issue says it, and the prop is not also missing.
-    if (unsafe.has(key) && raw === undefined) continue;
+    if (unbound.has(key) || (unsafe.has(key) && raw === undefined)) continue;
     if (raw === UNREADABLE) {
       emit(
         "prop-invalid",
@@ -280,7 +279,12 @@ function readProps(
       continue;
     }
     if (isStandardSchema(prop)) {
-      const result = validated(prop, raw);
+      let result: ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined;
+      try {
+        result = prop["~standard"].validate(raw);
+      } catch {
+        // Another library's validator met an unreadable value such as a revoked proxy.
+      }
       if (result === undefined) {
         emit(
           "prop-invalid",
@@ -301,12 +305,13 @@ function readProps(
         if (raw === undefined) missing(key);
         else {
           const inner = inside(fieldPlace(key), raw, first?.path ?? []);
+          const end = ENDS_SENTENCE.test(reason) ? reason : `${reason}.`;
           emit(
             "prop-invalid",
             inner.place,
             inner.value === undefined
-              ? sentence(reason)
-              : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${sentence(reason)}`,
+              ? end
+              : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${end}`,
             undefined,
             inner.value,
           );
@@ -341,11 +346,10 @@ function readProps(
     if (value !== undefined) output[key] = value;
   }
 
-  if (props.size > 0 && shape.loose !== true) {
-    let names: string[] | undefined;
+  if (shape.loose !== true) {
+    const names = Object.keys(known);
     for (const key of props.keys()) {
       if (Object.hasOwn(known, key) || PASS_THROUGH.test(key)) continue;
-      names ??= Object.keys(known);
       const near = nearest(key, names);
       emit(
         "prop-unknown",
@@ -380,18 +384,6 @@ function textOf(raw: unknown): string | undefined {
   return typeof raw === "string" ? raw : undefined;
 }
 
-function validated(
-  prop: StandardSchemaV1,
-  raw: unknown,
-): ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined {
-  try {
-    return prop["~standard"].validate(raw);
-  } catch {
-    // Another library's validator met a value it cannot read, such as a revoked proxy.
-    return undefined;
-  }
-}
-
 /** Where a validator's issue is under its prop, as `links item 2, to`, and the value it found there. */
 function inside(
   prop: Place,
@@ -412,10 +404,6 @@ function inside(
     }
   }
   return { place, value };
-}
-
-function sentence(text: string): string {
-  return ENDS_SENTENCE.test(text) ? text : `${text}.`;
 }
 
 function readScalar(
