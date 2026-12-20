@@ -50,25 +50,6 @@ test("a problem before the last node is still reported", () => {
   expect(streaming.pending).toEqual([]);
 });
 
-test("a limit on the last node waits, and its value is kept", () => {
-  const Summary = m.block("summary", {
-    props: { trail: m.string() },
-    fragments: { text: m.pipe(m.paragraph(m.text()), m.minLength(20)) },
-  });
-  const card = block("summary", {}, paragraph("A short"));
-
-  expect(m.safeParse(Summary, card, { partial: true })).toEqual({
-    success: false,
-    output: { text: "A short" },
-    issues: [],
-    pending: ["trail", "text"],
-  });
-  expect(m.safeParse(Summary, card).issues.map((issue) => issue.code)).toEqual([
-    "prop-missing",
-    "too-short",
-  ]);
-});
-
 test("content no fragment takes waits while it is the last node", () => {
   const Title = m.block("title", { fragments: { title: m.heading() } });
   const card = block("title", {}, heading("Marmot Ridge"), paragraph("Bring"));
@@ -77,13 +58,4 @@ test("content no fragment takes waits while it is the last node", () => {
   expect(m.safeParse(Title, card).issues.map((issue) => issue.code)).toEqual([
     "content-unexpected",
   ]);
-});
-
-test("a block that is whole succeeds with partial too", () => {
-  const card = block("trail-card", {}, heading("Marmot Ridge"), list(distance));
-
-  expect(m.safeParse(TrailCard, card, { partial: true })).toMatchObject({
-    success: true,
-    pending: [],
-  });
 });

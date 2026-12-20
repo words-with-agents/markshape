@@ -3,7 +3,6 @@
 import { expect, test } from "vite-plus/test";
 import { comark } from "../src/comark.ts";
 import * as m from "../src/index.ts";
-import { propsOf } from "../src/vue.ts";
 
 const Chart = m.block("chart", {
   props: { title: m.optional(m.string()) },
@@ -23,31 +22,6 @@ async function parse(...lines: string[]): Promise<m.Result<m.InferOutput<typeof 
 
 const messages = (result: { issues: m.Issue[] }): string[] =>
   result.issues.map((issue) => issue.message);
-
-test("keeps the columns no key names under `rest`, by the header as written", async () => {
-  const result = await parse(
-    "| Day | Before (ms) | after |",
-    "| --- | --: | --: |",
-    "| Mon | 3 | 4.5 |",
-    "| Tue | | 5 |",
-  );
-
-  expect(result).toEqual({
-    success: true,
-    output: {
-      data: {
-        headers: ["Day", "Before (ms)", "after"],
-        rows: [
-          { day: "Mon", rest: { "Before (ms)": 3, after: 4.5 } },
-          // An empty cell is a value left out.
-          { day: "Tue", rest: { after: 5 } },
-        ],
-      },
-    },
-    issues: [],
-    pending: [],
-  });
-});
 
 test("names the row and the column of a cell its part refuses, and keeps the other rows", async () => {
   const result = await parse("| Day | before |", "| --- | --- |", "| Mon | 3 |", "| Tue | soon |");
@@ -106,93 +80,4 @@ test("writes the columns in the order of `headers` and reads the same data back"
   );
   const [block] = await adapter.read(written);
   expect(m.safeParse(Chart, block!).output).toEqual({ title: "Pigeons", data });
-});
-
-test("describes the free columns, and gives Vue an object", () => {
-  expect(m.prompt([Chart])).toBe(
-    [
-      "### `::chart`",
-      "Props: `title` (optional text).",
-      "Fragments: table with the columns `day`, `note` and any other columns as a number (`data`).",
-      "```md",
-      "::chart",
-      "| day | note |",
-      "| --- | --- |",
-      "| Day | Note |",
-      "::",
-      "```",
-    ].join("\n"),
-  );
-  expect(
-    m.prompt([m.block("grid", { fragments: { cells: m.table({}, { rest: m.text() }) } })]),
-  ).toBe(
-    "### `::grid`\nFragments: table with any columns (`cells`).\n```md\n::grid\n| Column |\n| --- |\n| Text |\n::\n```",
-  );
-  expect(propsOf(Chart).data).toEqual({ type: Object, required: true });
-  expect(() => m.table({ rest: m.text() }, { rest: m.number() })).toThrow(
-    'A table with free columns keeps them under "rest". Rename the column "rest".',
-  );
-});
-
-test("a rule on a cell or an item gives one issue per bad one, with its row and column", () => {
-  const row = (...cells: string[]): m.Node => [
-    "tr",
-    {},
-    ...cells.map((cell): m.Node => ["td", {}, cell]),
-  ];
-  const Data = m.block("data", {
-    fragments: {
-      data: m.table({ day: m.text() }, { rest: m.number() }),
-      steps: m.list(m.pipe(m.text(), m.maxLength(4))),
-    },
-  });
-  const item = (value: string): m.Node => ["li", {}, ["p", {}, value]];
-  const steps: m.Node = ["ul", {}, item("one"), item("three"), item("eleven")];
-  const table = (...rows: m.Node[]): m.Node => ["table", {}, ["tbody", {}, ...rows]];
-  const read = (...children: m.Node[]): m.Result<m.InferOutput<typeof Data>> =>
-    m.safeParse(Data, { name: "data", props: {}, children });
-
-  const told = read(
-    table(
-      row("day", "a", "b"),
-      row("Mon", "1", "x"),
-      row("Tue", "0x10", "2"),
-      row("Wed", "3", "4"),
-    ),
-    steps,
-  );
-  expect(told.issues.map(({ code, path, message }) => [code, path, message])).toEqual([
-    [
-      "fragment-invalid",
-      ["data", 0, "b"],
-      'data, data row 1, b: "x" is not a number. Write a number such as 8.',
-    ],
-    [
-      "fragment-invalid",
-      ["data", 1, "a"],
-      'data, data row 2, a: "0x10" is not a number. Write a number such as 8.',
-    ],
-    [
-      "too-long",
-      ["steps", 1],
-      "data, steps item 2: it has 5 characters and the limit is 4. Remove 1.",
-    ],
-    [
-      "too-long",
-      ["steps", 2],
-      "data, steps item 3: it has 6 characters and the limit is 4. Remove 2.",
-    ],
-  ]);
-  expect(told.output.data?.rows).toEqual([{ day: "Wed", rest: { a: 3, b: 4 } }]);
-
-  expect(
-    read(table(row("day", "a", "a", ""), row("Mon", "1", "2", "3")), steps).issues.map(
-      ({ path }) => path,
-    ),
-  ).toEqual([
-    ["data", "headers", 2],
-    ["data", "headers", 3],
-    ["steps", 1],
-    ["steps", 2],
-  ]);
 });

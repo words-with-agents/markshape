@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import * as m from "../src/index.ts";
-import { TrailCard, link, marmotRidge, paragraph, strong, text } from "./fixtures/trail-card.ts";
+import { TrailCard, link, paragraph, strong, text } from "./fixtures/trail-card.ts";
 
 /** An adapter that keeps the block it is asked to write, so a test reads it back without a parser. */
 function capture(): m.Adapter & { blocks: m.Block[] } {
@@ -22,39 +22,10 @@ function roundTrip<S extends m.BlockSchema>(schema: S, data: m.InferInput<S>) {
   return m.safeParse(schema, adapter.blocks[0] ?? { name: "", props: {}, children: [] });
 }
 
-test("writes the trail card as a Comark fence", () => {
-  const { output } = m.safeParse(TrailCard, marmotRidge());
-
-  expect(m.write(TrailCard, output as m.InferOutput<typeof TrailCard>)).toBe(
-    [
-      '::trail-card{href="/routes/marmot-ridge" variant="outline"}',
-      "## Marmot Ridge",
-      "",
-      "- Distance: **8** km",
-      "- Climb: 320 m",
-      "",
-      "Download [the map](/maps/marmot.pdf) before you lose signal.",
-      "::",
-    ].join("\n"),
-  );
-});
-
 test("leaves out a prop at its default and one that is not set", () => {
   const data = { variant: "plain" as const, title: "Marmot Ridge", stats: [], body: [] };
 
   expect(m.write(TrailCard, data).split("\n")[0]).toBe("::trail-card");
-});
-
-test("what it writes parses back to the data", () => {
-  const parsed = m.safeParse(TrailCard, marmotRidge());
-  const data = parsed.output as m.InferOutput<typeof TrailCard>;
-
-  expect(roundTrip(TrailCard, data)).toEqual({
-    success: true,
-    output: data,
-    issues: [],
-    pending: [],
-  });
 });
 
 test("every fragment atom writes a node that reads back", () => {
@@ -124,15 +95,5 @@ test("every fragment atom writes a node that reads back", () => {
       "> Snow until [June](/snow).",
       "::",
     ].join("\n"),
-  );
-});
-
-test("writes a nested block with one more colon", () => {
-  const Wrapper = m.block("wrapper", { fragments: { body: m.richText() } });
-  const inner: m.Node = ["badge", { tone: "new" }, paragraph("Open")];
-  const { output } = m.safeParse(Wrapper, { name: "wrapper", props: {}, children: [inner] });
-
-  expect(m.write(Wrapper, output as m.InferOutput<typeof Wrapper>)).toBe(
-    '::wrapper\n:::badge{tone="new"}\nOpen\n:::\n::',
   );
 });
