@@ -7,7 +7,6 @@ import {
   MARKDOWN,
   MARKDOWN_DESCRIPTION,
   MARKDOWN_PROPS,
-  describe,
   elementKeys,
   fieldsOf,
   libraryOf,
@@ -17,8 +16,8 @@ import {
   type Element,
   type Field,
 } from "./genui.ts";
-import type { JsonSchema } from "./json-schema.ts";
-import type { BlockSchema } from "./model.ts";
+import { labels, type JsonSchema } from "./json-schema.ts";
+import { metaOf, type BlockSchema } from "./model.ts";
 import type { Adapter, Block } from "./types.ts";
 import { propOf } from "./write.ts";
 
@@ -69,12 +68,8 @@ const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" } satisfies Record
  * arguments a program leaves out are the last ones. Fragments come before props in each half.
  */
 function paramsOf(schema: BlockSchema): Field[] {
-  const fields = fieldsOf(schema);
-  const ordered = [
-    ...fields.filter((one) => one.fragment),
-    ...fields.filter((one) => !one.fragment),
-  ];
-  return [...ordered.filter((one) => one.required), ...ordered.filter((one) => !one.required)];
+  const priority = (field: Field) => (field.required ? 0 : 2) + (field.fragment ? 0 : 1);
+  return fieldsOf(schema).sort((a, b) => priority(a) - priority(b));
 }
 
 /** One component per block and per block nested in them, and `Markdown` for the prose between them. */
@@ -108,10 +103,11 @@ export function toLibrarySpec(
     spec.schema.properties[name] = { $ref: `#/$defs/${name}` };
   };
   for (const [name, schema] of library) {
-    const { description, props } = describe(schema);
+    const { description, ...meta } = metaOf(schema);
     const params = paramsOf(schema);
     add(name, description, {
-      ...props,
+      ...labels(meta),
+      type: "object",
       properties: Object.fromEntries(
         params.map(({ key, json, slot }) => {
           if (!slot) return [key, json];

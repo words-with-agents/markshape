@@ -90,14 +90,25 @@ function collect(schema: BlockSchema, found: Map<string, JsonSchema>): void {
 }
 
 function shapeSchema(shape: Shape): JsonSchema {
-  const props = Object.entries(shape.props ?? {});
+  return { ...labels(metaOf(shape)), ...objectSchema(propFields(shape)) };
+}
+
+export function propFields(shape: Shape) {
+  return Object.entries(shape.props ?? {}).map(([key, prop]) => {
+    const json = propSchema(prop);
+    return isStandardSchema(prop)
+      ? { key, json, required: isRequired(prop) }
+      : { key, json, atom: view(prop), required: mustBeWritten(prop) };
+  });
+}
+
+export function objectSchema(
+  fields: { key: string; json: JsonSchema; required: boolean }[],
+): JsonSchema {
   return {
-    ...labels(metaOf(shape)),
     type: "object",
-    properties: Object.fromEntries(props.map(([key, prop]) => [key, propSchema(prop)])),
-    required: props
-      .filter(([, prop]) => (isStandardSchema(prop) ? isRequired(prop) : mustBeWritten(prop)))
-      .map(([key]) => key),
+    properties: Object.fromEntries(fields.map(({ key, json }) => [key, json])),
+    required: fields.filter((field) => field.required).map((field) => field.key),
   };
 }
 
@@ -112,8 +123,12 @@ export function mustBeWritten(prop: Atom<Kind, unknown>): boolean {
 }
 
 export function propSchema(prop: Prop | AtomView): JsonSchema {
-  const described = valueSchema(prop);
-  return isStandardSchema(prop) ? described : { ...described, ...labels(metaOf(view(prop))) };
+  // Only the validator's library knows its input keywords.
+  if (isStandardSchema(prop)) return jsonSchemaOf(prop, "input") ?? {};
+  const atom = view(prop);
+  const schema = valueSchema(atom);
+  if (atom.fallback !== undefined && atom.type !== "richText") schema.default = atom.fallback;
+  return { ...schema, ...labels(metaOf(atom)) };
 }
 
 /** The `minLength` and the `maxLength` of a list, as the two keywords of an array. */
@@ -129,33 +144,13 @@ export function itemLimits(atom: AtomView): JsonSchema {
   };
 }
 
-function valueSchema(prop: Prop | AtomView): JsonSchema {
-  // Only the validator's own library can describe it: the value as it is written, and any value
-  // when the library gives no JSON Schema. It may use keywords `JsonSchema` does not list.
-  if (isStandardSchema(prop)) return jsonSchemaOf(prop, "input") ?? {};
-  const atom = view(prop);
-  if (atom.type === "flag" && atom.of) {
-    return {
-      anyOf: [{ type: "boolean" }, propSchema(atom.of)],
-      ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
-    };
-  }
-  if (atom.type === "bound") {
-    // What the binding gives, and `reference` for how it is written: as a path into the data.
-    return {
-      ...(atom.of ? propSchema(atom.of) : {}),
-      format: "reference",
-      ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
-    };
-  }
+function valueSchema(atom: AtomView): JsonSchema {
+  if (atom.type === "flag" && atom.of) return { anyOf: [{ type: "boolean" }, propSchema(atom.of)] };
+  // What the binding gives, and `reference` for how it is written: as a path into the data.
+  if (atom.type === "bound") return { ...(atom.of && propSchema(atom.of)), format: "reference" };
   if (atom.type === "richText") return { type: "string", contentMediaType: "text/markdown" };
   if (atom.type === "array" && atom.item) {
-    return {
-      type: "array",
-      items: propSchema(atom.item),
-      ...itemLimits(atom),
-      ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
-    };
+    return { type: "array", items: propSchema(atom.item), ...itemLimits(atom) };
   }
   const out: JsonSchema =
     atom.type === "picklist"
@@ -171,6 +166,5 @@ function valueSchema(prop: Prop | AtomView): JsonSchema {
     if (type === "minValue" && value !== undefined) out.minimum = value;
     if (type === "maxValue" && value !== undefined) out.maximum = value;
   }
-  if (atom.fallback !== undefined) out.default = atom.fallback;
   return out;
 }

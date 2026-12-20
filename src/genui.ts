@@ -2,7 +2,15 @@
 // component, and a component tree as blocks and back. Both libraries hold Markdown as a string, so
 // every `richText()` is a string of Markdown here and nodes in the block.
 import { isRecord } from "./attrs.ts";
-import { itemLimits, labels, mustBeWritten, propSchema, type JsonSchema } from "./json-schema.ts";
+import {
+  itemLimits,
+  labels,
+  mustBeWritten,
+  propFields,
+  objectSchema,
+  propSchema,
+  type JsonSchema,
+} from "./json-schema.ts";
 import { markdown } from "./markdown.ts";
 import { metaOf, nestedOf, richProps, view, type AtomView, type BlockSchema } from "./model.ts";
 import {
@@ -15,7 +23,6 @@ import {
   withoutNotes,
 } from "./nodes.ts";
 import { nodesOf, safeParse } from "./parse.ts";
-import { isRequired, isStandardSchema } from "./standard.ts";
 import { stringifyPlain } from "./stringify.ts";
 import type { Block, Node } from "./types.ts";
 import { blockNode, fragmentNodes, propOf, toBlock } from "./write.ts";
@@ -95,62 +102,35 @@ export function libraryOf(blocks: readonly BlockSchema[]): Library {
 
 /** The props of a block, then its fragments. */
 export function fieldsOf(schema: BlockSchema): Field[] {
-  const fields: Field[] = [];
-  for (const [key, prop] of Object.entries(schema.props)) {
-    fields.push(
-      isStandardSchema(prop)
-        ? { key, fragment: false, json: propSchema(prop), required: isRequired(prop) }
-        : {
-            key,
-            atom: view(prop),
-            fragment: false,
-            json: propSchema(prop),
-            required: mustBeWritten(prop),
-          },
-    );
-  }
+  const fields: Field[] = propFields(schema).map((field) => ({ ...field, fragment: false }));
   for (const [key, fragment] of Object.entries(schema.fragments)) {
     const atom = view(fragment);
     const nested = nestedOf(atom);
-    const field = { key, atom, fragment: true };
-    if (atom.type === "richText") {
-      const types = atom.blocks && [...atom.blocks.map(componentName), MARKDOWN];
-      fields.push({
-        ...field,
-        json: {},
-        required: false,
-        slot: { body: true, many: true, ...(types && { types }) },
-      });
-    } else if (nested.length > 0) {
-      fields.push({
-        ...field,
-        json: {},
-        required: mustBeWritten(atom),
-        slot: {
-          body: false,
-          many: atom.type === "array",
-          types: nested.map((one) => componentName(one.name)),
-        },
-      });
-    } else {
-      fields.push({ ...field, json: dataSchema(atom), required: mustBeWritten(atom) });
-    }
+    const body = atom.type === "richText";
+    const field: Field = {
+      key,
+      atom,
+      fragment: true,
+      required: !body && mustBeWritten(atom),
+      json: {},
+    };
+    if (body || nested.length) {
+      const types = body
+        ? atom.blocks && [...atom.blocks.map(componentName), MARKDOWN]
+        : nested.map((one) => componentName(one.name));
+      field.slot = { body, many: body || atom.type === "array", ...(types && { types }) };
+    } else field.json = dataSchema(atom);
+    fields.push(field);
   }
   return fields;
 }
 
 /** The description of a block, and the JSON Schema of every field that is not a slot. */
-export function describe(schema: BlockSchema): { description?: string; props: JsonSchema } {
+export function describe(schema: BlockSchema, fields = fieldsOf(schema)) {
   const { description, ...meta } = metaOf(schema);
-  const fields = fieldsOf(schema).filter((field) => !field.slot);
   return {
     ...(description !== undefined && { description }),
-    props: {
-      ...labels(meta),
-      type: "object",
-      properties: Object.fromEntries(fields.map((field) => [field.key, field.json])),
-      required: fields.filter((field) => field.required).map((field) => field.key),
-    },
+    props: { ...labels(meta), ...objectSchema(fields.filter((field) => !field.slot)) },
   };
 }
 
@@ -166,12 +146,13 @@ export function exampleOf(schema: BlockSchema): Record<string, unknown> | undefi
 }
 
 function object(shape: Readonly<Record<string, AtomView>>): JsonSchema {
-  const parts = Object.entries(shape);
-  return {
-    type: "object",
-    properties: Object.fromEntries(parts.map(([key, part]) => [key, dataSchema(part)])),
-    required: parts.filter(([, part]) => !part.optional).map(([key]) => key),
-  };
+  return objectSchema(
+    Object.entries(shape).map(([key, part]) => ({
+      key,
+      json: dataSchema(part),
+      required: !part.optional,
+    })),
+  );
 }
 
 /** A fragment as the data `write` takes for it, with a string of Markdown where that has nodes. */
