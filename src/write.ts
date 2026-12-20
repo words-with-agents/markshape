@@ -103,7 +103,7 @@ function writeTable(atom: AtomView, value: unknown): Node {
     {},
     ...cells.map((children): Node => [cell, {}, ...children]),
   ];
-  const body = rowList.map((row) => {
+  const body = Array.from(rowList, (row) => {
     const rec = isRecord(row) ? row : undefined;
     const restVal = free ? propOf(rec, "rest") : undefined;
     const restRec = isRecord(restVal) ? restVal : undefined;
