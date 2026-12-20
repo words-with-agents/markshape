@@ -82,8 +82,8 @@ function define<N extends string>(
       }
     }
     for (const key of sections ?? []) {
-      const read =
-        fragments && Object.hasOwn(fragments, key) ? view(fragments[key]!).schema : undefined;
+      const fragment = fragments && Object.hasOwn(fragments, key) ? fragments[key] : undefined;
+      const read = fragment && view(fragment).schema;
       if (!read) {
         throw new TypeError(
           `${name} lists "${key}" in sections, which takes the names of fragments that are a block schema or an \`array\` of one. Add that fragment, or remove the name.`,
