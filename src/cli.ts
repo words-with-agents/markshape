@@ -3,9 +3,7 @@
 import { readFileSync } from "node:fs";
 
 const argv = process.argv.slice(2);
-const pkg: unknown = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-);
+const pkg: unknown = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 if (typeof pkg !== "object" || pkg === null || !("version" in pkg)) {
   throw new Error("package.json has no version.");
 }
