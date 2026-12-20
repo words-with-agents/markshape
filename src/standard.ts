@@ -39,13 +39,11 @@ export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
   return typeof value === "object" && value !== null && "~standard" in value;
 }
 
-/** Whether a validator refuses a value that is not there. It does not say, so it is asked. */
 export function isRequired(schema: StandardSchemaV1): boolean {
   const result = schema["~standard"].validate(undefined);
   return isPromiseLike(result) || result.issues !== undefined;
 }
 
-/** The JSON Schema of a validator, draft 2020-12, when its library gives one. */
 export function jsonSchemaOf(
   schema: StandardSchemaV1,
   side: "input" | "output",
@@ -54,15 +52,13 @@ export function jsonSchemaOf(
   if (!converter) return undefined;
   try {
     const { $schema: _, ...described } = converter[side]({ target: "draft-2020-12" });
-    // An empty schema allows any value, which is what a prop without one is taken for.
     return Object.keys(described).length === 0 ? undefined : described;
   } catch {
-    // The spec lets a library throw for a type JSON Schema cannot hold, as Zod does for a date.
+    // Libraries may throw for types JSON Schema cannot represent, such as Date.
     return undefined;
   }
 }
 
-/** A validator's result that is not there yet. `instanceof Promise` misses one from another realm. */
 export function isPromiseLike<T extends object>(value: T | Promise<T>): value is Promise<T> {
   return "then" in value && typeof value.then === "function";
 }
