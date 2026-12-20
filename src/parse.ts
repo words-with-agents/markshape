@@ -337,7 +337,7 @@ function readProps(
       );
       continue;
     }
-    const value = readInner(atom, raw, fieldPlace(key), emit, "prop-invalid");
+    const value = readScalar(atom, raw, fieldPlace(key), emit, "prop-invalid");
     if (value !== undefined) output[key] = value;
   }
 
@@ -425,95 +425,83 @@ function readScalar(
   emit: Emit,
   code: "prop-invalid" | "fragment-invalid",
 ): unknown {
-  // A rich text prop: the nodes an adapter parsed, or the string as one text node.
-  if (atom.type === "string" || atom.type === "richText") {
-    if (typeof raw === "string") {
-      if (atom.type === "string") return raw;
-      return raw === "" ? [] : [raw];
-    }
-    if (atom.type === "richText" && Array.isArray(raw)) {
-      const nodes = soundNodes(raw);
-      if (nodes.length === raw.length) return nodes;
-    }
-    if (raw === true) emit(code, place, "it has no value.", "Write one after it.");
-    else if (kindOf(raw))
-      emit(code, place, `it is ${kindOf(raw)}, not text.`, "Write one line of text.", raw);
-    else emit(code, place, `${quoted(raw)} is not text.`, "Put it in quotes.", raw);
-    return undefined;
-  }
-  if (atom.type === "flag" || atom.type === "boolean") {
-    if (raw === true || raw === "true") return true;
-    // Written off, as in `log="false"`, the flag is off.
-    if (raw === false || raw === "false") return false;
-    if (atom.of) return readInner(view(atom.of), raw, place, emit, code);
-    emit(code, place, `${quoted(raw)} is neither true nor false.`, "Write true or false.", raw);
-    return undefined;
-  }
-  if (atom.type === "array" && atom.item) return readItems(view(atom.item), raw, place, emit, code);
-  // Whether it was written as a binding is the block's to say; the value it gave is read here.
-  if (atom.type === "bound")
-    return atom.of ? readInner(view(atom.of), raw, place, emit, code) : raw;
-  if (atom.type === "number") {
-    const value =
-      typeof raw === "number"
-        ? raw
-        : typeof raw === "string" && DECIMAL.test(raw)
-          ? Number(raw)
-          : NaN;
-    if (Number.isFinite(value)) return value;
-    emit(code, place, `${quoted(raw)} is not a number.`, "Write a number such as 8.", raw);
-    return undefined;
-  }
-  const options = atom.options ?? [];
-  if (typeof raw === "string" && options.includes(raw)) return raw;
-  const near = nearest(raw, options);
-  emit(
-    code,
-    place,
-    `${quoted(raw)} is not an option.`,
-    near === undefined ? `Write ${oneOf(options)}.` : `Did you mean ${quoted(near)}?`,
-    raw,
-  );
-  return undefined;
-}
+  const value = parse();
+  return value !== undefined && runPipe(atom, value, place, emit, textOf(raw)) ? value : undefined;
 
-function readInner(
-  inner: AtomView,
-  raw: unknown,
-  place: Place,
-  emit: Emit,
-  code: "prop-invalid" | "fragment-invalid",
-): unknown {
-  const value = readScalar(inner, raw, place, emit, code);
-  return value !== undefined && runPipe(inner, value, place, emit, textOf(raw)) ? value : undefined;
-}
-
-/** A list in a prop, each item read by the scalar. An item with an issue leaves the prop out. */
-function readItems(
-  item: AtomView,
-  raw: unknown,
-  place: Place,
-  emit: Emit,
-  code: "prop-invalid" | "fragment-invalid",
-): unknown[] | undefined {
-  if (!Array.isArray(raw)) {
-    const key = String(place.path[0]);
+  function parse(): unknown {
+    // A rich text prop: the nodes an adapter parsed, or the string as one text node.
+    if (atom.type === "string" || atom.type === "richText") {
+      if (typeof raw === "string") {
+        if (atom.type === "string") return raw;
+        return raw === "" ? [] : [raw];
+      }
+      if (atom.type === "richText" && Array.isArray(raw)) {
+        const nodes = soundNodes(raw);
+        if (nodes.length === raw.length) return nodes;
+      }
+      if (raw === true) emit(code, place, "it has no value.", "Write one after it.");
+      else if (kindOf(raw))
+        emit(code, place, `it is ${kindOf(raw)}, not text.`, "Write one line of text.", raw);
+      else emit(code, place, `${quoted(raw)} is not text.`, "Put it in quotes.", raw);
+      return undefined;
+    }
+    if (atom.type === "flag" || atom.type === "boolean") {
+      if (raw === true || raw === "true") return true;
+      // Written off, as in `log="false"`, the flag is off.
+      if (raw === false || raw === "false") return false;
+      if (atom.of) return readScalar(view(atom.of), raw, place, emit, code);
+      emit(code, place, `${quoted(raw)} is neither true nor false.`, "Write true or false.", raw);
+      return undefined;
+    }
+    if (atom.type === "array" && atom.item) return readItems(view(atom.item));
+    // Whether it was written as a binding is the block's to say; the value it gave is read here.
+    if (atom.type === "bound")
+      return atom.of ? readScalar(view(atom.of), raw, place, emit, code) : raw;
+    if (atom.type === "number") {
+      const value =
+        typeof raw === "number"
+          ? raw
+          : typeof raw === "string" && DECIMAL.test(raw)
+            ? Number(raw)
+            : NaN;
+      if (Number.isFinite(value)) return value;
+      emit(code, place, `${quoted(raw)} is not a number.`, "Write a number such as 8.", raw);
+      return undefined;
+    }
+    const options = atom.options ?? [];
+    if (typeof raw === "string" && options.includes(raw)) return raw;
+    const near = nearest(raw, options);
     emit(
       code,
       place,
-      raw === true ? "it has no value." : `${kindOf(raw) ?? quoted(raw)} is not a list.`,
-      `Write a list: :${key}='["a", "b"]' on a fence, or a YAML list under ${key}.`,
-      raw === true ? undefined : raw,
+      `${quoted(raw)} is not an option.`,
+      near === undefined ? `Write ${oneOf(options)}.` : `Did you mean ${quoted(near)}?`,
+      raw,
     );
     return undefined;
   }
-  const kept: unknown[] = [];
-  for (let index = 0; index < raw.length; index++) {
-    const where = at(place, index, `${place.words} item ${index + 1}`);
-    const value = readInner(item, raw[index], where, emit, code);
-    if (value !== undefined) kept.push(value);
+
+  // An item with an issue leaves the whole prop out.
+  function readItems(item: AtomView): unknown[] | undefined {
+    if (!Array.isArray(raw)) {
+      const key = String(place.path[0]);
+      emit(
+        code,
+        place,
+        raw === true ? "it has no value." : `${kindOf(raw) ?? quoted(raw)} is not a list.`,
+        `Write a list: :${key}='["a", "b"]' on a fence, or a YAML list under ${key}.`,
+        raw === true ? undefined : raw,
+      );
+      return undefined;
+    }
+    const kept: unknown[] = [];
+    for (let index = 0; index < raw.length; index++) {
+      const where = at(place, index, `${place.words} item ${index + 1}`);
+      const value = readScalar(item, raw[index], where, emit, code);
+      if (value !== undefined) kept.push(value);
+    }
+    return kept.length === raw.length ? kept : undefined;
   }
-  return kept.length === raw.length ? kept : undefined;
 }
 
 // What a person writes for a number: digits, with a sign or a fraction. `Number()` would also read
@@ -528,7 +516,6 @@ function readPart(
   precomputedText?: string,
 ): unknown {
   let value: unknown;
-  let raw: string | undefined;
   if (atom.type === "text") value = precomputedText ?? plainText(nodes).trim();
   else if (atom.type === "richText") value = tidyInline(nodes);
   else if (atom.type === "entry") value = readEntry(atom, nodes, place, emit);
@@ -548,10 +535,10 @@ function readPart(
       );
     }
   } else {
-    raw = precomputedText ?? plainText(nodes).trim();
-    value = readScalar(atom, raw, place, emit, "fragment-invalid");
+    const raw = precomputedText ?? plainText(nodes).trim();
+    return readScalar(atom, raw, place, emit, "fragment-invalid");
   }
-  return value !== undefined && runPipe(atom, value, place, emit, raw) ? value : undefined;
+  return value !== undefined && runPipe(atom, value, place, emit) ? value : undefined;
 }
 
 function readEntry(atom: AtomView, nodes: readonly Node[], place: Place, emit: Emit): unknown {
