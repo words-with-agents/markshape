@@ -246,24 +246,20 @@ function pickShape(
   return undefined;
 }
 
-/** The props of a block as its adapter gave them. */
 interface Written {
   readonly props: ReadonlyMap<string, unknown>;
   readonly unbound: ReadonlyMap<string, unknown>;
   readonly unsafe: ReadonlyMap<string, unknown>;
-  /** The props written as a binding to a path. */
   readonly bound: ReadonlyMap<string, unknown>;
-  /** The attribute names in source order, a bound one with its colon. */
   readonly written: readonly string[] | undefined;
 }
 
-/** The `missing` of a pipe: the sentence and the rule of the issue when the value is missing. */
 function ownMissing(atom: AtomView): { fix?: string; rule?: string } {
   const actions: readonly ActionView[] = atom.pipe ?? [];
   const own = actions.find((action) => action.type === "missing");
   return {
     ...(typeof own?.fix === "string" ? { fix: own.fix } : {}),
-    ...(own?.id === undefined ? {} : { rule: own.id }),
+    ...(own?.id !== undefined && { rule: own.id }),
   };
 }
 
@@ -281,9 +277,7 @@ function readProps(
       return;
     }
     const { fix, rule } = atom ? ownMissing(atom) : {};
-    emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, {
-      rule,
-    });
+    emit("prop-missing", propPlace, "the prop is missing.", fix ?? ADD_PROP, undefined, { rule });
   };
 
   for (const [key, path] of unbound) {
@@ -315,15 +309,18 @@ function readProps(
   for (const [key, prop] of Object.entries(known)) {
     current = key;
     const raw = props.get(key);
-    if (unbound.has(key)) continue;
-    // Refused and written nowhere else: that issue says it, and the prop is not also missing.
-    if (unsafe.has(key) && raw === undefined) continue;
+    if (unbound.has(key) || (unsafe.has(key) && raw === undefined)) continue;
     if (raw === UNREADABLE) {
       emit("prop-invalid", propPlace, "its value cannot be read.", "Write the value in the block.");
       continue;
     }
     if (isStandardSchema(prop)) {
-      const result = validated(prop, raw);
+      let result: ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined;
+      try {
+        result = prop["~standard"].validate(raw);
+      } catch {
+        // Another library's validator met an unreadable value such as a revoked proxy.
+      }
       if (result === undefined) {
         emit(
           "prop-invalid",
@@ -344,12 +341,13 @@ function readProps(
         if (raw === undefined) missing();
         else {
           const inner = inside(propPlace(), raw, first?.path ?? []);
+          const end = ENDS_SENTENCE.test(reason) ? reason : `${reason}.`;
           emit(
             "prop-invalid",
             inner.place,
             inner.value === undefined
-              ? sentence(reason)
-              : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${sentence(reason)}`,
+              ? end
+              : `${kindOf(inner.value) ?? quoted(inner.value)} is not valid: ${end}`,
             undefined,
             inner.value,
           );
@@ -386,12 +384,11 @@ function readProps(
     }
   }
 
-  if (props.size > 0 && shape.loose !== true) {
-    let names: string[] | undefined;
+  if (shape.loose !== true) {
+    const names = Object.keys(known);
     for (const key of props.keys()) {
       if (Object.hasOwn(known, key) || PASS_THROUGH.test(key)) continue;
       current = key;
-      names ??= Object.keys(known);
       const near = nearest(key, names);
       emit(
         "prop-unknown",
@@ -421,24 +418,10 @@ function readProps(
   issues.sort((a, b) => rank(a) - rank(b));
 }
 
-/** The text a value was read from, for a check that needs to tell `+5` from `5`. */
 function textOf(raw: unknown): string | undefined {
   return typeof raw === "string" ? raw : undefined;
 }
 
-function validated(
-  prop: StandardSchemaV1,
-  raw: unknown,
-): ReturnType<StandardSchemaV1["~standard"]["validate"]> | undefined {
-  try {
-    return prop["~standard"].validate(raw);
-  } catch {
-    // Another library's validator met a value it cannot read, such as a revoked proxy.
-    return undefined;
-  }
-}
-
-/** Where a validator's issue is under its prop, as `links item 2, to`, and the value it found there. */
 function inside(
   prop: Place,
   raw: unknown,
@@ -452,16 +435,11 @@ function inside(
       place = at(place, key, `${place.words} item ${key + 1}`);
       value = value[key];
     } else {
-      // A validator names a key of a `Map` or a symbol too: both read as the text of the key.
       place = at(place, String(key), `${place.words}, ${String(key)}`);
       value = entriesOf(value).get(String(key));
     }
   }
   return { place, value };
-}
-
-function sentence(text: string): string {
-  return ENDS_SENTENCE.test(text) ? text : `${text}.`;
 }
 
 function readScalar(
