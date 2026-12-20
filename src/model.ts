@@ -109,21 +109,13 @@ export interface BlockSchema<
   N extends string = string,
   Output = unknown,
   Failed = unknown extends Output ? unknown : Partial<Output>,
-> extends Schema<"block", Output, Failed> {
+>
+  extends Schema<"block", Output, Failed>, Shape {
   /** `"frontmatter"` for a schema that reads the props and ignores the Markdown. */
   readonly type: "block" | "frontmatter";
   readonly name: N;
-  readonly title?: string;
-  readonly description?: string;
-  readonly props: Readonly<Record<string, Prop>>;
-  readonly fragments: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
-  /** The fragments written under `#key`. With `variant`, each shape lists its own, and its sections. */
-  readonly slots?: readonly string[];
-  /** The fragments whose nested blocks are heading sections. */
-  readonly sections?: readonly string[];
-  readonly example?: unknown;
-  /** Set when a prop the schema does not name raises no issue. With `variant`, each shape says so. */
-  readonly loose?: true;
+  readonly props: NonNullable<Shape["props"]>;
+  readonly fragments: NonNullable<Shape["fragments"]>;
   /** Set when the shape depends on a prop. `props` and `fragments` are then empty. */
   readonly variant?: Variant;
   /** Checks on the whole output, set by `pipe`. One is left out when it reads a key that has an issue. */
@@ -200,26 +192,22 @@ type FragmentsOf<S> = S extends { readonly fragments: infer T }
   : "fragments" extends keyof S
     ? unknown
     : { readonly body: Atom<"richText", Nodes> };
-type Field<S, K extends "props" | "fragments"> = K extends "fragments"
-  ? { [F in keyof FragmentsOf<S>]: Claimed<FragmentsOf<S>[F], InferOutput<FragmentsOf<S>[F]>> }
-  : S extends { readonly [P in K]: infer T }
-    ? Outputs<T>
-    : unknown;
+type ShapeFields<S, Failed extends boolean> = Optionalize<
+  (S extends { readonly props: infer P } ? Outputs<P> : unknown) & {
+    [K in keyof FragmentsOf<S>]: Claimed<
+      FragmentsOf<S>[K],
+      Failed extends true ? Kept<FragmentsOf<S>[K]> : InferOutput<FragmentsOf<S>[K]>
+    >;
+  }
+>;
 
 /** The output of a shape: props and fragments in one object, optional ones as optional keys. */
-export type ShapeOutput<S> = S extends Shape
-  ? Optionalize<Field<S, "props"> & Field<S, "fragments">>
-  : never;
+export type ShapeOutput<S> = S extends Shape ? ShapeFields<S, false> : never;
 
 export type BlockOutput<S> =
   S extends Variant<string, infer Shapes> ? ShapeOutput<Shapes[number]> : ShapeOutput<S>;
 
-type KeptFragments<S> = {
-  [K in keyof FragmentsOf<S>]: Claimed<FragmentsOf<S>[K], Kept<FragmentsOf<S>[K]>>;
-};
-type ShapeFailed<S> = S extends Shape
-  ? Partial<Optionalize<Field<S, "props"> & KeptFragments<S>>>
-  : never;
+type ShapeFailed<S> = S extends Shape ? Partial<ShapeFields<S, true>> : never;
 
 /** What a block keeps beside an issue: `BlockOutput` with every key optional, nested blocks included. */
 export type BlockFailed<S> =

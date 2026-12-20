@@ -25,66 +25,22 @@ import { shapesOf, view } from "./model.ts";
 import { isStandardSchema, type StandardSchemaV1 } from "./standard.ts";
 import type { Nodes } from "./types.ts";
 
-const STRING: Scalar<string> = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "string" });
-const NUMBER: Scalar<number> = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "number" });
-const BOOLEAN: Scalar<boolean> = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "boolean" });
-const BOUND_ANY: Scalar<unknown> = /* @__PURE__ */ Object.freeze({
-  kind: "scalar",
-  type: "bound",
-  of: undefined,
-});
-const TEXT: Part<string> = /* @__PURE__ */ Object.freeze({ kind: "part", type: "text" });
-const RICH_TEXT: Atom<"richText", Nodes> = /* @__PURE__ */ Object.freeze({
-  kind: "richText",
-  type: "richText",
-  blocks: undefined,
-});
-const HEADING_DEFAULT: Fragment<string> = /* @__PURE__ */ Object.freeze({
-  kind: "fragment",
-  type: "heading",
-  part: TEXT,
-  depth: undefined,
-});
-const PARAGRAPH_DEFAULT: Fragment<Nodes> = /* @__PURE__ */ Object.freeze({
-  kind: "fragment",
-  type: "paragraph",
-  part: RICH_TEXT,
-});
-const LIST_DEFAULT: Fragment<Nodes[]> = /* @__PURE__ */ Object.freeze({
-  kind: "fragment",
-  type: "list",
-  part: RICH_TEXT,
-  ordered: undefined,
-});
-const CODE_DEFAULT = /* @__PURE__ */ Object.freeze({
-  kind: "fragment" as const,
-  type: "code" as const,
-  lang: undefined,
-});
-const IMAGE: Atom<"inline", { src: string; alt: string; title?: string }> =
-  /* @__PURE__ */ Object.freeze({ kind: "inline", type: "image" });
-const LINK: Atom<"inline", { href: string; text: string; title?: string }> =
-  /* @__PURE__ */ Object.freeze({ kind: "inline", type: "link" });
-const QUOTE: Fragment<Nodes> = /* @__PURE__ */ Object.freeze({ kind: "fragment", type: "quote" });
-const INTEGER: Action<number> = /* @__PURE__ */ Object.freeze({ kind: "action", type: "integer" });
-const URL_ACTION: Action<string> = /* @__PURE__ */ Object.freeze({ kind: "action", type: "url" });
-
-export function string(): Scalar<string> {
-  return STRING;
+// A constructor with no options can share its frozen result across schemas.
+function fixed<T>(value: T): () => T {
+  const atom = Object.freeze(value);
+  return () => atom;
 }
+
+export const string = /* @__PURE__ */ fixed<Scalar<string>>({ kind: "scalar", type: "string" });
 
 /**
  * Reads `8` and `"8"`, since a fence gives every prop as a string. Text is a number when it is
  * decimal digits with an optional sign and fraction: `-3.5`, never `0x10`, `1e3` or `1,200`.
  */
-export function number(): Scalar<number> {
-  return NUMBER;
-}
+export const number = /* @__PURE__ */ fixed<Scalar<number>>({ kind: "scalar", type: "number" });
 
 /** Reads `true`, `"true"`, `false` and `"false"`. A bare fence attribute is `true`. */
-export function boolean(): Scalar<boolean> {
-  return BOOLEAN;
-}
+export const boolean = /* @__PURE__ */ fixed<Scalar<boolean>>({ kind: "scalar", type: "boolean" });
 
 export function picklist<const T extends string>(options: readonly T[]): Scalar<T> {
   return Object.freeze({ kind: "scalar", type: "picklist", options: Object.freeze([...options]) });
@@ -104,15 +60,28 @@ export function flag<O>(schema: Scalar<O>): Scalar<boolean | O> {
  * by it; without one, any value passes.
  */
 export function bound<O = unknown>(schema?: Scalar<O>): Scalar<O> {
-  // SAFETY: `BOUND_ANY` has output `unknown`, which matches the default `O = unknown` when no schema is passed.
-  if (schema === undefined) return BOUND_ANY as Scalar<O>;
+  if (schema === undefined) return BOUND_ANY;
   return Object.freeze({ kind: "scalar", type: "bound", of: schema });
 }
 
 /** The text of the inline content, marks dropped. */
-export function text(): Part<string> {
-  return TEXT;
+export const text = /* @__PURE__ */ fixed<Part<string>>({ kind: "part", type: "text" });
+
+// The output types are phantom fields, so a shared default carries no value of its own.
+function fragment(type: string, fields: object): Fragment<never> {
+  return Object.freeze({ kind: "fragment", type, ...fields });
 }
+
+const BOUND_ANY = /* @__PURE__ */ Object.freeze({ kind: "scalar", type: "bound", of: undefined });
+const RICH_TEXT = /* @__PURE__ */ Object.freeze({
+  kind: "richText",
+  type: "richText",
+  blocks: undefined,
+});
+const HEADING_DEFAULT = /* @__PURE__ */ fragment("heading", { part: text(), depth: undefined });
+const PARAGRAPH_DEFAULT = /* @__PURE__ */ fragment("paragraph", { part: RICH_TEXT });
+const LIST_DEFAULT = /* @__PURE__ */ fragment("list", { part: RICH_TEXT, ordered: undefined });
+const CODE_DEFAULT = /* @__PURE__ */ fragment("code", { lang: undefined });
 
 /** Splits the inline content at the separator, `":"` by default: n keys split at the first n-1. */
 export function entry<S extends Record<string, Part<unknown>>>(
@@ -131,26 +100,16 @@ export function heading<P extends Part<unknown> = Part<string>>(
   part?: P,
   options?: { depth?: 1 | 2 | 3 | 4 | 5 | 6 },
 ): Fragment<InferOutput<P>> {
-  if (part === undefined && options?.depth === undefined) {
-    // SAFETY: with no `part`, `P` defaults to `Part<string>`, matching `HEADING_DEFAULT`.
-    return HEADING_DEFAULT as Fragment<InferOutput<P>>;
-  }
-  return Object.freeze({
-    kind: "fragment",
-    type: "heading",
-    part: part ?? TEXT,
-    depth: options?.depth,
-  });
+  const depth = options?.depth;
+  return part === undefined && depth === undefined
+    ? HEADING_DEFAULT
+    : fragment("heading", { part: part ?? text(), depth });
 }
 
 export function paragraph<P extends Part<unknown> = Part<Nodes>>(
   part?: P,
 ): Fragment<InferOutput<P>> {
-  if (part === undefined) {
-    // SAFETY: with no `part`, `P` defaults to `Part<Nodes>`, matching `PARAGRAPH_DEFAULT`.
-    return PARAGRAPH_DEFAULT as Fragment<InferOutput<P>>;
-  }
-  return Object.freeze({ kind: "fragment", type: "paragraph", part });
+  return part === undefined ? PARAGRAPH_DEFAULT : fragment("paragraph", { part });
 }
 
 /**
@@ -178,11 +137,7 @@ export function list(
   options?: { ordered?: boolean },
 ): Fragment<unknown> {
   if (item === undefined && options?.ordered === undefined) return LIST_DEFAULT;
-  if (typeof item === "string") {
-    const part = Object.freeze({ kind: "fragment", type: "block", ref: item });
-    return Object.freeze({ kind: "fragment", type: "list", part, ordered: options?.ordered });
-  }
-  if (item?.kind === "block") {
+  if (typeof item !== "string" && item?.kind === "block") {
     for (const { props } of shapesOf(item)) {
       const name = Object.keys(props ?? {}).find((key) => key !== "checked");
       if (name === undefined) continue;
@@ -191,12 +146,11 @@ export function list(
       );
     }
   }
-  return Object.freeze({
-    kind: "fragment",
-    type: "list",
-    part: item ?? RICH_TEXT,
-    ordered: options?.ordered,
-  });
+  const part =
+    typeof item === "string"
+      ? Object.freeze({ kind: "fragment", type: "block", ref: item })
+      : (item ?? RICH_TEXT);
+  return fragment("list", { part, ordered: options?.ordered });
 }
 
 /** One object per body row. A column is found by its header text, any case. */
@@ -223,9 +177,7 @@ export function table(
       'A table with free columns keeps them under "rest". Rename the column "rest".',
     );
   }
-  return Object.freeze({
-    kind: "fragment",
-    type: "table",
+  return fragment("table", {
     columns: Object.freeze({ ...columns }),
     rest: options?.rest,
   });
@@ -258,8 +210,7 @@ export function array<Output = unknown>(ref: string): Fragment<Output[]>;
 export function array(
   item: Atom<Kind, unknown> | BlockSchema | readonly BlockSchema[] | string,
 ): Atom<Kind, unknown> {
-  if (typeof item === "string")
-    return Object.freeze({ kind: "fragment", type: "array", ref: item });
+  if (typeof item === "string") return fragment("array", { ref: item });
   // `Array.isArray` does not narrow a readonly list out of the union.
   if (isList(item)) {
     const names = item.map(({ name }) => name);
@@ -282,10 +233,10 @@ export function array(
         );
       }
     }
-    return Object.freeze({ kind: "fragment", type: "array", schemas: Object.freeze([...item]) });
+    return fragment("array", { schemas: Object.freeze([...item]) });
   }
   const one = view(item);
-  if (one.schema) return Object.freeze({ kind: "fragment", type: "array", schema: one.schema });
+  if (one.schema) return fragment("array", { schema: one.schema });
   if (one.type === "array") {
     throw new TypeError(
       "`array` takes no `array`: Markdown has no list of lists. Write `array(…)` once, or `array(list(…))` for one item per list.",
@@ -315,9 +266,7 @@ export function code(options?: { lang?: string | readonly string[] }): Fragment<
 }> {
   const lang = options?.lang;
   if (lang === undefined) return CODE_DEFAULT;
-  return Object.freeze({
-    kind: "fragment",
-    type: "code",
+  return fragment("code", {
     lang: Object.freeze(typeof lang === "string" ? [lang] : [...lang]),
   });
 }
@@ -326,18 +275,16 @@ export function code(options?: { lang?: string | readonly string[] }): Fragment<
  * One image. As a fragment it claims a paragraph that holds nothing else; as a part it is the whole
  * of a list item, a table cell or an entry's piece.
  */
-export function image(): Atom<"inline", { src: string; alt: string; title?: string }> {
-  return IMAGE;
-}
+export const image = /* @__PURE__ */ fixed<
+  Atom<"inline", { src: string; alt: string; title?: string }>
+>({ kind: "inline", type: "image" });
 
 /** One link, as a fragment or as a part: see `image`. */
-export function link(): Atom<"inline", { href: string; text: string; title?: string }> {
-  return LINK;
-}
+export const link = /* @__PURE__ */ fixed<
+  Atom<"inline", { href: string; text: string; title?: string }>
+>({ kind: "inline", type: "link" });
 
-export function quote(): Fragment<Nodes> {
-  return QUOTE;
-}
+export const quote = /* @__PURE__ */ fixed<Fragment<Nodes>>({ kind: "fragment", type: "quote" });
 
 /**
  * Nodes, so bold and links reach the component. As a part it is the inline content. As a fragment
@@ -427,31 +374,23 @@ export function pipe<S extends Atom<Kind, unknown> | BlockSchema | Shape>(
   ) as S;
 }
 
+function limit<T>(type: string): (value: number) => Action<T> {
+  return (value) => Object.freeze({ kind: "action", type, value });
+}
+
 /** Characters of a string, or items of a list. */
-export function minLength(value: number): Action<string | readonly unknown[]> {
-  return Object.freeze({ kind: "action", type: "minLength", value });
-}
+export const minLength = /* @__PURE__ */ limit<string | readonly unknown[]>("minLength");
 
-export function maxLength(value: number): Action<string | readonly unknown[]> {
-  return Object.freeze({ kind: "action", type: "maxLength", value });
-}
+export const maxLength = /* @__PURE__ */ limit<string | readonly unknown[]>("maxLength");
 
-export function maxWords(value: number): Action<string | Nodes> {
-  return Object.freeze({ kind: "action", type: "maxWords", value });
-}
+export const maxWords = /* @__PURE__ */ limit<string | Nodes>("maxWords");
 
 /** A whole number. */
-export function integer(): Action<number> {
-  return INTEGER;
-}
+export const integer = /* @__PURE__ */ fixed<Action<number>>({ kind: "action", type: "integer" });
 
-export function minValue(value: number): Action<number> {
-  return Object.freeze({ kind: "action", type: "minValue", value });
-}
+export const minValue = /* @__PURE__ */ limit<number>("minValue");
 
-export function maxValue(value: number): Action<number> {
-  return Object.freeze({ kind: "action", type: "maxValue", value });
-}
+export const maxValue = /* @__PURE__ */ limit<number>("maxValue");
 
 /**
  * `fix` ends the message, so it says what to write. As a function it gets the value that failed.
@@ -466,9 +405,7 @@ export function regex(
 }
 
 /** `http`, `https`, `mailto` or a path. Never `javascript:`. */
-export function url(): Action<string> {
-  return URL_ACTION;
-}
+export const url = /* @__PURE__ */ fixed<Action<string>>({ kind: "action", type: "url" });
 
 /**
  * The sentence of a prop or a fragment that is missing: `fix` is the `fix` of its `prop-missing`
