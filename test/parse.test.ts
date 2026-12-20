@@ -151,3 +151,17 @@ test("an exception from a user check does not abort the remaining checks", () =>
   const result = m.safeParse(schema, { name: "note", props: {}, children: [] });
   expect(result.issues.map((i) => i.code)).toEqual(["check", "check"]);
 });
+
+test("empty text nodes do not satisfy a rich text content check", () => {
+  const Card = m.block("card", {
+    fragments: {
+      body: m.pipe(
+        m.richText(),
+        m.check((nodes) => nodes.length > 0, "Add content."),
+      ),
+    },
+  });
+  const result = m.safeParse(Card, { name: "card", props: {}, children: [""] });
+  expect(result.success).toBe(false);
+  expect(m.nodesOf(result.output, "body")).toEqual([]);
+});

@@ -200,6 +200,9 @@ describe("markshape [...globs]", () => {
 });
 
 test("prompt names every schema or just the one requested", () => {
+  const shared = run(fixtures, "prompt", "trail-card");
+  expect(shared.stdout).toContain("### `::trail-card`");
+  expect(shared.stdout).toContain("### `trail-card`");
   const all = run(example, "prompt");
   expect(all.status).toBe(0);
   for (const name of ["trail-card", "route-guide", "frontmatter"]) {

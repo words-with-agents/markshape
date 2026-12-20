@@ -11,7 +11,6 @@ function TrailCard({ variant, children }: { variant?: string; children?: ReactNo
 }
 
 checkRenderer((of) => {
-  // React reports a problem with the elements it was given, such as a list with no keys, here.
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     const html = renderToStaticMarkup(

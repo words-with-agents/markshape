@@ -136,8 +136,8 @@ export function readBlock(
     const children =
       schema.type !== "block"
         ? []
-        : trustedChildren
-          ? (source?.children as Node[])
+        : trustedChildren && Array.isArray(source?.children)
+          ? (source.children as Node[])
           : soundNodes(source?.children);
     let context: Context | undefined;
     const issues: Issue[] = [];
@@ -184,13 +184,16 @@ function pickShape(
   const { key, shapes } = schema.variant;
   if (byFragment(schema.variant)) {
     // The first shape whose fragment finds its node, else the first one without that fragment.
-    const fits = (shape: Shape): boolean => {
-      const fragment = shape.fragments?.[key];
-      return children.some(
-        (child) => fragment !== undefined && matches(view(fragment), child, true),
-      );
-    };
-    return shapes.find(fits) ?? shapes.find((shape) => !shape.fragments?.[key]) ?? shapes[0];
+    return (
+      shapes.find((shape) => {
+        const fragment = shape.fragments?.[key];
+        return (
+          fragment !== undefined && children.some((child) => matches(view(fragment), child, true))
+        );
+      }) ??
+      shapes.find((shape) => !shape.fragments?.[key]) ??
+      shapes[0]
+    );
   }
   const value = props.get(key);
   const found = shapes.find((shape) =>
@@ -539,11 +542,11 @@ function readEntry(atom: AtomView, nodes: readonly Node[], place: Place, emit: E
     while (pieces.length < parts.length && typeof current === "string") {
       const index = current.indexOf(separator);
       if (index < 0) break;
-      pieces[pieces.length - 1]?.push(current.slice(0, index));
+      pieces.at(-1)!.push(current.slice(0, index));
       pieces.push([]);
       current = current.slice(index + separator.length);
     }
-    pieces[pieces.length - 1]?.push(current);
+    pieces.at(-1)!.push(current);
   }
 
   const needed = parts.findLastIndex(([, part]) => !part.optional) + 1;
@@ -1294,9 +1297,10 @@ function claim(
 
   // Two rounds, so a fragment whose options fit claims its node before one that would only report it.
   const claimed = new Map<string, Node[]>();
-  const taken = new Uint8Array(children.length);
+  const taken = new Set<number>();
   const spans = new Map<Field, { first: number; last: number }>();
   for (const exact of [true, false]) {
+    if (!exact && taken.size === children.length) break;
     for (const field of order) {
       const { name, atom, by, index, kind, sided } = field;
       const every = atom.type === "array";
@@ -1314,7 +1318,7 @@ function claim(
       }
       const all: Node[] = [];
       for (let i = low; i < high; i++) {
-        if (taken[i] === 1) continue;
+        if (taken.has(i)) continue;
         const child = children[i];
         if (!child) continue;
         const owner = owners?.get(child);
@@ -1323,7 +1327,7 @@ function claim(
         // A paragraph that holds only a link is the link's, wherever the two are declared.
         if (exact && by.type === "paragraph" && specific.some((one) => matches(one, child, true)))
           continue;
-        taken[i] = 1;
+        taken.add(i);
         spans.set(field, { first: spans.get(field)?.first ?? i, last: i });
         all.push(child);
         if (!every) break;
@@ -1333,7 +1337,7 @@ function claim(
   }
 
   const last = ends ? children.at(-1) : undefined;
-  const left = children.filter((_, i) => !taken[i]);
+  const left = children.filter((node, i) => node !== "" && !taken.has(i));
   // Rich text that names its blocks keeps only those: any other block is reported and left out.
   const unknown: Node[] = [];
   const kept = allowed

@@ -44,11 +44,16 @@ test("names the row and the column of a cell its part refuses, and keeps the oth
 });
 
 test("asks for one header per free column, since a row keeps them by header", async () => {
-  expect(
-    messages(await parse("| Day | a | a | |", "| --- | --- | --- | --- |", "| Mon | 1 | 2 | 3 |")),
-  ).toEqual([
-    'chart, data, column 3: the table has two columns named "a". Give each column its own header.',
-    "chart, data, column 4: the column has no header. Name it in the first row.",
+  const dup = await parse("| Day | a | a | |", "| --- | --- | --- | --- |", "| Mon | 1 | 2 | 3 |");
+  expect(dup.issues.map(({ path, message }) => [path, message])).toEqual([
+    [
+      ["data", "headers", 2],
+      'chart, data, column 3: the table has two columns named "a". Give each column its own header.',
+    ],
+    [
+      ["data", "headers", 3],
+      "chart, data, column 4: the column has no header. Name it in the first row.",
+    ],
   ]);
   expect(messages(await parse("| a | b |", "| --- | --- |", "| 1 | 2 |"))).toEqual([
     'chart, data, column day: the table has no "day" column. Add a column with that header.',

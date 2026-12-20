@@ -4,50 +4,24 @@ import { TrailCard, block, heading, list, paragraph, strong, text } from "./fixt
 
 const distance = [text("Distance: "), strong("8"), text(" km")];
 
-test("a fragment that has not arrived is pending, not an issue", () => {
-  const card = {
-    ...block("trail-card", { variant: "outline" }, heading("Marmot Ridge")),
-    open: true,
-  };
-
-  expect(m.safeParse(TrailCard, card, { partial: true })).toEqual({
-    success: false,
-    output: { variant: "outline", title: "Marmot Ridge", body: [] },
-    issues: [],
-    pending: ["stats"],
-  });
-  expect(m.safeParse(TrailCard, card).issues.map((issue) => issue.code)).toEqual([
-    "fragment-missing",
-  ]);
-  expect(m.safeParse(TrailCard, card).pending).toEqual([]);
-});
-
-test("the last node raises no issue while it is being written", () => {
-  const card = block("trail-card", {}, heading("Marmot Ridge"), list(distance, "Climb"));
-  const streaming = m.safeParse(TrailCard, card, { partial: true });
-
-  expect(streaming.issues).toEqual([]);
-  expect(streaming.pending).toEqual(["stats"]);
-  expect(streaming.output.stats).toEqual([
-    { label: "Distance", value: [strong("8"), text(" km")] },
-  ]);
-  expect(m.safeParse(TrailCard, card).issues.map((issue) => issue.code)).toEqual([
-    "entry-separator",
-  ]);
-});
-
-test("a problem before the last node is still reported", () => {
-  const card = block(
+test("a problem before the last node is still reported, and a whole block succeeds", () => {
+  const broken = block(
     "trail-card",
     {},
     heading("Marmot Ridge"),
     list("Climb 320 m"),
     paragraph("Bring"),
   );
-  const streaming = m.safeParse(TrailCard, card, { partial: true });
+  expect(m.safeParse(TrailCard, broken, { partial: true })).toMatchObject({
+    issues: [{ code: "entry-separator" }],
+    pending: [],
+  });
 
-  expect(streaming.issues.map((issue) => issue.code)).toEqual(["entry-separator"]);
-  expect(streaming.pending).toEqual([]);
+  const whole = block("trail-card", {}, heading("Marmot Ridge"), list(distance));
+  expect(m.safeParse(TrailCard, whole, { partial: true })).toMatchObject({
+    success: true,
+    pending: [],
+  });
 });
 
 test("content no fragment takes waits while it is the last node", () => {

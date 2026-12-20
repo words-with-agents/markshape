@@ -60,3 +60,11 @@ test("a named slot is independent of order and retains the nodes it claimed", as
   const bad = await read("#title\nHello\n\nTwice.\n\n#other\nNo.");
   expect(bad.issues.map((i) => i.path)).toEqual([[], ["title"], ["action"]]);
 });
+
+test("a section must name a block fragment", () => {
+  expect(() =>
+    m.block("steps", { sections: ["steps"], fragments: { steps: undefined as never } }),
+  ).toThrow(
+    /lists "steps" in sections, which takes the names of fragments that are a block schema/,
+  );
+});

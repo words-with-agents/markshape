@@ -72,15 +72,12 @@ test("a single-file component takes its props from the schema with propsOf", () 
   expect(script).toContain("_toDisplayString(_ctx.title)");
 });
 
-test("propsOf declares every prop and fragment but the rich text", () => {
-  // Rich text is the slot as a fragment, and a list of nodes as a prop.
+test("propsOf declares every prop and fragment but rich text, and marks variant keys optional", () => {
   expect(
     propsOf(m.block("card", { props: { title: m.richText(), note: m.optional(m.richText()) } })),
   ).toEqual({ title: { type: Array, required: true }, note: { type: Array, required: false } });
   expect(propsOf(m.block("post", { props: { tags: m.array(m.string()) }, fragments: {} }))).toEqual(
-    {
-      tags: { type: Array, required: true },
-    },
+    { tags: { type: Array, required: true } },
   );
   expect(propsOf(TrailCardSchema)).toEqual({
     href: { type: String, required: false },
@@ -96,7 +93,6 @@ test("propsOf declares every prop and fragment but the rich text", () => {
       tags: v.array(v.string()),
       links: z.array(z.object({ label: z.string() })),
       note: toStandardJsonSchema(v.optional(v.string())),
-      // The component gets what the validator outputs, here a number.
       day: z.string().transform(Number).pipe(z.number()),
       until: z.string().nullable(),
     },
@@ -119,9 +115,7 @@ test("propsOf declares every prop and fragment but the rich text", () => {
     photo: { type: Object, required: false },
   });
   expect(steps?.default?.()).toEqual([]);
-});
 
-test("propsOf declares the keys of every variant, none of them required", () => {
   const Notice = m.block(
     "notice",
     m.variant("type", [
@@ -129,7 +123,6 @@ test("propsOf declares the keys of every variant, none of them required", () => 
       { props: { type: m.picklist(["tip"]) }, fragments: { title: m.heading() } },
     ]),
   );
-
   expect(propsOf(Notice)).toEqual({
     type: { type: String, required: false },
     until: { type: String, required: false },
