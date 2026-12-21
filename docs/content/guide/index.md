@@ -7,9 +7,7 @@ navigation.group: Start
 icon: i-lucide-book-open
 ---
 
-A component whose content lives in Markdown has its shape written in three places: a hand-written reader that walks the syntax tree, the prop types of the component, and the prose that tells an agent what to write. A prop changes in one and the other two drift.
-
-markshape lets you write that shape once. This is a trail card: a heading, then one stat per bullet as `Label: value`.
+A Markdown component usually gets described three times: in a hand-written tree reader, in component prop types, and in agent prose. Change a prop in one and the other two drift. markshape lets you define the shape once for a block like this.
 
 ```md
 ::trail-card{variant="outline" href="/routes/marmot-ridge"}
@@ -33,34 +31,27 @@ export const TrailCard = m.block("trail-card", {
   },
   fragments: {
     title: m.heading(),
-    stats: m.pipe(
-      m.list(m.entry({ label: m.text(), value: m.richText() })),
-      m.minLength(1),
-      m.maxLength(4),
-    ),
+    stats: m.pipe(m.list(m.entry({ label: m.text(), value: m.richText() })), m.minLength(1), m.maxLength(4)),
     body: m.richText(),
   },
 });
 export type Trail = m.InferOutput<typeof TrailCard>;
 ```
 
-`props` describes the attributes of the block and `fragments` describes the Markdown inside it. `m.heading()` takes the title, `m.list(m.entry(...))` splits each bullet at its colon into a plain `label` and an inline `value`, and `m.richText()` takes the Markdown that is left.
+`props` checks block attributes; `fragments` checks the Markdown inside (`m.heading()`, `m.list(m.entry(...))` for `Label: value` bullets, and `m.richText()` for the remaining body).
 
 ## What the one schema gives you
 
-- **A reader.** [`safeParse`](/guide/issues) returns typed output and a list of issues. It never throws and it keeps every valid fragment.
-- **Prop types.** [`Trail`](/guide/renderers) types the Vue, React or Svelte component, and `Nodes` renders the inline Markdown.
-- **Agent instructions.** [`prompt()`](/guide/prompt) prints the description, the props, the fragments with their limits and one example.
-- **A writer.** [`write`](/guide/writing) turns data into Markdown that parses back to the same data.
-- **Streaming.** With [`partial`](/guide/streaming), a block a model is still writing renders what has arrived.
+- **Validation:** [`safeParse`](/guide/issues) returns typed output and one-sentence issues, never throwing and keeping valid fragments.
+- **Component types:** [`Trail`](/guide/renderers) types Vue, React or Svelte components, with `Nodes` for inline Markdown.
+- **Agent instructions:** [`prompt()`](/guide/prompt) prints rules, limits and a validated example or an unchecked placeholder.
+- **Writing and streaming:** [`write`](/guide/writing) round-trips data back to Markdown; [`partial`](/guide/streaming) renders unfinished streamed blocks.
 
-An adapter says where a block sits in a file: a [Comark fence](/integrations/comark), a [plain Markdown file](/integrations/markdown), or [front matter alone](/integrations/frontmatter).
+Adapters read [Comark fences](/integrations/comark), [plain Markdown files](/integrations/markdown) or [front matter](/integrations/frontmatter).
 
 ## When to use something else
 
-- [MDX](https://mdxjs.com) puts JSX in Markdown. Use it when the content is code and its authors write JSX.
-- [Markdoc](https://markdoc.dev) checks tag attributes and child types in its own `{% %}` syntax. It does not check a pattern inside a child, such as `Label: value` list items.
-- Valibot or Zod on a syntax tree reports paths such as `children[3].children[2]`, and a blank line moves them. Inside `props`, markshape takes [either one](/guide/standard-schema).
+Use [MDX](https://mdxjs.com) when authors write JSX, or [Markdoc](https://markdoc.dev) when tag attributes and child types in `{% %}` syntax are enough (it does not validate patterns inside children like `Label: value`). Valibot or Zod alone on an AST reports fragile index paths like `children[3].children[2]`, though markshape accepts [either inside `props`](/guide/standard-schema).
 
 ## Next
 

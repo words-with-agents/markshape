@@ -7,19 +7,19 @@ navigation.group: Start
 icon: i-lucide-bot
 ---
 
-An agent that writes your Markdown needs two things from a schema: the instructions before it writes, and the issues after. markshape produces both as plain text. Paste this prompt into a coding agent to set the loop up:
+An agent writing Markdown needs instructions before it writes and one-sentence issues after.
+
+## Before you start
+
+Paste this prompt into a coding agent after [Check your first block](/guide/installation):
 
 ```text [Prompt]
 Follow https://markshape.wordswithagents.com/guide/agents. Write a script that prints the markshape instructions for this project's blocks, add them to AGENTS.md, and check every block you write with safeParse until it has no issues.
 ```
 
-## Before you start
-
-- Follow [Check your first block](/guide/installation) so the project has `trail-card.ts`.
-
 ## Give the agent the instructions
 
-`m.prompt(blocks)` prints one section per block: its description, its props, its fragments with their limits, and its example, or a placeholder when the schema has none.
+Regenerate the instructions in `AGENTS.md` or your skill whenever the schema changes.
 
 ```ts [prompt.ts]
 import * as m from "markshape";
@@ -28,18 +28,18 @@ import { TrailCard } from "./trail-card.ts";
 console.log(m.prompt([TrailCard]));
 ```
 
-```txt [Output]
+```txt [Output excerpt]
 ### `::trail-card`
 Trail name, then one stat per line as Label: value.
 Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).
 Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).
 ```
 
-Put that text in `AGENTS.md`, a skill or a system prompt. Print it from the schema each time, so the instructions change when the schema does. [Agent instructions](/guide/prompt) covers examples and variants.
+Without an [example](/guide/prompt), the rules are followed by an unchecked placeholder.
 
 ## Check what the agent wrote
 
-Read the file, parse each block and print the messages. Each one names the block, the place and the fix, so an agent can act on it without the schema.
+Print each `issue.message` so the agent can apply the fix.
 
 ```ts [check.ts]
 import { readFile } from "node:fs/promises";
@@ -48,10 +48,7 @@ import { comark } from "markshape/comark";
 import { TrailCard } from "./trail-card.ts";
 
 const blocks = await comark().read(await readFile("trails.md", "utf8"));
-const issues = blocks
-  .filter((block) => block.name === "trail-card")
-  .flatMap((block) => m.safeParse(TrailCard, block).issues);
-
+const issues = blocks.filter((b) => b.name === "trail-card").flatMap((b) => m.safeParse(TrailCard, b).issues);
 for (const issue of issues) console.log(issue.message);
 process.exitCode = issues.length > 0 ? 1 : 0;
 ```
@@ -64,7 +61,7 @@ trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as
 
 ## Or use the command and the skill
 
-With a [`markshape.config.ts`](/integrations/cli#the-config) in the project, the command does both steps with no script: `npx markshape prompt trail-card` prints the instructions, and `npx markshape` checks every Markdown file and exits with 1 while an issue is left.
+With [`markshape.config.ts`](/integrations/cli#the-config), `npx markshape prompt trail-card` prints instructions and `npx markshape` checks every Markdown file:
 
 ```txt
 $ npx markshape
@@ -73,20 +70,15 @@ $ npx markshape
 error entry-separator  docs/trails.md:5  trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".
 ```
 
-The package ships a skill, [`skills/markshape/SKILL.md`](https://github.com/words-with-agents/markshape/blob/main/skills/markshape/SKILL.md), that tells a coding agent when to run each of the two.
+The package ships [`skills/markshape/SKILL.md`](https://github.com/words-with-agents/markshape/blob/main/skills/markshape/SKILL.md) to guide agents.
 
 ## The loop
 
-1. The agent reads the instructions and writes the block.
-2. The check prints one sentence per issue.
-3. The agent applies the fix each sentence names and runs the check again.
-4. The loop ends when the check prints nothing.
-
-When the agent writes data and not Markdown, use [`m.write`](/guide/writing): the Markdown it returns parses back to the same data.
+Read `markshape prompt`, write Markdown, run `markshape`, apply each fix until exit 0.
 
 ## What an agent can read here
 
-Each schema is also a [JSON Schema](/guide/standard-schema#json-schema) for its props, for a tool that takes one. The repository has [`SPEC.md`](https://github.com/words-with-agents/markshape/blob/main/SPEC.md) with every signature and scenario.
+Use [`m.write`](/guide/writing) when an agent produces JSON data instead of Markdown, [`toJsonSchema`](/guide/standard-schema#json-schema) for tool schemas, and [`SPEC.md`](https://github.com/words-with-agents/markshape/blob/main/SPEC.md) for the full contract.
 
 ## Next
 
