@@ -171,12 +171,12 @@ function addLines(blocks: readonly Block[], source: string): void {
   }
 }
 
-/** Every element under the nodes that an adapter read as a block, by the block it returned for it. */
-function blockNodes(nodes: readonly Node[], found = new Map<Block, Node>()): Map<Block, Node> {
+/** Blocks already parsed as nested fragments of the page. */
+function nestedBlocks(nodes: readonly Node[], found = new Set<Block>()): Set<Block> {
   for (const node of nodes) {
     const block = blockOf(node);
-    if (block) found.set(block, node);
-    blockNodes(childrenOf(node), found);
+    if (block && readAsNested(node)) found.add(block);
+    nestedBlocks(childrenOf(node), found);
   }
   return found;
 }
@@ -219,30 +219,19 @@ export async function check(
     let inside: Block[] | undefined;
     for (const { glob, schema, adapter = config.adapter } of config.files) {
       if (!matchesGlob(file, glob)) continue;
-      if (!adapter) {
-        for (const block of markdown({ name: schema.name }).read(source, {
-          file,
-          blocks: [schema],
-        })) {
-          parse(schema, block);
-        }
-        continue;
-      }
-      const [page, ...rest] = await adapter.read(source, {
+      const [page, ...rest] = await (adapter ?? markdown({ name: schema.name })).read(source, {
         file,
         whole: schema,
-        blocks: config.blocks,
+        blocks: adapter ? config.blocks : [],
       });
       if (!page) continue;
-      addLines(rest, source);
-      const nodes = blockNodes(page.children);
+      if (rest.length > 0) addLines(rest, source);
       parse(schema, page);
-      if (adapter.name !== fences?.name) continue;
-      // A fence the file's schema read as a nested block has its issues there already.
-      inside ??= rest.filter((block) => {
-        const node = nodes.get(block);
-        return !node || !readAsNested(node);
-      });
+      if (adapter && adapter.name === fences?.name && !inside) {
+        // A fence the file's schema read as a nested block has its issues there already.
+        const nested = nestedBlocks(page.children);
+        inside = rest.filter((block) => !nested.has(block));
+      }
     }
     if (fences && !inside) {
       inside = await fences.read(source, { file, blocks: config.blocks });

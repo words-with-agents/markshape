@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { compileFunction } from "node:vm";
 // Samples of the docs site and README, run against the built package.
 import { createMarkdownParser, type ElementNode as ComarkElement } from "comark";
 import * as m from "markshape";
@@ -14,7 +15,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRawSnippet } from "svelte";
 import { render as renderSvelte } from "svelte/server";
 import * as v from "valibot";
-import { expect, test, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { TrailCard } from "../examples/basic/markshape.config.ts";
@@ -23,28 +24,42 @@ import VueTrailCard from "./fixtures/DocsTrailCard.vue";
 
 export type Trail = m.InferOutput<typeof TrailCard>;
 
-const Notice = m.block(
-  "notice",
-  m.variant("type", [
-    {
-      description: "A closed trail: the reason, then the detours.",
-      props: { type: m.picklist(["closed"]), until: m.string() },
-      fragments: { reason: m.paragraph(m.text()), detours: m.list(m.text()) },
-    },
-    {
-      description: "A weather warning or a tip: one heading.",
-      props: { type: m.picklist(["weather", "tip"]) },
-      fragments: { title: m.heading() },
-    },
-  ]),
-);
-
 const fence =
   '::trail-card{variant="outline" href="/routes/marmot-ridge"}\n## Marmot Ridge\n\nDownload [the map](/maps/marmot.pdf) before you lose signal.\n\n- Distance: **8** km\n- Climb: 320 m\n::';
-const noColon =
-  'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".';
+const page = (name: string) =>
+  readFileSync(new URL(`../docs/content/${name}.md`, import.meta.url), "utf8");
+// Use the checked-in schemas themselves. Only take declarations, since some examples also read files.
+function example(
+  name: string,
+  file = "guide/schemas",
+  index = 0,
+): m.BlockSchema<string, Record<string, unknown>> {
+  const snippets = Array.from(
+    page(file).matchAll(/^```ts.*\n([\s\S]*?)^```$/gm),
+    (match) => match[1]!,
+  );
+  const declarations = snippets.filter((code) => code.includes(`const ${name} = m.`))[index]!;
+  const source = declarations.match(/^(?:export )?const [A-Z]\w+ = m\.[\s\S]*?;$/gm)!.join("\n");
+  return compileFunction(`${source.replaceAll(/^export /gm, "")}\nreturn ${name};`, ["m", "v"])(
+    m,
+    v,
+  );
+}
+const Notice = example("Notice");
+const guide = page("guide/issues");
+const sentences = new Map(
+  Array.from(
+    guide.matchAll(/\{#([\w-]+)\} .*? \| `{1,2}(.+?)`{1,2} \|$/gm),
+    ([, code, message]) => [code!, message!],
+  ),
+);
+const noColon = sentences.get("entry-separator")!;
 
-const noColonParts = {
+const missingColon = {
+  code: "entry-separator",
+  message: noColon,
+  path: ["stats", 1],
+  block: "trail-card",
   label: "Marmot Ridge",
   where: "stats item 2",
   problem: '"Climb 320 m" has no colon.',
@@ -52,20 +67,24 @@ const noColonParts = {
   received: "Climb 320 m",
 };
 
-async function one(source: string, options?: { partial?: boolean }): Promise<m.Block> {
+async function one(source: string, options?: Parameters<ReturnType<typeof comark>["read"]>[1]) {
   const [block] = await comark().read(source, options);
   if (!block) throw new Error("The source has no fence.");
   return block;
 }
 
+async function parse<S extends m.BlockSchema>(schema: S, source: string) {
+  return m.safeParse(schema, await one(source));
+}
+
 /** `code path message` per issue, as the pages list them. */
 async function issuesOf(schema: m.BlockSchema, source: string): Promise<string[]> {
-  const { issues } = m.safeParse(schema, await one(source));
+  const { issues } = await parse(schema, source);
   return issues.map((issue) => `${issue.code} ${JSON.stringify(issue.path)} ${issue.message}`);
 }
 
 async function trail(source = fence): Promise<Trail> {
-  const result = m.safeParse(TrailCard, await one(source));
+  const result = await parse(TrailCard, source);
   if (!result.success) throw new Error(result.issues[0]?.message);
   return result.output;
 }
@@ -83,7 +102,7 @@ function plain(markup: string): string {
     .trim();
 }
 
-test("trail card defaults, partial output and Markdown source locations", async () => {
+it("trail card defaults, partial output and Markdown source locations", async () => {
   const output = await trail();
   expect(output).toMatchObject({ href: "/routes/marmot-ridge", variant: "outline" });
   expect(output.title).toBe("Marmot Ridge");
@@ -92,25 +111,19 @@ test("trail card defaults, partial output and Markdown source locations", async 
   expect(output.body.map((node) => (typeof node === "string" ? node : node[0]))).toEqual(["p"]);
   const listFirst = await trail("::trail-card\n- Distance: **8** km\n\n## Marmot Ridge\n::");
   expect(listFirst).toMatchObject({ variant: "plain", title: "Marmot Ridge", body: [] });
-  const result = m.safeParse(TrailCard, await one(fence.replace("Climb: 320", "Climb 320")));
+  const result = await parse(TrailCard, fence.replace("Climb: 320", "Climb 320"));
   expect(result.success).toBe(false);
-  expect(result.issues).toEqual([
-    {
-      code: "entry-separator",
-      message: noColon,
-      path: ["stats", 1],
-      block: "trail-card",
-      ...noColonParts,
-    },
-  ]);
+  expect(result.issues).toEqual([missingColon]);
   expect(result.output.title).toBe("Marmot Ridge");
   expect(result.output.stats).toHaveLength(1);
   expect(m.safeParse(TrailCard, "not a block" as never).issues.map((issue) => issue.code)).toEqual([
     "fragment-missing",
     "fragment-missing",
   ]);
-  const file =
-    "---\nvariant: outline\nhref: /routes/marmot-ridge\n---\n## Marmot Ridge\n\nDownload [the map](/maps/marmot.pdf) before you lose signal.\n\n- Distance: **8** km\n- Climb 320 m\n";
+  const file = fence
+    .replace(/^.*\n/, "---\nvariant: outline\nhref: /routes/marmot-ridge\n---\n")
+    .replace("Climb:", "Climb")
+    .replace(/::$/, "");
   const [block] = markdown({ name: "trail-card" }).read(file, { file: "trails/marmot-ridge.md" });
   expect(block).toMatchObject({
     name: "trail-card",
@@ -118,64 +131,84 @@ test("trail card defaults, partial output and Markdown source locations", async 
     line: 1,
   });
   expect(m.safeParse(TrailCard, block!).issues).toEqual([
-    {
-      code: "entry-separator",
-      message: noColon,
-      path: ["stats", 1],
-      block: "trail-card",
-      ...noColonParts,
-      file: "trails/marmot-ridge.md",
-      line: 10,
-    },
+    { ...missingColon, file: "trails/marmot-ridge.md", line: 10 },
   ]);
 });
 
-test("issue messages, fragment mismatches and typo suggestions", async () => {
-  const Hut = m.block("hut", {
-    props: {
-      beds: m.number(),
-      open: m.optional(m.boolean(), false),
-      code: m.pipe(
-        m.string(),
-        m.regex(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".'),
-      ),
-      name: m.pipe(m.string(), m.minLength(3), m.maxLength(10)),
-      site: m.optional(m.pipe(m.string(), m.url())),
-    },
-    fragments: {
-      title: m.heading(m.text(), { depth: 2 }),
-      intro: m.pipe(m.paragraph(), m.maxWords(5)),
-      steps: m.pipe(
-        m.list(m.text(), { ordered: true }),
-        m.check((items) => items.length % 2 === 0, "Write an even number of steps."),
-      ),
-    },
-  });
-  expect(
-    await issuesOf(
-      Hut,
-      '::hut{beds="many" code="mrh" name="ab" site="ftp://example.com/hut" colour="red"}\n# Marmot hut\n\nThis intro has more than five words in it.\n\n1. One\n::',
+const Hut = m.block("hut", {
+  props: {
+    beds: m.number(),
+    open: m.optional(m.boolean(), false),
+    code: m.pipe(m.string(), m.regex(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".')),
+    name: m.pipe(m.string(), m.minLength(3), m.maxLength(10)),
+    site: m.optional(m.pipe(m.string(), m.url())),
+  },
+  fragments: {
+    title: m.heading(m.text(), { depth: 2 }),
+    intro: m.pipe(m.paragraph(), m.maxWords(5)),
+    steps: m.pipe(
+      m.list(m.text(), { ordered: true }),
+      m.check((items) => items.length % 2 === 0, "Write an even number of steps."),
     ),
-  ).toEqual([
-    'prop-invalid ["beds"] hut "Marmot hut", beds: "many" is not a number. Write a number such as 8.',
-    'regex ["code"] hut "Marmot hut", code: "mrh" does not match. Write three capital letters, such as "MRH".',
-    'too-short ["name"] hut "Marmot hut", name: it has 2 characters and needs at least 3. Add 1 more.',
-    'url ["site"] hut "Marmot hut", site: "ftp://example.com/hut" is not a link a page can use. Write an http, https or mailto URL, or a path.',
-    'prop-unknown ["colour"] hut "Marmot hut", colour: the block has no such prop. Remove it, or use one of beds, open, code, name, site.',
-    'fragment-invalid ["title"] hut "Marmot hut", title: the heading is level 1. Write it with ##.',
-    'too-many-words ["intro"] hut "Marmot hut", intro: it has 9 words and the limit is 5. Cut 4.',
-    'check ["steps"] hut "Marmot hut", steps: Write an even number of steps.',
-  ]);
-  expect(
-    await issuesOf(
-      Hut,
-      '::hut{#marmot .wide data-test="hut" aria-label="Hut"}\n## Marmot hut\n\nShort intro.\n\n1. One\n2. Two\n\nExtra paragraph.\n::',
-    ),
-  ).toEqual([
-    'prop-missing ["beds"] hut "Marmot hut", beds: the prop is missing. Add it to the block.',
-    'prop-missing ["code"] hut "Marmot hut", code: the prop is missing. Add it to the block.',
-    'prop-missing ["name"] hut "Marmot hut", name: the prop is missing. Add it to the block.',
-    'content-unexpected [] hut "Marmot hut": the paragraph "Extra paragraph." fits no fragment. Remove it.',
+  },
+});
+const Size = m.block("size", {
+  props: {
+    line: m.optional(m.pipe(m.number(), m.integer(), m.minValue(1))),
+    percent: m.optional(m.pipe(m.number(), m.maxValue(100))),
+    log: m.optional(m.flag(m.picklist(["x", "y"]))),
+  },
+});
+
+it.each([
+  [
+    Hut,
+    '::hut{beds="many" code="mrh" name="ab" site="ftp://example.com/hut" colour="red"}\n# Marmot hut\n\nThis intro has more than five words in it.\n\n1. One\n::',
+    {
+      beds: "prop-invalid",
+      code: "regex",
+      name: "too-short",
+      site: "url",
+      colour: "prop-unknown",
+      title: "fragment-invalid",
+      intro: "too-many-words",
+      steps: "check",
+    },
+  ],
+  [
+    TrailCard,
+    "::trail-card\n## T\n- A: 1\n- B: 2\n- C: 3\n- D: 4\n- E: 5\n::",
+    { stats: "too-long" },
+  ],
+  [Notice, '::notice{type="party"}\n## Hi\n::', { type: "variant-unknown" }],
+  [Size, { line: "2.5", percent: "101", log: true }, { line: "not-integer", percent: "too-large" }],
+  [Size, { line: "0", log: "x" }, { line: "too-small" }],
+] as const)("issue sentences for %s with %j", async (schema, input, expected) => {
+  const block =
+    typeof input === "string"
+      ? await one(input)
+      : { name: schema.name, props: input, children: [] };
+  expect(m.safeParse(schema, block).issues).toMatchObject(
+    Object.entries(expected).map(([key, code]) => ({
+      code,
+      path: [key],
+      message: sentences.get(code),
+    })),
+  );
+});
+
+it("issue messages, fragment mismatches and typo suggestions", async () => {
+  expect(sentences.size).toBe(21);
+  const missing = await one(
+    '::hut{#marmot .wide data-test="hut" aria-label="Hut"}\n## Marmot hut\n\nShort intro.\n\n1. One\n2. Two\n\nExtra paragraph.\n::',
+  );
+  expect(m.safeParse(Hut, missing).issues).toMatchObject([
+    ...["beds", "code", "name"].map((key) => ({
+      code: "prop-missing",
+      path: [key],
+      message: sentences.get("prop-missing")!.replace("beds", key),
+    })),
+    { code: "content-unexpected", path: [], message: sentences.get("content-unexpected") },
   ]);
   expect(
     m.safeParse(
@@ -194,19 +227,11 @@ test("issue messages, fragment mismatches and typo suggestions", async () => {
     steps: ["One", "Two"],
   });
   expect(await issuesOf(TrailCard, "::trail-card\nJust a paragraph.\n::")).toEqual([
-    'fragment-missing ["title"] trail-card, title: the heading is missing. Add a heading.',
+    `fragment-missing ["title"] ${sentences.get("fragment-missing")}`,
     'fragment-missing ["stats"] trail-card, stats: the list is missing. Add a list.',
-  ]);
-  expect(
-    await issuesOf(TrailCard, "::trail-card\n## T\n- A: 1\n- B: 2\n- C: 3\n- D: 4\n- E: 5\n::"),
-  ).toEqual([
-    'too-long ["stats"] trail-card "T", stats: it has 5 items and the limit is 4. Remove 1.',
   ]);
   expect(await issuesOf(TrailCard, '::trail-card{variant="big"}\n## T\n- A: 1\n::')).toEqual([
     'prop-invalid ["variant"] trail-card "T", variant: "big" is not an option. Write "plain" or "outline".',
-  ]);
-  expect(await issuesOf(Notice, '::notice{type="party"}\n## Hi\n::')).toEqual([
-    'variant-unknown ["type"] notice "Hi", type: "party" matches no variant. Write "closed", "weather" or "tip".',
   ]);
   const Snippet = m.block("snippet", {
     fragments: {
@@ -233,7 +258,7 @@ test("issue messages, fragment mismatches and typo suggestions", async () => {
   ]);
 });
 
-test("fragment atoms, numbers and flags", () => {
+it("fragment atoms, numbers and flags", () => {
   const Guide = m.block("guide", {
     props: {
       title: m.string(),
@@ -277,26 +302,14 @@ test("fragment atoms, numbers and flags", () => {
   ]);
   expect(m.stringify(result.output.tip ?? [])).toBe("Carry two litres of water.");
   expect(m.stringify(result.output.body ?? [])).toBe("Anything else.");
-  const Size = m.block("size", {
-    props: {
-      line: m.optional(m.pipe(m.number(), m.integer(), m.minValue(1))),
-      percent: m.optional(m.pipe(m.number(), m.maxValue(100))),
-      log: m.optional(m.flag(m.picklist(["x", "y"]))),
-    },
-  });
   const told = (props: Record<string, unknown>): string[] =>
     m.safeParse(Size, { name: "size", props, children: [] }).issues.map(({ message }) => message);
-  expect(told({ line: "2.5", percent: "101", log: true })).toEqual([
-    "size, line: 2.5 is not a whole number. Write it without a fraction.",
-    "size, percent: 101 is above 100. Write 100 or less.",
-  ]);
-  expect(told({ line: "0", log: "x" })).toEqual(["size, line: 0 is below 1. Write 1 or more."]);
   expect(told({ line: "0x10" })).toEqual([
     'size, line: "0x10" is not a number. Write a number such as 8.',
   ]);
 });
 
-test("entries, scalar values, links and images", async () => {
+it("entries, scalar values, links and images", async () => {
   const Times = m.block("times", {
     fragments: {
       rows: m.list(
@@ -309,7 +322,7 @@ test("entries, scalar values, links and images", async () => {
   });
   const source =
     "::times\n- Monday; 6; over the pass\n- Tuesday; 4\n- Wednesday\n- Thursday; long\n::";
-  expect(m.safeParse(Times, await one(source)).output).toEqual({
+  expect((await parse(Times, source)).output).toEqual({
     rows: [
       { day: "Monday", hours: 6, note: "over the pass" },
       { day: "Tuesday", hours: 4 },
@@ -328,11 +341,9 @@ test("entries, scalar values, links and images", async () => {
       huts: m.table({ hut: m.text(), level: m.picklist(["easy", "hard"]) }),
     },
   });
-  const result = m.safeParse(
+  const result = await parse(
     Levels,
-    await one(
-      "::levels\n- 1\n- 2\n\n1. Start: 08:30: easy\n2. End: steep\n\n| Hut | Level |\n| --- | --- |\n| Marmot | hard |\n::",
-    ),
+    "::levels\n- 1\n- 2\n\n1. Start: 08:30: easy\n2. End: steep\n\n| Hut | Level |\n| --- | --- |\n| Marmot | hard |\n::",
   );
   expect(result.output).toEqual({
     days: [1, 2],
@@ -353,11 +364,8 @@ test("entries, scalar values, links and images", async () => {
       links: m.list(m.entry({ label: m.text(), to: m.link() })),
     },
   });
-  const read = async (photo: string) =>
-    m.safeParse(
-      Gallery,
-      await one(`::gallery\n${photo}\n\n1. Map: [the map](/maps/marmot.pdf)\n::`),
-    );
+  const read = (photo: string) =>
+    parse(Gallery, `::gallery\n${photo}\n\n1. Map: [the map](/maps/marmot.pdf)\n::`);
   expect((await read("- ![The ridge at dawn](/img/ridge.jpg)")).output).toEqual({
     photos: [{ src: "/img/ridge.jpg", alt: "The ridge at dawn" }],
     links: [{ label: "Map", to: { href: "/maps/marmot.pdf", text: "the map" } }],
@@ -367,7 +375,7 @@ test("entries, scalar values, links and images", async () => {
   ]);
 });
 
-test("optional and unnamed table columns", async () => {
+it("optional and unnamed table columns", async () => {
   const Gear = m.block("gear", {
     fragments: {
       gear: m.table({
@@ -379,7 +387,7 @@ test("optional and unnamed table columns", async () => {
   });
   const source = "::gear\n| Item | Packed | Grams |\n| --- | --- | --- |\n| Stove | | |\n::";
   expect(await issuesOf(Gear, source)).toEqual([]);
-  expect(m.safeParse(Gear, await one(source)).output).toEqual({
+  expect((await parse(Gear, source)).output).toEqual({
     gear: [{ item: "Stove", grams: 0 }],
   });
 
@@ -389,7 +397,7 @@ test("optional and unnamed table columns", async () => {
     });
     const source = (cell: string): string =>
       `::climbs\n| Day | Marmot Ridge | Heron Lake |\n| --- | --- | --- |\n| Sat | 320 | 40 |\n| Sun | ${cell} | 45 |\n::`;
-    expect(m.safeParse(Climbs, await one(source("310"))).output).toEqual({
+    expect((await parse(Climbs, source("310"))).output).toEqual({
       data: {
         headers: ["Day", "Marmot Ridge", "Heron Lake"],
         rows: [
@@ -404,10 +412,10 @@ test("optional and unnamed table columns", async () => {
   }
 });
 
-test("prop and fragment variants and implicit bodies", async () => {
+it("prop and fragment variants and implicit bodies", async () => {
   const closed =
     '::notice{type="closed" until="2026-06-01"}\nRockfall above the hut.\n\n- Take the lake path.\n::';
-  expect(m.safeParse(Notice, await one(closed)).output).toEqual({
+  expect((await parse(Notice, closed)).output).toEqual({
     type: "closed",
     until: "2026-06-01",
     reason: "Rockfall above the hut.",
@@ -418,47 +426,29 @@ test("prop and fragment variants and implicit bodies", async () => {
   ).toThrow(
     'card uses "title" for a prop and a fragment. Rename one: both land in the same object.',
   );
-  const Chart = m.block(
-    "chart",
-    m.variant("spec", [
-      m.pipe(
-        {
-          props: { title: m.optional(m.string()) },
-          fragments: { spec: m.code({ lang: "vega-lite" }) },
-        },
-        m.check(
-          ({ spec }) => spec.value.trim().startsWith("{"),
-          "Write the spec as one JSON object.",
-          { path: ["spec"] },
-        ),
-      ),
-      {
-        props: { type: m.optional(m.picklist(["bar", "line"])) },
-        fragments: { data: m.table({}, { rest: m.text() }) },
-      },
-    ]),
-  );
+  const Chart = example("Chart");
   expect(await issuesOf(Chart, "::chart\n```vega-lite\n[1]\n```\n::")).toEqual([
     'check ["spec"] chart, spec: Write the spec as one JSON object.',
   ]);
   expect(
     await issuesOf(Chart, '::chart{type="bar"}\n| day | km |\n| --- | --- |\n| Mon | 8 |\n::'),
   ).toEqual([]);
-  const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
-  const Divider = m.block("divider", { fragments: {} });
-  expect(
-    m.safeParse(Note, await one('::note{tone="warn"}\nBring **two** litres.\n::')).output,
-  ).toEqual({ tone: "warn", body: [["p", {}, "Bring ", ["strong", {}, "two"], " litres."]] });
+  const Note = example("Note");
+  const Divider = example("Divider");
+  expect((await parse(Note, '::note{tone="warn"}\nBring **two** litres.\n::')).output).toEqual({
+    tone: "warn",
+    body: [["p", {}, "Bring ", ["strong", {}, "two"], " litres."]],
+  });
   expect(await issuesOf(Divider, "::divider\nBring water.\n::")).toEqual([
     'content-unexpected [] divider: the paragraph "Bring water." fits no fragment. Remove it.',
   ]);
 });
 
-test("prompt instructions and example validation", () => {
+it("prompt instructions and example validation", () => {
   const blocks = [TrailCard, Notice];
-  const page = readFileSync(new URL("../docs/content/guide/prompt.md", import.meta.url), "utf8");
+
   const excerpts = Array.from(
-    page.matchAll(/^````txt \[Output excerpt\]\n([\s\S]*?)\n````$/gm),
+    page("guide/prompt").matchAll(/^````txt \[Output excerpt\]\n([\s\S]*?)\n````$/gm),
     (match) => match[1],
   );
   expect(excerpts).toHaveLength(2);
@@ -523,7 +513,7 @@ test("prompt instructions and example validation", () => {
   );
 });
 
-test("writing and editing cards", async () => {
+it("writing and editing cards", async () => {
   const data: Trail = {
     href: "/routes/heron-lake",
     variant: "plain",
@@ -548,31 +538,19 @@ test("writing and editing cards", async () => {
   ).toBe(
     "---\nhref: /routes/heron-lake\nvariant: outline\n---\n\n## Heron Lake\n\n- Distance: 3 km\n- Climb: **40** m\n\nFlat and shaded.\n",
   );
-  const Rated = m.block("rated", {
-    props: {
-      stars: m.number(),
-      featured: m.optional(m.boolean(), false),
-      tags: v.array(v.string()),
-      title: m.string(),
-    },
-  });
-  const rated = m.write(Rated, {
+  const Rated = example("Rated", "guide/writing");
+  const rating = {
     stars: 4,
     featured: true,
     tags: ["hut", "pass"],
     title: "Marmot Ridge",
     body: [],
-  });
+  };
+  const rated = m.write(Rated, rating);
   expect(rated).toBe(
     '::rated{:stars="4" featured title="Marmot Ridge"}\n---\ntags:\n  - hut\n  - pass\n---\n::',
   );
-  expect(m.safeParse(Rated, await one(rated)).output).toEqual({
-    stars: 4,
-    featured: true,
-    tags: ["hut", "pass"],
-    title: "Marmot Ridge",
-    body: [],
-  });
+  expect((await parse(Rated, rated)).output).toEqual(rating);
   expect(
     m.stringify([
       [
@@ -610,7 +588,7 @@ test("writing and editing cards", async () => {
   ).toBe("::trail-card\n## Heron Lake\n\n- Distance: 3 km\n\nFlat and shaded.\n::");
 });
 
-test("partial blocks and streaming traces", async () => {
+it("partial blocks and streaming traces", async () => {
   const half = '::trail-card{variant="outline"}\n## Marmot Ridge\n\n- Distance: **8** km\n- Climb';
   const block = await one(half, { partial: true });
   const result = m.safeParse(TrailCard, block, { partial: block.open });
@@ -629,42 +607,32 @@ test("partial blocks and streaming traces", async () => {
   });
   const full =
     '::trail-card{variant="outline"}\n## Marmot Ridge\n\n- Distance: **8** km\n- Climb: 320 m\n::\n';
-  const rows = [];
-  for (const cut of [30, 52, 77, 86, full.length]) {
-    const block = await one(full.slice(0, cut), { partial: true });
+  for (const [cut, last, open, success, pending, count] of [
+    [30, '::trail-card{variant="outline"', true, false, ["title", "stats"], 0],
+    [52, "- D", true, false, ["stats"], 0],
+    [77, "- Climb", true, false, ["stats"], 1],
+    [86, ":", true, true, [], 2],
+    [full.length, "", undefined, true, [], 2],
+  ] as const) {
+    const source = full.slice(0, cut);
+    const block = await one(source, { partial: true });
     const result = m.safeParse(TrailCard, block, { partial: block.open });
-    rows.push([
-      full.slice(0, cut).split("\n").at(-1),
-      block.open,
-      result.success,
-      result.pending,
-      result.output.stats?.length ?? 0,
-      result.issues.length,
-    ]);
+    expect(source.split("\n").at(-1)).toBe(last);
+    expect(block.open).toBe(open);
+    expect(result).toMatchObject({ success, pending, issues: [] });
+    expect(result.output.stats?.length ?? 0).toBe(count);
   }
-  expect(rows).toEqual([
-    ['::trail-card{variant="outline"', true, false, ["title", "stats"], 0, 0],
-    ["- D", true, false, ["stats"], 0, 0],
-    ["- Climb", true, false, ["stats"], 1, 0],
-    [":", true, true, [], 2, 0],
-    ["", undefined, true, [], 2, 0],
-  ]);
 });
 
-test("Standard Schema, JSON Schema and editor labels", async () => {
+it("Standard Schema, JSON Schema and editor labels", async () => {
   const standard = TrailCard["~standard"];
   expect([standard.version, standard.vendor]).toEqual([1, "markshape"]);
   expect(standard.validate(await one(fence))).toHaveProperty("value.title", "Marmot Ridge");
   expect(standard.validate(await one(fence.replace("Climb: 320", "Climb 320")))).toEqual({
     issues: [{ message: noColon, path: ["stats", 1] }],
   });
-  const Stage = m.block("stage", {
-    props: {
-      day: v.pipe(v.string(), v.transform(Number), v.integer("Write the day as a whole number")),
-      huts: v.optional(v.number(), 1),
-    },
-  });
-  expect(m.safeParse(Stage, await one('::stage{day="3"}\n::')).output).toEqual({
+  const Stage = example("Stage", "guide/standard-schema");
+  expect((await parse(Stage, '::stage{day="3"}\n::')).output).toEqual({
     day: 3,
     huts: 1,
     body: [],
@@ -704,23 +672,7 @@ test("Standard Schema, JSON Schema and editor labels", async () => {
   ]);
 
   {
-    const Stage = m.block("stage", {
-      title: "Stage",
-      description: "One day of a route.",
-      props: {
-        day: m.pipe(
-          m.number(),
-          m.integer(),
-          m.meta({
-            title: "Day",
-            description: "The day of the route, counted from 1.",
-            examples: [3],
-            widget: "stepper",
-          }),
-        ),
-      },
-      fragments: { title: m.pipe(m.heading(), m.meta({ title: "Name" })) },
-    });
+    const Stage = example("Stage", "guide/schemas", 1);
     expect(m.toJsonSchema(Stage).properties).toEqual({
       day: {
         type: "integer",
@@ -752,29 +704,15 @@ test("Standard Schema, JSON Schema and editor labels", async () => {
   }
 });
 
-test("sections and frontmatter", () => {
-  const Question = m.block("question", {
-    fragments: {
-      question: m.heading(m.text(), { depth: 2 }),
-      answer: m.pipe(m.paragraph(), m.maxWords(12)),
-    },
-  });
-  const Faq = m.block("faq", {
-    sections: ["questions"],
-    fragments: {
-      title: m.heading(m.text(), { depth: 1 }),
-      intro: m.paragraph(m.text()),
-      questions: m.array(Question),
-    },
-  });
+it("sections and frontmatter", () => {
+  const Faq = example("Faq", "integrations/markdown");
   const faq =
     "# Questions\n\nWhat people ask before a first hike.\n\n## Do I need a map?\n\nYes. Download [the map](/maps/marmot.pdf) before you lose signal.\n\n## How long is the ridge?\n\nAbout four hours.\n\nLonger in fog.\n";
   const [page] = markdown({ name: "faq" }).read(faq, { file: "faq.md" });
   const result = m.safeParse(Faq, page!);
-  expect(result.output.questions?.map((question) => question.question)).toEqual([
-    "Do I need a map?",
-    "How long is the ridge?",
-  ]);
+  expect(result.output).toMatchObject({
+    questions: [{ question: "Do I need a map?" }, { question: "How long is the ridge?" }],
+  });
   expect(result.issues.map((issue) => [issue.message, issue.line])).toEqual([
     [
       'faq "Questions", question 2: the paragraph "Longer in fog." fits no fragment. Remove it.',
@@ -783,14 +721,7 @@ test("sections and frontmatter", () => {
   ]);
 
   {
-    const Skill = m.frontmatter({
-      name: m.pipe(
-        m.string(),
-        m.regex(/^[a-z0-9-]+$/, "Use lowercase letters, digits and dashes."),
-      ),
-      description: m.pipe(m.string(), m.maxLength(1024)),
-      license: m.optional(m.string()),
-    });
+    const Skill = example("Skill", "integrations/frontmatter");
     const skill =
       "---\nname: Trail Notes\ndescription: Use when writing a trail card.\ntags:\n  - hiking\n---\n\n# Trail notes\n\nThe body can say anything.\n";
     const [block] = markdown({ name: "frontmatter" }).read(skill, {
@@ -814,13 +745,8 @@ test("sections and frontmatter", () => {
   }
 });
 
-test("whole pages, file checks and config identity", async () => {
-  const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });
-  const Cta = m.block("cta", { props: { to: m.string() }, fragments: {} });
-  const Page = m.block("page", {
-    props: { title: m.string() },
-    fragments: { sections: m.array([Hero, Cta]) },
-  });
+it("whole pages, file checks and config identity", async () => {
+  const Page = example("Page", "integrations/comark");
   const source = '---\ntitle: Home\n---\n\n::hero\n# Plan the week\n::\n\n::cta{to="/start"}\n::\n';
   const blocks = await comark().read(source, { whole: Page });
   expect(blocks.map((block) => block.name)).toEqual(["page", "hero", "cta"]);
@@ -834,13 +760,7 @@ test("whole pages, file checks and config identity", async () => {
   expect(
     m.defineConfig({ adapter: comark(), files: { "content/**/*.md": Page } }).adapter?.name,
   ).toBe("comark");
-  const Skill = m.pipe(
-    m.frontmatter({ name: m.string(), description: m.string() }),
-    m.check(
-      (skill, { file }) => file?.split("/").at(-2) === skill.name,
-      "Give the skill the name of its folder.",
-    ),
-  );
+  const Skill = example("Skill", "guide/atoms");
   const skill = "---\nname: trail-notes\ndescription: Notes.\n---\n";
   const at = (file: string) =>
     m.safeParse(Skill, markdown({ name: "frontmatter" }).read(skill, { file })[0]!).issues;
@@ -852,7 +772,7 @@ test("whole pages, file checks and config identity", async () => {
   expect(config.blocks).toEqual([TrailCard]);
 });
 
-test("nested fences and renderer nodes", async () => {
+it("nested fences and renderer nodes", async () => {
   const guide =
     '# Trails\n\n::tabs\n:::tabs-item{label="Card"}\n::::trail-card{href="/routes/heron-lake"}\n## Heron Lake\n\n- Distance: 3 km\n::::\n:::\n::\n';
   const blocks = await comark().read(guide);
@@ -868,11 +788,7 @@ test("nested fences and renderer nodes", async () => {
       children: [["h2", {}, "Marmot Ridge"]],
     },
   );
-  const Bars = m.block("bars", {
-    description: "A bar chart: a title, then a table with one row per bar.",
-    props: { unit: m.optional(m.string()) },
-    fragments: { title: m.heading(), rows: m.table({ trail: m.text(), km: m.number() }) },
-  });
+  const Bars = example("Bars", "integrations/comark-ui");
   const tree = await createMarkdownParser()(
     '::bars{unit="km"}\n## Longest trails\n\n| Trail | Km |\n| --- | --- |\n| Marmot Ridge | 8 |\n| Heron Lake | three |\n::',
   );
@@ -895,7 +811,7 @@ test("nested fences and renderer nodes", async () => {
   ]);
 });
 
-test("Vue, React and Svelte cards and nested components", async () => {
+it("Vue, React and Svelte cards and nested components", async () => {
   const output = await trail();
   const { body, ...props } = output;
   // A single-file component that declares its props with `defineProps(propsOf(TrailCard))`.
@@ -960,16 +876,9 @@ test("Vue, React and Svelte cards and nested components", async () => {
   }
 });
 
-test("nested blocks and lists of blocks", async () => {
-  const Route = m.block("route", {
-    description: "One route: its name, then what to expect.",
-    props: { label: m.string() },
-    fragments: { body: m.richText() },
-  });
-  const Routes = m.block("routes", {
-    description: "Routes to pick from.",
-    fragments: { title: m.heading(), routes: m.pipe(m.array(Route), m.minLength(2)) },
-  });
+it("nested blocks and lists of blocks", async () => {
+  const Route = example("Route");
+  const Routes = example("Routes");
   const source =
     '::routes\n## Routes\n\n:::route{label="Short"}\nTwo hours.\n:::\n\n:::route{label="Long"}\nSix hours.\n:::\n::';
   const paragraph = (value: string): m.Node => ["p", {}, value];
@@ -980,7 +889,7 @@ test("nested blocks and lists of blocks", async () => {
       { label: "Long", body: [paragraph("Six hours.")] },
     ],
   };
-  expect(m.safeParse(Routes, await one(source)).output).toEqual(output);
+  expect((await parse(Routes, source)).output).toEqual(output);
   expect(await issuesOf(Routes, source.replace('label="Long"', 'labl="Long"'))).toEqual([
     'prop-unknown ["routes",1,"labl"] routes "Routes", route 2, labl: the block has no such prop. Did you mean `label`?',
     'prop-missing ["routes",1,"label"] routes "Routes", route 2, label: the prop is missing. Add it to the block.',
@@ -992,21 +901,9 @@ test("nested blocks and lists of blocks", async () => {
   ]);
 
   {
-    const Step = m.block("step", {
-      props: { checked: m.optional(m.boolean()) },
-      fragments: { text: m.paragraph(m.text()), code: m.optional(m.code()) },
-    });
-    const Guide = m.block("guide", { fragments: { steps: m.list(Step) } });
-    const source = [
-      "::guide",
-      "- [x] Create the config file.",
-      "",
-      "  ```ts",
-      "  export default {};",
-      "  ```",
-      "- [ ] Pass its path to the plugin.",
-      "::",
-    ].join("\n");
+    const Guide = example("Guide", "guide/atoms");
+    const source =
+      "::guide\n- [x] Create the config file.\n\n  ```ts\n  export default {};\n  ```\n- [ ] Pass its path to the plugin.\n::";
     const steps = [
       {
         checked: true,
@@ -1015,32 +912,20 @@ test("nested blocks and lists of blocks", async () => {
       },
       { checked: false, text: "Pass its path to the plugin." },
     ];
-    expect(m.safeParse(Guide, await one(source))).toMatchObject({
+    expect(await parse(Guide, source)).toMatchObject({
       success: true,
       output: { steps },
     });
     expect(m.write(Guide, { steps })).toBe(source);
-    expect(
-      m.safeParse(Guide, await one("::guide\n- Create it.\n- > Pass it.\n::")).issues,
-    ).toMatchObject([
+    expect((await parse(Guide, "::guide\n- Create it.\n- > Pass it.\n::")).issues).toMatchObject([
       { path: ["steps", 1, "text"], where: "steps item 2, text" },
       { path: ["steps", 1] },
     ]);
   }
 });
 
-test("block checks and thrown errors", async () => {
-  const Stage = m.pipe(
-    m.block("stage", {
-      props: { from: m.number(), to: m.number() },
-      fragments: { title: m.heading() },
-    }),
-    m.check(
-      (stage) => stage.from < stage.to,
-      (stage) => `Write a \`to\` above ${stage.from}.`,
-      { path: ["to"] },
-    ),
-  );
+it("block checks and thrown errors", async () => {
+  const Stage = example("Stage");
   expect(await issuesOf(Stage, '::stage{from="12" to="8"}\n## Marmot Ridge\n::')).toEqual([
     'check ["to"] stage "Marmot Ridge", to: Write a `to` above 12.',
   ]);
@@ -1066,14 +951,13 @@ test("block checks and thrown errors", async () => {
         { id: "in-order" },
       ),
     );
-    const title: m.Node = ["h2", {}, "Marmot Ridge"];
-    expect(
-      m.safeParse(Stage, { name: "stage", props: {}, children: [title] }).issues[0]?.message,
-    ).toContain('stage "Marmot Ridge": the check `in-order` threw "no stage".');
+    expect((await parse(Stage, "::stage\n## Marmot Ridge\n::")).issues[0]?.message).toContain(
+      'stage "Marmot Ridge": the check `in-order` threw "no stage".',
+    );
   }
 });
 
-test("bindings, unsafe values and loose text", async () => {
+it("bindings, unsafe values and loose text", async () => {
   const Card = m.block("card", { props: { title: m.string(), count: m.optional(m.number()) } });
   const page =
     '---\ntitle: Marmot Ridge\n---\n\n::card{:title="frontmatter.title" :count="stats.count"}\n::\n\n::card{:title="frontmatter.name"}\n::\n';
@@ -1090,8 +974,7 @@ test("bindings, unsafe values and loose text", async () => {
   expect(m.safeParse(Card, unbound!).issues).toEqual([
     {
       code: "prop-unbound",
-      message:
-        'card, title: `:title` points at frontmatter.name, which is not in the data. Fix the path, or write title="…" with the value.',
+      message: sentences.get("prop-unbound"),
       path: ["title"],
       block: "card",
       where: "title",
@@ -1114,11 +997,7 @@ test("bindings, unsafe values and loose text", async () => {
   expect(block?.unsafe).toEqual({ href: "javascript:alert(1)" });
   expect(result.output.href).toBe("https://safe.example");
   expect(result.issues.map(({ code, received, message }) => [code, received, message])).toEqual([
-    [
-      "prop-unsafe",
-      "javascript:alert(1)",
-      'screenshot, href: `:href` gives "javascript:alert(1)", which Comark leaves out as unsafe. Bind an http or https URL, or a path.',
-    ],
+    ["prop-unsafe", "javascript:alert(1)", sentences.get("prop-unsafe")],
   ]);
   const Annotation = m.block("annotation", { fragments: { note: m.richText() } });
   const [node] = (await createMarkdownParser()(":::annotation\nNote **b**\n:::")).nodes;
@@ -1126,7 +1005,7 @@ test("bindings, unsafe values and loose text", async () => {
   expect(output.note).toEqual(["Note ", ["strong", {}, "b"]]);
 });
 
-test("highlighted code and info lines", async () => {
+it("highlighted code and info lines", async () => {
   const Snippet = m.block("snippet", { fragments: { code: m.code() } });
   const pre: ComarkElement = [
     "pre",
@@ -1139,7 +1018,8 @@ test("highlighted code and info lines", async () => {
     ],
   ];
   const block = comark().from(["snippet", {}, pre]);
-  expect(m.safeParse(Snippet, block).output).toEqual({
+  const parsed = m.safeParse(Snippet, block);
+  expect(parsed.output).toEqual({
     code: {
       lang: "ts",
       meta: "[src/a.ts] {2}",
@@ -1148,34 +1028,15 @@ test("highlighted code and info lines", async () => {
       value: "const a = 1;\nexport {};",
     },
   });
-  const [code] = m.nodesOf(m.safeParse(Snippet, block).output, "code");
-  expect(code).toBe(pre);
-
-  {
-    const Snippet = m.block("snippet", { fragments: { code: m.code() } });
-    const block = await one("::snippet\n```ts [src/a.ts] {2,4-5}\nconst a = 1;\n```\n::");
-    expect(m.safeParse(Snippet, block).output?.code).toMatchObject({
-      filename: "src/a.ts",
-      highlights: [2, 4, 5],
-    });
-  }
+  expect(m.nodesOf(parsed.output, "code")[0]).toBe(pre);
+  const info = await parse(Snippet, "::snippet\n```ts [src/a.ts] {2,4-5}\nconst a = 1;\n```\n::");
+  expect(info.output.code).toMatchObject({ filename: "src/a.ts", highlights: [2, 4, 5] });
 });
 
-test("comark-ui readers and custom checks", async () => {
-  const Diff = m.pipe(
-    m.block("diff", {
-      description: "A change to one file: the old lines, then the new lines.",
-      props: { file: m.optional(m.string()) },
-      fragments: { before: m.code(), after: m.code() },
-    }),
-    m.check(
-      ({ before, after }) => before.value !== after.value,
-      "Before and after are the same. Edit the second code block, or remove the diff.",
-      { id: "no-change" },
-    ),
-  );
+it("comark-ui readers and custom checks", async () => {
+  const Diff = example("Diff", "integrations/comark-ui");
   const messages = async (source: string): Promise<string[]> =>
-    m.safeParse(Diff, await one(source)).issues.map((issue) => issue.message);
+    (await parse(Diff, source)).issues.map((issue) => issue.message);
   expect(await messages("::diff\n```ts\na();\n```\n::")).toEqual([
     "diff, after: the code block is missing. Add another code block after the code block.",
   ]);
@@ -1188,7 +1049,7 @@ test("comark-ui readers and custom checks", async () => {
     'diff "Close": the list fits no fragment. Remove it.',
     'diff "Close": Before and after are the same. Edit the second code block, or remove the diff.',
   ]);
-  const read = m.safeParse(Diff, await one(same));
+  const read = await parse(Diff, same);
   const rule = (issue: m.Issue): string => `comark/diff/${issue.rule ?? issue.code}`;
   expect(read.issues.map(rule)).toEqual([
     "comark/diff/prop-unknown",
@@ -1198,9 +1059,7 @@ test("comark-ui readers and custom checks", async () => {
   expect(read.issues[1]?.node).toEqual({ type: "list", tag: "ul" });
   const [before] = m.nodesOf(read.output, "before");
   expect(before?.[0]).toBe("pre");
-  const Bars = m.block("bars", {
-    fragments: { title: m.heading(), rows: m.table({ trail: m.text(), km: m.number() }) },
-  });
+  const Bars = example("Bars", "integrations/comark-ui");
   const sentence = (issue: m.Issue, name: string): string =>
     [`${name}${issue.where && `, ${issue.where}`}:`, issue.problem, issue.fix]
       .filter(Boolean)
@@ -1216,42 +1075,33 @@ test("comark-ui readers and custom checks", async () => {
   ]);
 });
 
-test("rich text and list props", async () => {
-  const Banner = m.block("banner", { props: { title: m.richText() }, fragments: {} });
+it("rich text and list props", async () => {
+  const Banner = example("Banner");
   const source = '::banner{title="Open **all** winter"}\n::';
   const title = ["Open ", ["strong", {}, "all"], " winter"];
-  const [block] = await comark().read(source, { blocks: [Banner] });
-  expect(m.safeParse(Banner, block!).output).toEqual({ title });
-  expect(m.write(Banner, { title } as m.InferInput<typeof Banner>)).toBe(source);
-  expect(m.safeParse(Banner, await one(source)).output).toEqual({ title: ["Open **all** winter"] });
+  const block = await one(source, { blocks: [Banner] });
+  expect(m.safeParse(Banner, block).output).toEqual({ title });
+  expect(m.write(Banner, { title })).toBe(source);
+  expect((await parse(Banner, source)).output).toEqual({ title: ["Open **all** winter"] });
   const [file] = markdown({ name: "banner" }).read("---\ntitle: Open **all** winter\n---\n", {
     blocks: [Banner],
   });
   expect(m.safeParse(Banner, file!).output).toEqual({ title });
-  const Post = m.block("post", {
-    props: { tags: m.pipe(m.array(m.string()), m.minLength(1)) },
-    fragments: {},
-  });
-  expect(m.safeParse(Post, await one('::post{:tags=\'["hut", "pass"]\'}\n::')).output).toEqual({
+  const Post = example("Post");
+  expect((await parse(Post, '::post{:tags=\'["hut", "pass"]\'}\n::')).output).toEqual({
     tags: ["hut", "pass"],
   });
-  expect(m.safeParse(Post, await one("::post{:tags='[\"hut\", 7]'}\n::")).issues[0]?.message).toBe(
+  expect((await parse(Post, "::post{:tags='[\"hut\", 7]'}\n::")).issues[0]?.message).toBe(
     "post, tags item 2: 7 is not text. Put it in quotes.",
   );
-  expect(m.safeParse(Post, await one("::post\n::")).issues[0]?.code).toBe("too-short");
+  expect((await parse(Post, "::post\n::")).issues[0]?.code).toBe("too-short");
   expect(m.write(Post, { tags: ["hut", "pass"] })).toBe(
     "::post\n---\ntags:\n  - hut\n  - pass\n---\n::",
   );
 });
 
-test("arrays of fragments and named blocks", async () => {
-  const Install = m.block("install", {
-    fragments: {
-      title: m.heading(),
-      files: m.pipe(m.array(m.code()), m.minLength(2)),
-      actions: m.array(m.link()),
-    },
-  });
+it("arrays of fragments and named blocks", async () => {
+  const Install = example("Install");
   const pnpm = "```sh [pnpm]\npnpm add markshape\n```";
   const npm = "```sh [npm]\nnpm install markshape\n```";
   const whole = m.safeParse(
@@ -1259,32 +1109,15 @@ test("arrays of fragments and named blocks", async () => {
     await one(`::install\n## Install\n\n${pnpm}\n\n${npm}\n\n[Read the guide](/guide)\n::`),
   );
   expect(whole.issues).toEqual([]);
-  expect(whole.output.files?.map((file) => file.filename)).toEqual(["pnpm", "npm"]);
+  expect(whole.output.files).toMatchObject([{ filename: "pnpm" }, { filename: "npm" }]);
   expect(whole.output.actions).toEqual([{ href: "/guide", text: "Read the guide" }]);
-  expect(
-    m.safeParse(Install, await one(`::install\n## Install\n\n${pnpm}\n::`)).issues[0]?.message,
-  ).toBe('install "Install", files: it has 1 item and needs at least 2. Add 1 more.');
+  expect((await parse(Install, `::install\n## Install\n\n${pnpm}\n::`)).issues[0]?.message).toBe(
+    'install "Install", files: it has 1 item and needs at least 2. Add 1 more.',
+  );
   expect(() => m.array(m.richText())).toThrow(TypeError);
-  const Hero = m.block("hero", { fragments: { title: m.heading() } });
-  const Cta = m.block("cta", {
-    props: { to: m.string() },
-    fragments: { label: m.paragraph(m.text()) },
-  });
-  const Page = m.block("page", {
-    fragments: { sections: m.pipe(m.array([Hero, Cta]), m.minLength(1)) },
-  });
+  const Page = example("Page");
   const hero = (title: string) => `:::hero\n## ${title}\n:::`;
-  const source = (cta: string) =>
-    [
-      "::page",
-      hero("A day on the ridge"),
-      "",
-      `${cta}\nSee the routes\n:::`,
-      "",
-      hero("And a night"),
-      "::",
-    ].join("\n");
-  const written = source(':::cta{to="/routes"}');
+  const written = `::page\n${hero("A day on the ridge")}\n\n:::cta{to="/routes"}\nSee the routes\n:::\n\n${hero("And a night")}\n::`;
   const output = {
     sections: [
       { block: "hero", title: "A day on the ridge" },
@@ -1292,10 +1125,10 @@ test("arrays of fragments and named blocks", async () => {
       { block: "hero", title: "And a night" },
     ],
   };
-  const result = m.safeParse(Page, await one(written));
+  const result = await parse(Page, written);
   expect(result).toMatchObject({ success: true, output });
-  expect(m.write(Page, result.success ? result.output : { sections: [] })).toBe(written);
-  expect(m.safeParse(Page, await one(source(":::cta"))).issues[0]?.message).toBe(
+  expect(result.success && m.write(Page, result.output)).toBe(written);
+  expect((await parse(Page, written.replace('{to="/routes"}', ""))).issues[0]?.message).toBe(
     "page, sections item 2 (cta), to: the prop is missing. Add it to the block.",
   );
   expect(() => m.array([m.block("card", { props: { block: m.string() }, fragments: {} })])).toThrow(
@@ -1303,7 +1136,7 @@ test("arrays of fragments and named blocks", async () => {
   );
 });
 
-test("leg bindings, flags, nested blocks and custom fixes", async () => {
+it("leg bindings, flags, nested blocks and custom fixes", async () => {
   const Leg = m.block("leg", {
     props: {
       guide: m.bound(m.string()),
@@ -1322,45 +1155,41 @@ test("leg bindings, flags, nested blocks and custom fixes", async () => {
     },
   });
   const data = { frontmatter: { guide: "Ada" } };
-  const [wrong] = await comark().read(
+  const wrong = await one(
     '::leg{href="javascript:alert(1)" climb="+320" guide="Ada" log="false"}\n## Col\n\n:::warning\nSnow.\n:::\n::',
     { data },
   );
-  const told = m.safeParse(Leg, wrong!);
-  expect(wrong?.unsafe).toEqual({ href: "javascript:alert(1)" });
-  expect(wrong?.written).toEqual(["href", "climb", "guide", "log"]);
+  const told = m.safeParse(Leg, wrong);
+  expect(wrong.unsafe).toEqual({ href: "javascript:alert(1)" });
+  expect(wrong.written).toEqual(["href", "climb", "guide", "log"]);
   expect(told.output).toEqual({ log: false, title: "Col", body: [] });
-  expect(told.issues.map(({ code, message }) => [code, message])).toEqual([
-    [
-      "prop-unsafe",
-      'leg "Col", href: `href` is "javascript:alert(1)", which Comark leaves out as unsafe. Write an http or https URL, or a path.',
-    ],
-    ["check", 'leg "Col", climb: Write the metres without a sign.'],
-    [
-      "prop-literal",
-      'leg "Col", guide: "Ada" is written as a value, and the prop takes a binding. Write :guide="…" with a path into the data, such as frontmatter.guide.',
-    ],
-    [
-      "fragment-missing",
-      'leg "Col", before: the code block is missing. Add the old track in a code block.',
-    ],
-    [
-      "block-unknown",
-      'leg "Col", body: the warning block is not one this block takes. Remove it, or use the tip block.',
-    ],
+  expect(told.issues).toMatchObject([
+    {
+      code: "prop-unsafe",
+      message:
+        'leg "Col", href: `href` is "javascript:alert(1)", which Comark leaves out as unsafe. Write an http or https URL, or a path.',
+    },
+    { code: "check", message: 'leg "Col", climb: Write the metres without a sign.' },
+    { code: "prop-literal", message: sentences.get("prop-literal") },
+    {
+      code: "fragment-missing",
+      rule: "track",
+      message: 'leg "Col", before: the code block is missing. Add the old track in a code block.',
+    },
+    {
+      code: "block-unknown",
+      message: sentences.get("block-unknown"),
+      received: "warning",
+      node: { type: "block", tag: "warning" },
+      path: ["body"],
+    },
   ]);
-  expect(told.issues[3]?.rule).toBe("track");
-  expect(told.issues[4]).toMatchObject({
-    received: "warning",
-    node: { type: "block", tag: "warning" },
-    path: ["body"],
-  });
-  const [right] = await comark().read(
+  const right = await one(
     '::leg{climb="320" :guide="frontmatter.guide" log}\n## Col\n\n```gpx\nold\n```\n\n```gpx\nnew\n```\n\n:::tip\nSnow.\n:::\n::',
     { data },
   );
-  const read = m.safeParse(Leg, right!);
-  expect(right?.bound).toEqual({ guide: "frontmatter.guide" });
+  const read = m.safeParse(Leg, right);
+  expect(right.bound).toEqual({ guide: "frontmatter.guide" });
   expect(read.issues).toEqual([]);
   expect(read.output).toMatchObject({
     guide: "Ada",
@@ -1379,21 +1208,23 @@ test("leg bindings, flags, nested blocks and custom fixes", async () => {
   const Signed = m.block("signed", { props: { guide: m.bound(m.string()) } });
   const fence = m.write(Signed, { guide: "Ada", body: [] });
   expect(fence).toBe('::signed{:guide="guide"}\n::');
-  const [back] = await comark().read(fence, { data: { guide: "Ada" } });
-  expect(m.safeParse(Signed, back!).output).toEqual({ guide: "Ada", body: [] });
+  const back = await one(fence, { data: { guide: "Ada" } });
+  expect(m.safeParse(Signed, back).output).toEqual({ guide: "Ada", body: [] });
   const Pair = m.block("pair", {
     fragments: { intro: m.paragraph(), lead: m.paragraph(m.text()) },
   });
-  const [single] = await comark().read("::pair\nOne.\n::");
-  expect(m.safeParse(Pair, single!).issues.map(({ path }) => path)).toEqual([["lead"]]);
+  expect((await parse(Pair, "::pair\nOne.\n::")).issues).toMatchObject([{ path: ["lead"] }]);
   const none = m.block("plain", { fragments: { body: m.richText({ blocks: [] }) } });
-  const [nested] = await comark().read("::plain\nText.\n\n:::tip\nSnow.\n:::\n::");
-  expect(m.safeParse(none, nested!).issues.map(({ message }) => message)).toEqual([
-    "plain, body: the tip block is not one this block takes. Remove it: this block takes no nested block.",
+  const nested = await parse(none, "::plain\nText.\n\n:::tip\nSnow.\n:::\n::");
+  expect(nested.issues).toMatchObject([
+    {
+      message:
+        "plain, body: the tip block is not one this block takes. Remove it: this block takes no nested block.",
+    },
   ]);
 });
 
-test("json-render and OpenUI round trips", () => {
+it("json-render and OpenUI round trips", () => {
   const spec = JSON.stringify({
     root: "card",
     elements: {
@@ -1427,13 +1258,8 @@ test("json-render and OpenUI round trips", () => {
     expect(result.issues).toEqual([]);
     expect(result.success && m.write(TrailCard, result.output)).toBe(markdown);
     expect(adapter.errors(source)).toEqual([]);
+    const written = adapter.write(block!);
+    if (adapter.name === "openui") expect(written).toBe(source);
+    else expect(JSON.parse(written)).toEqual(JSON.parse(source));
   }
-  expect(
-    JSON.parse(
-      jsonRender({ blocks: [TrailCard] }).write(jsonRender({ blocks: [TrailCard] }).read(spec)[0]!),
-    ),
-  ).toEqual(JSON.parse(spec));
-  expect(
-    openui({ blocks: [TrailCard] }).write(openui({ blocks: [TrailCard] }).read(program)[0]!),
-  ).toBe(program);
 });
