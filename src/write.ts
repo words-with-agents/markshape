@@ -10,7 +10,7 @@ import {
   type BlockSchema,
   type InferInput,
 } from "./model.ts";
-import { isRecord } from "./attrs.ts";
+import { own, isRecord } from "./attrs.ts";
 import { childrenOf, slotNode, soundNodes, taskItem, tidyInline } from "./nodes.ts";
 import { isStandardSchema } from "./standard.ts";
 import { stringify } from "./stringify.ts";
@@ -33,7 +33,7 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
   const key = schema.variant?.key;
   const shape = shapesOf(schema).find((one) => {
     if (key === undefined) return true;
-    const keyVal = propOf(record, key);
+    const keyVal = own(record, key);
     if (schema.variant && byFragment(schema.variant)) {
       return Object.hasOwn(one.fragments ?? {}, key) === (keyVal !== undefined);
     }
@@ -41,14 +41,14 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
   });
   if (!shape) {
     throw new TypeError(
-      `${schema.name} has no variant for the ${String(key)} ${JSON.stringify(key === undefined ? undefined : propOf(record, key))}.`,
+      `${schema.name} has no variant for the ${String(key)} ${JSON.stringify(key === undefined ? undefined : own(record, key))}.`,
     );
   }
 
   const props: Record<string, unknown> = {};
   let bound: Record<string, string> | undefined;
   for (const [name, prop] of Object.entries(shape.props ?? {})) {
-    const value = propOf(record, name);
+    const value = own(record, name);
     const atom = isStandardSchema(prop) ? undefined : prop;
     if (value === undefined || value === atom?.fallback) continue;
     if (atom?.type === "array" && !atom.optional && Array.isArray(value) && value.length === 0)
@@ -62,7 +62,7 @@ export function toBlock(schema: BlockSchema, data: unknown): Block {
 
   const children: Node[] = [];
   for (const [name, atom, where] of writtenOrder(shape)) {
-    const value = propOf(record, name);
+    const value = own(record, name);
     if (value === undefined) continue;
     const nodes = within(schema, () => fragmentNodes(atom, value));
     if (where === "slot") children.push(slotNode(name, nodes));
@@ -88,14 +88,14 @@ function writeTable(atom: AtomView, value: unknown): Node {
   let resolved = cols.map((column) => ({ header: column[0], column, rest: false }));
   if (free) {
     const byLower = new Map(cols.map((column) => [column[0].toLowerCase(), column]));
-    const headers = propOf(data, "headers");
+    const headers = own(data, "headers");
     resolved = (Array.isArray(headers) ? headers : []).map((value) => {
       const header = String(value);
       const named = byLower.get(header.toLowerCase());
       return { header, column: named ?? ([header, free] as const), rest: !named };
     });
   }
-  const sourceRows = free ? propOf(data, "rows") : value;
+  const sourceRows = free ? own(data, "rows") : value;
   const rowList = Array.isArray(sourceRows) ? sourceRows : [];
 
   const toRow = (cells: Node[][], cell: string): Node => [
@@ -105,11 +105,11 @@ function writeTable(atom: AtomView, value: unknown): Node {
   ];
   const body = Array.from(rowList, (row) => {
     const rec = isRecord(row) ? row : undefined;
-    const restVal = free ? propOf(rec, "rest") : undefined;
+    const restVal = free ? own(rec, "rest") : undefined;
     const restRec = isRecord(restVal) ? restVal : undefined;
     return toRow(
       resolved.map(({ column: [key, part], rest }) => {
-        const cell = propOf(rest ? restRec : rec, key);
+        const cell = own(rest ? restRec : rec, key);
         return cell === undefined ? [] : partNodes(part, cell);
       }),
       "td",
@@ -130,13 +130,6 @@ function writeTable(atom: AtomView, value: unknown): Node {
   ];
 }
 
-export function propOf<T>(
-  record: Readonly<Record<string, T>> | undefined,
-  key: string,
-): T | undefined {
-  return record && Object.hasOwn(record, key) ? record[key] : undefined;
-}
-
 function partNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "richText") return soundNodes(value);
   if (atom.type === "image" || atom.type === "link") return [figureNode(atom.type, value)];
@@ -144,7 +137,7 @@ function partNodes(atom: AtomView, value: unknown): Node[] {
   const record = isRecord(value) ? value : undefined;
   const nodes: Node[] = [];
   for (const [key, part] of Object.entries(atom.shape ?? {})) {
-    const entryVal = propOf(record, key);
+    const entryVal = own(record, key);
     if (entryVal === undefined) break;
     if (nodes.length > 0) nodes.push(`${atom.separator ?? ":"} `);
     nodes.push(...partNodes(view(part), entryVal));
@@ -164,7 +157,7 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
     const itemSchema = schemaOf(part);
     const children = list.map((item): Node => {
       if (!itemSchema) return ["li", {}, ["p", {}, ...partNodes(part, item)]];
-      const checked = propOf(isRecord(item) ? item : undefined, "checked");
+      const checked = own(isRecord(item) ? item : undefined, "checked");
       const blocks = toBlock(itemSchema, item).children;
       return typeof checked === "boolean" ? taskItem(checked, blocks) : ["li", {}, ...blocks];
     });
@@ -177,7 +170,7 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "array" && atom.schemas) {
     const { schemas } = atom;
     return list.map((item) => {
-      const name = propOf(isRecord(item) ? item : undefined, "block");
+      const name = own(isRecord(item) ? item : undefined, "block");
       const schema = schemas.find((one) => one.name === name);
       if (schema) return blockNode(toBlock(schema, item));
       throw new TypeError(
@@ -191,13 +184,13 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
   if (atom.type === "table") return [writeTable(atom, value)];
   if (atom.type === "code") {
     const record = isRecord(value) ? value : undefined;
-    const lang = propOf(record, "lang");
-    const meta = propOf(record, "meta");
+    const lang = own(record, "lang");
+    const meta = own(record, "meta");
     const attrs = {
       ...(typeof lang === "string" && lang !== "" && { language: lang }),
       ...(typeof meta === "string" && meta !== "" && { meta }),
     };
-    return [["pre", attrs, ["code", {}, String(propOf(record, "value"))]]];
+    return [["pre", attrs, ["code", {}, String(own(record, "value"))]]];
   }
   return [["p", {}, figureNode(atom.type, value)]];
 }
@@ -207,5 +200,5 @@ function figureNode(type: string, value: unknown): Node {
   const attrs = record
     ? Object.fromEntries(Object.entries(record).filter(([k]) => k !== "text"))
     : {};
-  return type === "image" ? ["img", attrs] : ["a", attrs, String(propOf(record, "text"))];
+  return type === "image" ? ["img", attrs] : ["a", attrs, String(own(record, "text"))];
 }

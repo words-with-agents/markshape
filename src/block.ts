@@ -1,9 +1,12 @@
 // `block`, `variant` and `frontmatter`: the schema of a whole component.
+import { richText } from "./atoms.ts";
+import { own } from "./attrs.ts";
 import {
   byFragment,
   sectionDepth,
   variantOptions,
   view,
+  type Action,
   type BlockFailed,
   type BlockOutput,
   type BlockSchema,
@@ -12,9 +15,7 @@ import {
   type Shape,
   type Variant,
 } from "./model.ts";
-import { richText } from "./atoms.ts";
 import { readBlock } from "./parse.ts";
-import type { Action } from "./model.ts";
 import type { StandardResult } from "./standard.ts";
 
 /**
@@ -82,7 +83,7 @@ function define<N extends string>(
       }
     }
     for (const key of sections ?? []) {
-      const fragment = fragments && Object.hasOwn(fragments, key) ? fragments[key] : undefined;
+      const fragment = own(fragments, key);
       const read = fragment && view(fragment).schema;
       if (!read) {
         throw new TypeError(

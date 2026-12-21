@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import { createOut, readerFlags, type Renderer } from "readerly";
 import { cannotRun, check, findFiles, loadConfig, type Loaded } from "./check.ts";
+import { plural } from "./issues.ts";
 import { markdown } from "./markdown.ts";
 import { prompt } from "./prompt.ts";
 import { REPORT_SCHEMA } from "./schema.ts";
@@ -20,11 +21,7 @@ Options:
 `;
 
 const PROMPT_SCHEMA = "markshape/prompt@1";
-
-const options = {
-  config: { type: "string" },
-  help: { type: "boolean", short: "h" },
-} as const;
+const options = { config: { type: "string" }, help: { type: "boolean", short: "h" } } as const;
 
 const json: Renderer = {
   render: ({ failure: failed, result, schema }) => ({
@@ -33,13 +30,9 @@ const json: Renderer = {
 };
 
 function instructions(config: Loaded, names: readonly string[]): string {
-  // A fence is written with its colons; a whole file or a section is plain Markdown.
   const all = [
     ...config.blocks.map((schema) => ({ schema, adapter: undefined })),
-    ...config.files.map(({ schema }) => ({
-      schema,
-      adapter: markdown({ name: schema.name }),
-    })),
+    ...config.files.map(({ schema }) => ({ schema, adapter: markdown({ name: schema.name }) })),
   ];
   const known = [...new Set(all.map(({ schema }) => schema.name))];
   const unknown = names.filter((name) => !known.includes(name));
@@ -79,7 +72,6 @@ export async function main(argv: readonly string[], version: string): Promise<nu
     return 0;
   }
   const command = parsed?.positionals[0] === "prompt" ? "prompt" : undefined;
-
   const out = createOut<object>({
     tool: "markshape",
     ...(command !== undefined && { command }),
@@ -89,7 +81,7 @@ export async function main(argv: readonly string[], version: string): Promise<nu
     renderers: { json },
   });
   try {
-    if (!parsed) {
+    if (parseError !== undefined || !parsed) {
       throw cannotRun(
         "usage",
         parseError instanceof Error ? parseError.message : String(parseError),
@@ -111,7 +103,7 @@ export async function main(argv: readonly string[], version: string): Promise<nu
       out.error({ code, message, file, ...(line !== undefined && { line }) });
     }
     return out.end({
-      summary: `in ${report.files} file${report.files === 1 ? "" : "s"}, ${report.blocks} block${report.blocks === 1 ? "" : "s"}`,
+      summary: `in ${plural(report.files, "file")}, ${plural(report.blocks, "block")}`,
     });
   } catch (error) {
     return out.fail(error);

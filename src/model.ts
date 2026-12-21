@@ -1,3 +1,4 @@
+import { own } from "./attrs.ts";
 // The types of a schema. A schema is a frozen plain object, so everything `safeParse`, `write`,
 // `prompt` and `toJsonSchema` need is a readable field of it.
 import { isStandardSchema, type StandardProps, type StandardSchemaV1 } from "./standard.ts";
@@ -388,6 +389,11 @@ export function byFragment(variant: Variant): boolean {
 }
 
 export function variantOptions(shape: Shape, key: string): readonly string[] {
-  const prop = shape.props && Object.hasOwn(shape.props, key) ? shape.props[key] : undefined;
+  const prop = own(shape.props, key);
   return prop && !isStandardSchema(prop) ? (view(prop).options ?? []) : [];
+}
+
+export function pipeLimit(atom: AtomView, type: string): number | undefined {
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  return actions.find((action) => action.type === type)?.value;
 }

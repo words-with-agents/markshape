@@ -1,5 +1,5 @@
 // Builds every message: the block the way a reader finds it, where in it, what is wrong, the fix.
-import { isRecord } from "./attrs.ts";
+import { isRecord, own } from "./attrs.ts";
 import { alertOf, blockOf, childrenOf, lineOf, plainText, typeOf } from "./nodes.ts";
 import type { Issue, IssueCode, Node } from "./types.ts";
 
@@ -22,24 +22,37 @@ export interface Place {
   readonly line?: number | undefined;
 }
 
-/** The line a node starts on: its own note, else the line of the fence an adapter read it from. */
-function lineAt(node: Node | undefined): number | undefined {
-  return node === undefined ? undefined : (lineOf(node) ?? blockOf(node)?.line);
-}
+const SEPARATOR_NAMES = {
+  ":": "colon",
+  ";": "semicolon",
+  ",": "comma",
+  "=": "equals sign",
+  "|": "bar",
+  "-": "dash",
+} satisfies Record<string, string>;
+
+const NODE_NAMES = {
+  heading: "heading",
+  paragraph: "paragraph",
+  list: "list",
+  table: "table",
+  code: "code block",
+  quote: "quote",
+  rule: "rule",
+  html: "HTML",
+  block: "block",
+} satisfies Record<string, string>;
+
+const lineAt = (node: Node | undefined): number | undefined =>
+  node === undefined ? undefined : (lineOf(node) ?? blockOf(node)?.line);
 
 /** The name a block is written with: the tag of a component, or the kind of an alert. */
-export function blockName(node: Node): string | undefined {
-  return alertOf(node) ?? (typeof node === "string" ? undefined : (node[0] ?? undefined));
-}
+export const blockName = (node: Node): string | undefined =>
+  alertOf(node) ?? (typeof node === "string" ? undefined : (node[0] ?? undefined));
 
 /** `inner` is the item or row the key names: its line is closer to the mistake than the fragment's. */
 export function at(place: Place, key: string | number, words: string, inner?: Node): Place {
-  return {
-    path: [...place.path, key],
-    words,
-    node: place.node,
-    line: lineAt(inner) ?? place.line,
-  };
+  return { path: [...place.path, key], words, node: place.node, line: lineAt(inner) ?? place.line };
 }
 
 export function issue(
@@ -54,28 +67,30 @@ export function issue(
   const label = context.label === undefined ? "" : ` ${quoted(context.label)}`;
   const where = place.words === "" ? "" : `, ${place.words}`;
   const line = place.line ?? lineAt(place.node) ?? context.line;
-  const said = [problem, fix].filter(Boolean).join(" ");
   return {
     code,
-    message: `${context.name}${label}${where}: ${said}`,
+    message: `${context.name}${label}${where}: ${[problem, fix].filter(Boolean).join(" ")}`,
     path: [...place.path],
     block: context.name,
-    ...(context.label === undefined ? {} : { label: context.label }),
+    ...(context.label !== undefined && { label: context.label }),
     where: place.words,
     problem,
-    ...(fix === undefined ? {} : { fix }),
-    ...(received === undefined ? {} : { received }),
-    ...(more.rule === undefined ? {} : { rule: more.rule }),
-    ...(more.node === undefined ? {} : { node: more.node }),
-    ...(context.file === undefined ? {} : { file: context.file }),
-    ...(line === undefined ? {} : { line }),
+    ...(fix !== undefined && { fix }),
+    ...(received !== undefined && { received }),
+    ...(more.rule !== undefined && { rule: more.rule }),
+    ...(more.node !== undefined && { node: more.node }),
+    ...(context.file !== undefined && { file: context.file }),
+    ...(line !== undefined && { line }),
   };
 }
 
 export function labelOf(children: readonly Node[], title: unknown): string | undefined {
   const heading = children.find((node) => typeOf(node) === "heading");
-  if (heading) return plainText(childrenOf(heading)).trim();
-  return typeof title === "string" ? title : undefined;
+  return heading
+    ? plainText(childrenOf(heading)).trim()
+    : typeof title === "string"
+      ? title
+      : undefined;
 }
 
 export function quoted(value: unknown): string {
@@ -92,20 +107,17 @@ export function quoted(value: unknown): string {
 export function kindOf(value: unknown): string | undefined {
   try {
     if (Array.isArray(value)) return "a list";
-    return isRecord(value) && !isDate(value) ? "an object" : undefined;
+    if (!isRecord(value)) return undefined;
+    try {
+      Date.prototype.getTime.call(value);
+      return undefined;
+    } catch {
+      // `getTime` throws on anything but a date, from this realm or another, as YAML's may be.
+      return "an object";
+    }
   } catch {
     // A revoked proxy: `quoted` names it.
     return undefined;
-  }
-}
-
-function isDate(value: unknown): boolean {
-  try {
-    Date.prototype.getTime.call(value);
-    return true;
-  } catch {
-    // `getTime` throws on anything but a date, from this realm or another, as YAML's may be.
-    return false;
   }
 }
 
@@ -132,7 +144,7 @@ export function nearest(value: unknown, options: readonly string[]): string | un
 }
 
 function distance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
     for (let j = 1; j <= b.length; j++) {
@@ -147,48 +159,24 @@ function distance(a: string, b: string): number {
   return row[b.length] ?? 0;
 }
 
-export function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
+export const plural = (count: number, word: string): string =>
+  `${count} ${word}${count === 1 ? "" : "s"}`;
 
-const SEPARATOR_NAMES = new Map([
-  [":", "colon"],
-  [";", "semicolon"],
-  [",", "comma"],
-  ["=", "equals sign"],
-  ["|", "bar"],
-  ["-", "dash"],
-]);
-
-export function separatorName(separator: string): string {
-  return SEPARATOR_NAMES.get(separator) ?? quoted(separator);
-}
-
-const NODE_NAMES = new Map([
-  ["heading", "heading"],
-  ["paragraph", "paragraph"],
-  ["list", "list"],
-  ["table", "table"],
-  ["code", "code block"],
-  ["quote", "quote"],
-  ["rule", "rule"],
-  ["html", "HTML"],
-  ["block", "block"],
-]);
+export const separatorName = (separator: string): string =>
+  own(SEPARATOR_NAMES, separator) ?? quoted(separator);
 
 /**
  * What an issue keeps of a node, so a consumer names it in its own words. A text has the tag
  * `#text` and a comment `#comment`, as no element has.
  */
 export function nodePart(node: Node): NonNullable<Issue["node"]> {
-  const tag = typeof node === "string" ? "#text" : (node[0] ?? "#comment");
-  return { type: typeOf(node), tag };
+  return { type: typeOf(node), tag: typeof node === "string" ? "#text" : (node[0] ?? "#comment") };
 }
 
 /** `the paragraph "Download the map before…"`, short enough to find in the file. */
 export function describeNode(node: Node): string {
   const type = typeOf(node);
-  const name = NODE_NAMES.get(type) ?? "text";
+  const name = own(NODE_NAMES, type) ?? "text";
   if (type === "block") return `the ${blockName(node) ?? ""} block`;
   if (type !== "heading" && type !== "paragraph") return `the ${name}`;
   const text = plainText(childrenOf(node)).trim();

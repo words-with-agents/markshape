@@ -3,9 +3,10 @@
 import {
   metaOf,
   nestedIn,
+  pipeLimit,
   shapesOf,
-  within,
   view,
+  within,
   type ActionView,
   type Atom,
   type AtomView,
@@ -34,7 +35,6 @@ export interface JsonSchema {
   contentMediaType?: string;
   minLength?: number;
   maxLength?: number;
-  /** What each item of an `array` prop is. */
   items?: JsonSchema;
   minItems?: number;
   maxItems?: number;
@@ -42,22 +42,19 @@ export interface JsonSchema {
   minimum?: number;
   maximum?: number;
   const?: unknown;
-  /** A `flag`: `true` or `false`, or what its schema reads. */
   anyOf?: JsonSchema[];
-  /** One schema per variant. */
   oneOf?: JsonSchema[];
-  /** The props of each nested block a fragment claims, by block name. */
   $defs?: Record<string, JsonSchema>;
 }
 
 export function toJsonSchema(schema: BlockSchema): JsonSchema {
-  const head = { $schema: "https://json-schema.org/draft/2020-12/schema", title: schema.name };
   const nested = new Map<string, JsonSchema>();
   collect(schema, nested);
   return {
-    ...head,
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    title: schema.name,
     ...bodySchema(schema),
-    ...(nested.size === 0 ? {} : { $defs: Object.fromEntries(nested) }),
+    ...(nested.size > 0 && { $defs: Object.fromEntries(nested) }),
   };
 }
 
@@ -70,17 +67,13 @@ function bodySchema(schema: BlockSchema): JsonSchema {
 /** A `meta` in JSON Schema: its three keywords, and every other key under `x-meta`. */
 export function labels({ title, description, examples, ...rest }: Meta): JsonSchema {
   return {
-    ...(title === undefined ? {} : { title }),
-    ...(description === undefined ? {} : { description }),
-    ...(examples === undefined ? {} : { examples }),
-    ...(Object.keys(rest).length === 0 ? {} : { "x-meta": rest }),
+    ...(title !== undefined && { title }),
+    ...(description !== undefined && { description }),
+    ...(examples !== undefined && { examples }),
+    ...(Object.keys(rest).length > 0 && { "x-meta": rest }),
   };
 }
 
-/**
- * The nested blocks and the blocks of list items under a schema, at any depth; a name is described
- * once. A block that holds itself is its own definition, so the walk ends there.
- */
 function collect(schema: BlockSchema, found: Map<string, JsonSchema>): void {
   for (const nested of nestedIn(schema)) {
     if (found.has(nested.name)) continue;
@@ -104,73 +97,50 @@ function shapeSchema(shape: Shape): JsonSchema {
 /** An `array` prop that is not written is an empty list, so only a `minLength` asks for it. */
 export function mustBeWritten(prop: Atom<Kind, unknown>): boolean {
   if (prop.optional) return false;
-  const { type, pipe = [] } = view(prop);
-  const actions: readonly ActionView[] = pipe;
-  return (
-    type !== "array" || actions.some((one) => one.type === "minLength" && (one.value ?? 0) > 0)
-  );
+  const atom = view(prop);
+  return atom.type !== "array" || (pipeLimit(atom, "minLength") ?? 0) > 0;
 }
 
 export function propSchema(prop: Prop | AtomView): JsonSchema {
-  const described = valueSchema(prop);
-  return isStandardSchema(prop) ? described : { ...described, ...labels(metaOf(view(prop))) };
+  if (isStandardSchema(prop)) return jsonSchemaOf(prop, "input") ?? {};
+  const atom = view(prop);
+  return {
+    ...valueSchema(atom),
+    ...(atom.fallback !== undefined && { default: atom.fallback }),
+    ...labels(metaOf(atom)),
+  };
 }
 
 /** The `minLength` and the `maxLength` of a list, as the two keywords of an array. */
 export function itemLimits(atom: AtomView): JsonSchema {
-  const actions: readonly ActionView[] = atom.pipe ?? [];
-  const limit = (type: string): number | undefined =>
-    actions.find((action) => action.type === type)?.value;
-  const min = limit("minLength");
-  const max = limit("maxLength");
+  const min = pipeLimit(atom, "minLength");
+  const max = pipeLimit(atom, "maxLength");
   return {
-    ...(min === undefined ? {} : { minItems: min }),
-    ...(max === undefined ? {} : { maxItems: max }),
+    ...(min !== undefined && { minItems: min }),
+    ...(max !== undefined && { maxItems: max }),
   };
 }
 
-function valueSchema(prop: Prop | AtomView): JsonSchema {
-  // Only the validator's own library can describe it: the value as it is written, and any value
-  // when the library gives no JSON Schema. It may use keywords `JsonSchema` does not list.
-  if (isStandardSchema(prop)) return jsonSchemaOf(prop, "input") ?? {};
-  const atom = view(prop);
-  if (atom.type === "flag" && atom.of) {
-    return {
-      anyOf: [{ type: "boolean" }, propSchema(atom.of)],
-      ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
-    };
-  }
-  if (atom.type === "bound") {
-    // What the binding gives, and `reference` for how it is written: as a path into the data.
-    return {
-      ...(atom.of ? propSchema(atom.of) : {}),
-      format: "reference",
-      ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
-    };
-  }
+function valueSchema(atom: AtomView): JsonSchema {
+  if (atom.type === "flag" && atom.of) return { anyOf: [{ type: "boolean" }, propSchema(atom.of)] };
+  if (atom.type === "bound") return { ...(atom.of && propSchema(atom.of)), format: "reference" };
   if (atom.type === "richText") return { type: "string", contentMediaType: "text/markdown" };
   if (atom.type === "array" && atom.item) {
-    return {
-      type: "array",
-      items: propSchema(atom.item),
-      ...itemLimits(atom),
-      ...(atom.fallback === undefined ? {} : { default: atom.fallback }),
-    };
+    return { type: "array", items: propSchema(atom.item), ...itemLimits(atom) };
   }
   const out: JsonSchema =
     atom.type === "picklist"
       ? { type: "string", enum: atom.options ?? [] }
       : { type: atom.type === "number" || atom.type === "boolean" ? atom.type : "string" };
-  for (const action of atom.pipe ?? []) {
-    const { type, value, regex }: ActionView = action;
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  for (const { type, value, regex } of actions) {
     if (type === "minLength" && value !== undefined) out.minLength = value;
-    if (type === "maxLength" && value !== undefined) out.maxLength = value;
-    if (type === "regex" && regex) out.pattern = regex.source;
-    if (type === "url") out.format = "uri-reference";
-    if (type === "integer") out.type = "integer";
-    if (type === "minValue" && value !== undefined) out.minimum = value;
-    if (type === "maxValue" && value !== undefined) out.maximum = value;
+    else if (type === "maxLength" && value !== undefined) out.maxLength = value;
+    else if (type === "regex" && regex) out.pattern = regex.source;
+    else if (type === "url") out.format = "uri-reference";
+    else if (type === "integer") out.type = "integer";
+    else if (type === "minValue" && value !== undefined) out.minimum = value;
+    else if (type === "maxValue" && value !== undefined) out.maximum = value;
   }
-  if (atom.fallback !== undefined) out.default = atom.fallback;
   return out;
 }

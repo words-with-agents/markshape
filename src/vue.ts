@@ -2,30 +2,22 @@
 // component of a block.
 import { defineComponent, h } from "vue";
 import type { Component, DefineSetupFnComponent, PropType, VNodeChild } from "vue";
-import { draw, own } from "./draw.ts";
-import type { Drawn } from "./draw.ts";
-import { shapesOf, view } from "./model.ts";
-import type { AtomView, BlockSchema, InferOutput } from "./model.ts";
+import { own } from "./attrs.ts";
+import { draw, type Drawn } from "./draw.ts";
+import { shapesOf, view, type AtomView, type BlockSchema, type InferOutput } from "./model.ts";
 import { isStandardSchema, jsonSchemaOf } from "./standard.ts";
 import type { Nodes as NodeList, RichText } from "./types.ts";
 
 export type { Node, RichText } from "./types.ts";
-/** A list of nodes, as in `markshape`. The component of the same name renders one. */
 export type Nodes = NodeList;
 
-/** The props of the component that renders a block: its output, without the key a `richText()` fragment filled, which is the default slot. */
 export type Props<T> = {
   [K in keyof T as [NonNullable<T[K]>] extends [RichText] ? never : K]: T[K];
 };
 
-// A block with variants has one output per shape, so a key is looked up in each.
 type Keys<T> = T extends unknown ? keyof T : never;
 type Value<T, K> = T extends unknown ? (K extends keyof T ? T[K] : undefined) : never;
 
-/**
- * What `propsOf` returns, as `defineProps` reads it. A prop with a default is `required` here: the
- * output type does not tell the two apart, and the component always gets a value for both.
- */
 export type PropOptions<T> = {
   [
     K in Keys<T> as [NonNullable<Value<T, K>>] extends [RichText] ? never : K
@@ -34,7 +26,7 @@ export type PropOptions<T> = {
     : { type: PropType<Value<T, K>>; required: true };
 };
 
-const ATOM_TYPES: Record<string, PropType<unknown>> = {
+const ATOM_TYPES = {
   string: String,
   picklist: String,
   text: String,
@@ -44,36 +36,28 @@ const ATOM_TYPES: Record<string, PropType<unknown>> = {
   list: Array,
   array: Array,
   quote: Array,
-};
+} satisfies Record<string, PropType<unknown>>;
 
-const JSON_TYPES: Record<string, PropType<unknown>> = {
+const JSON_TYPES = {
   string: String,
   number: Number,
   integer: Number,
   boolean: Boolean,
   array: Array,
   object: Object,
-};
+} satisfies Record<string, PropType<unknown>>;
 
 function runtimeType(atom: AtomView): PropType<unknown> | null {
   if (atom.type === "bound") return atom.of ? runtimeType(view(atom.of)) : null;
-  if (atom.part && (atom.type === "heading" || atom.type === "paragraph")) {
+  if (atom.part && (atom.type === "heading" || atom.type === "paragraph"))
     return runtimeType(view(atom.part));
-  }
-  if (atom.type === "flag") {
-    // SAFETY: Vue takes a list of constructors, and a flag is `true` or what its schema reads.
+  // SAFETY: Vue takes a list of constructors, and a flag is `true` or what its schema reads.
+  if (atom.type === "flag")
     return [Boolean, atom.of ? runtimeType(view(atom.of)) : String] as PropType<unknown>;
-  }
   if (atom.type === "table") return atom.rest ? Object : Array;
-  return Object.hasOwn(ATOM_TYPES, atom.type) ? (ATOM_TYPES[atom.type] ?? Object) : Object;
+  return own(ATOM_TYPES, atom.type) ?? Object;
 }
 
-/**
- * The props of a block for `defineProps(propsOf(TrailCard))`, which is how a single-file component
- * gets them from the schema: its compiler cannot read `defineProps<Trail>()`, since it resolves no
- * inferred type. Every prop and fragment is a prop, with the fallback of an optional one as its
- * default. The key a `richText()` fragment fills is left out, because that content is the default slot.
- */
 export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutput<S>> {
   const shapes = shapesOf(schema);
   const options: Record<string, object> = {};
@@ -83,14 +67,14 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
       if (isStandardSchema(prop)) {
         const type = jsonSchemaOf(prop, "output")?.type;
         options[name] = {
-          type:
-            typeof type === "string" && Object.hasOwn(JSON_TYPES, type) ? JSON_TYPES[type] : null,
+          type: typeof type === "string" ? (own(JSON_TYPES, type) ?? null) : null,
         };
       } else if (prop.type !== "richText" || !Object.hasOwn(fragments, name)) {
         const atom = view(prop);
         const { fallback, optional } = atom;
         options[name] = {
           type: runtimeType(atom),
+          // A key of one variant is not there in another.
           required: !optional && shapes.length === 1,
           // Vue takes a list or an object as a default only from a function.
           ...(fallback !== undefined && {
@@ -106,19 +90,16 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
 
 export interface NodesProps {
   of: NodeList;
-  /** The component of each block that can sit inside the nodes, by block name. */
   components?: Record<string, Component>;
 }
 
 function render(drawn: Drawn[], components: Record<string, Component>): VNodeChild[] {
   return drawn.map((one) => {
     if (typeof one === "string") return one;
-    if (!("block" in one)) {
+    if (!("block" in one))
       return h(one.tag, one.attrs, one.children && render(one.children, components));
-    }
     const component = own(components, one.block);
     const children = (): VNodeChild[] => render(one.children, components);
-    // A block nobody registered a component for still shows its content.
     return component ? h(component, one.props, { default: children }) : children();
   });
 }

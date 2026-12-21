@@ -3,7 +3,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parse, stringify as stringifyYaml } from "yaml";
-import { defined, isRecord } from "./attrs.ts";
+import { own, defined, isRecord } from "./attrs.ts";
 import { richProps, type BlockSchema } from "./model.ts";
 import { childrenOf, linesIn, taskItem, withoutNotes } from "./nodes.ts";
 import { stringifyPlain } from "./stringify.ts";
@@ -31,14 +31,14 @@ export interface MarkdownAdapter extends Adapter {
 const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n?/i;
 const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
-const SIMPLE_TAGS: Record<string, string> = {
+const SIMPLE_TAGS = {
   paragraph: "p",
   strong: "strong",
   emphasis: "em",
   delete: "del",
   thematicBreak: "hr",
   break: "br",
-};
+} satisfies Record<string, string>;
 
 // mdast-util-gfm post-transforms link escaped URLs; keep only syntax-level autolinks.
 const mdastExtensions = gfmFromMarkdown().map((ext) => ({ ...ext, transforms: [] }));
@@ -117,7 +117,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
   const walk = (parent: Parent): Node[] =>
     parent.children.flatMap((node): Node[] => {
       const kids = (): Node[] => ("children" in node ? walk(node) : []);
-      const simple = Object.hasOwn(SIMPLE_TAGS, node.type) ? SIMPLE_TAGS[node.type] : undefined;
+      const simple = own(SIMPLE_TAGS, node.type);
       if (simple) return [el(node, simple, {}, ...kids())];
 
       switch (node.type) {

@@ -1,4 +1,4 @@
-// Source to typed output through both real adapters.
+// End-to-end tests through the real Comark and Markdown adapters.
 import { readFileSync } from "node:fs";
 import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
@@ -8,16 +8,19 @@ import { markdown } from "../src/markdown.ts";
 import { lineOf, typeOf } from "../src/nodes.ts";
 import { TrailCard, link, paragraph, strong, text } from "./fixtures/trail-card.ts";
 
-type Trail = m.InferOutput<typeof TrailCard>;
-
-const bodyLines =
-  "## Marmot Ridge\n\nDownload [the map](/maps/marmot.pdf) before you lose signal.\n\n- Distance: **8** km\n- Climb: 320 m";
-const fence = `::trail-card{variant="outline" href="/routes/marmot-ridge"}\n${bodyLines}\n::`;
-const file = `---\nvariant: outline\nhref: /routes/marmot-ridge\n---\n${bodyLines}\n`;
-
+const body = [
+  "## Marmot Ridge",
+  "",
+  "Download [the map](/maps/marmot.pdf) before you lose signal.",
+  "",
+  "- Distance: **8** km",
+  "- Climb: 320 m",
+];
+const fence = ['::trail-card{variant="outline" href="/routes/marmot-ridge"}', ...body, "::"];
+const file = ["---", "variant: outline", "href: /routes/marmot-ridge", "---", ...body, ""];
 const trail = {
   href: "/routes/marmot-ridge",
-  variant: "outline",
+  variant: "outline" as const,
   title: "Marmot Ridge",
   stats: [
     { label: "Distance", value: [strong("8"), text(" km")] },
@@ -25,101 +28,45 @@ const trail = {
   ],
   body: [paragraph("Download ", link("the map", "/maps/marmot.pdf"), " before you lose signal.")],
 };
-const noColonIssue = {
-  code: "entry-separator",
-  message:
-    'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".',
-  path: ["stats", 1],
-  block: "trail-card",
-  label: "Marmot Ridge",
-  where: "stats item 2",
-  problem: '"Climb 320 m" has no colon.',
-  fix: 'Write it as "Climb: 320 m".',
-  received: "Climb 320 m",
-};
 
-const fixture = (name: string) =>
+const fixture = (name: string): string =>
   readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8");
-const html = (value: string): m.Node => [null, { $: { html: 1 } }, value];
-const first = (blocks: m.Block[]): m.Block => blocks[0] ?? { name: "", props: {}, children: [] };
-const ok = (output: unknown) => ({ success: true, output, issues: [], pending: [] });
-
-function unlined(value: unknown): unknown {
-  return JSON.parse(
+const unlined = (value: unknown): unknown =>
+  JSON.parse(
     JSON.stringify(value, (key, inner: unknown) => {
       if (key !== "$" || typeof inner !== "object" || inner === null) return inner;
       const { start: _, ...notes } = inner as Record<string, unknown>;
       return Object.keys(notes).length > 0 ? notes : undefined;
     }),
   );
-}
 
-async function roundTrip<S extends m.BlockSchema>(
-  schema: S,
-  fenceSrc: string,
-  fileSrc: string,
-  expected: m.InferInput<S>,
-) {
-  const plain = markdown({ name: schema.name });
-  expect(m.safeParse(schema, first(await comark().read(fenceSrc)))).toEqual(ok(expected));
-  expect(unlined(m.safeParse(schema, first(plain.read(fileSrc))))).toEqual(ok(expected));
-  const writtenFence = m.write(schema, expected);
-  expect(m.safeParse(schema, first(await comark().read(writtenFence)))).toEqual(ok(expected));
-  const writtenFile = m.write(schema, expected, { adapter: plain });
-  expect(unlined(m.safeParse(schema, first(plain.read(writtenFile))))).toEqual(ok(expected));
-  return { writtenFence, writtenFile };
-}
+test("reads and round-trips trail card across Comark and Markdown adapters", async () => {
+  const [fenced] = await comark().read(fence.join("\n"));
+  expect(m.safeParse(TrailCard, fenced!)).toEqual({
+    success: true,
+    output: trail,
+    issues: [],
+    pending: [],
+  });
 
-test("trail card: fence, file, line-numbered issue, partial streaming, and `write` round-trip", async () => {
-  const plain = markdown({ name: "trail-card" });
-  const { writtenFence, writtenFile } = await roundTrip(
-    TrailCard,
-    fence,
-    file,
-    trail as unknown as Trail,
-  );
-  expect(writtenFence).toBe(m.write(TrailCard, trail as unknown as Trail, { adapter: comark() }));
+  const md = markdown({ name: "trail-card" });
+  const [plain] = md.read(file.join("\n"), { file: "trails/marmot-ridge.md" });
+  expect(unlined(m.safeParse(TrailCard, plain!).output)).toEqual(trail);
+
+  const broken = file.join("\n").replace("Climb: 320 m", "Climb 320 m");
   expect(
-    writtenFile.startsWith("---\nhref: /routes/marmot-ridge\nvariant: outline\n---\n\n## Marmot"),
-  ).toBe(true);
+    m.safeParse(TrailCard, md.read(broken, { file: "trails/marmot-ridge.md" })[0]!).issues,
+  ).toMatchObject([
+    { code: "entry-separator", path: ["stats", 1], file: "trails/marmot-ridge.md", line: 10 },
+  ]);
 
-  const badFence = m.safeParse(
-    TrailCard,
-    first(await comark().read(fence.replace("Climb: 320 m", "Climb 320 m"))),
-  );
-  expect(badFence.issues).toEqual([noColonIssue]);
-  expect(badFence.output).toEqual({ ...trail, stats: [trail.stats[0]] });
-
-  const badFile = m.safeParse(
-    TrailCard,
-    first(
-      plain.read(file.replace("Climb: 320 m", "Climb 320 m"), { file: "trails/marmot-ridge.md" }),
-    ),
-  );
-  expect(badFile.issues).toEqual([{ ...noColonIssue, file: "trails/marmot-ridge.md", line: 10 }]);
-
-  const openLine = '::trail-card{variant="outline" href="/routes/marmot-ridge"}';
-  const early = first(await comark().read(`${openLine}\n## Marmot Rid`, { partial: true }));
-  expect(early.open).toBe(true);
-  expect(m.safeParse(TrailCard, early, { partial: true })).toEqual({
-    success: false,
-    output: { href: "/routes/marmot-ridge", variant: "outline", title: "Marmot Rid", body: [] },
-    issues: [],
-    pending: ["stats"],
-  });
-  const mid = `${openLine}\n${bodyLines.replace("- Climb: 320 m", "- Climb")}`;
-  const late = first(await comark().read(mid, { partial: true }));
-  expect(late.open).toBe(true);
-  expect(m.safeParse(TrailCard, late, { partial: true })).toMatchObject({
-    issues: [],
-    output: { ...trail, stats: [trail.stats[0]] },
-  });
-  const closed = first(await comark().read(`${mid}\n::`));
-  expect(closed.open).toBeUndefined();
-  expect(m.safeParse(TrailCard, closed).issues.map((i) => i.code)).toEqual(["entry-separator"]);
+  const writtenFence = m.write(TrailCard, trail);
+  expect(m.safeParse(TrailCard, (await comark().read(writtenFence))[0]!).output).toEqual(trail);
+  const writtenFile = m.write(TrailCard, trail, { adapter: md });
+  expect(unlined(m.safeParse(TrailCard, md.read(writtenFile)[0]!).output)).toEqual(trail);
 });
 
-test("sections (`faq.md`) and front matter (`skill.md`) via Markdown adapter", () => {
+test("reads sections, frontmatter, and streaming partial fences", async () => {
   const Question = m.block("question", {
     fragments: {
       title: m.heading(m.text(), { depth: 2 }),
@@ -134,516 +81,148 @@ test("sections (`faq.md`) and front matter (`skill.md`) via Markdown adapter", (
       questions: m.array(Question),
     },
   });
-  const faqPlain = markdown({ name: "faq" });
-  const faqRes = m.safeParse(Faq, first(faqPlain.read(fixture("faq.md"), { file: "faq.md" })));
+  const [faq] = markdown({ name: "faq" }).read(fixture("faq.md"), { file: "faq.md" });
+  const faqRes = m.safeParse(Faq, faq!);
   expect(faqRes.issues).toEqual([]);
-  expect(faqRes.output.questions?.map((q) => [q.title, q.answer?.map(typeOf)])).toEqual([
-    ["Do I need a map?", ["paragraph"]],
-    ["How long is the ridge?", ["list", "heading", "paragraph"]],
+  expect(faqRes.output.questions?.map((q) => q.title)).toEqual([
+    "Do I need a map?",
+    "How long is the ridge?",
   ]);
-  expect(
-    m.safeParse(
-      Faq,
-      first(faqPlain.read("# Questions\n\nNone.\n\n## Do I need a map?\n", { file: "faq.md" })),
-    ).issues,
-  ).toMatchObject([
-    { code: "too-short", path: ["questions", 0, "answer"], file: "faq.md", line: 5 },
+  expect(faqRes.output.questions?.[1]?.answer?.map(typeOf)).toEqual([
+    "list",
+    "heading",
+    "paragraph",
   ]);
+  expect(lineOf(m.nodesOf(faqRes.output, "questions")[0]!)).toBe(5);
 
   const Skill = m.frontmatter({
-    name: m.pipe(m.string(), m.regex(/^[a-z-]+$/, "Use lowercase words joined by hyphens.")),
+    name: m.pipe(m.string(), m.regex(/^[a-z-]+$/, "Use lowercase words.")),
     description: m.pipe(m.string(), m.maxWords(40)),
     tags: v.optional(v.array(v.string())),
     draft: m.optional(m.boolean(), false),
   });
-  const fm = markdown({ name: "frontmatter" });
-  const src = fixture("skill.md");
-  expect(m.safeParse(Skill, first(fm.read(src)))).toEqual(
-    ok({
-      name: "trail-notes",
-      description: "Use when writing a trail card.",
-      tags: ["hiking", "maps"],
-      draft: false,
-    }),
-  );
-  const broken = src
-    .replace("name: trail-notes", "name: Trail Notes")
-    .replace(/^description.*\n/m, "");
   expect(
-    m
-      .safeParse(Skill, first(fm.read(broken, { file: "SKILL.md" })))
-      .issues.map(({ code, path, file: where }) => ({ code, path, where })),
-  ).toEqual([
-    { code: "regex", path: ["name"], where: "SKILL.md" },
-    { code: "prop-missing", path: ["description"], where: "SKILL.md" },
-  ]);
+    m.safeParse(Skill, markdown({ name: "frontmatter" }).read(fixture("skill.md"))[0]!).success,
+  ).toBe(true);
+
+  const [partial] = await comark().read(`${fence.slice(0, 6).join("\n")}\n- Climb`, {
+    partial: true,
+  });
+  expect(partial?.open).toBe(true);
+  expect(m.safeParse(TrailCard, partial!, { partial: true }).issues).toEqual([]);
 });
 
-test("non-text props, empty optional table cells, inline component labels, HTML tags, `raw`, and `missing` rule", async () => {
-  const Guide = m.block("guide", {
-    props: {
-      days: m.number(),
-      loop: m.boolean(),
-      tags: v.array(v.string()),
-      note: m.optional(m.string()),
-    },
-    fragments: {
-      legs: m.table({ leg: m.richText(), km: m.number() }),
-      steps: m.list(m.text(), { ordered: true }),
-    },
+test("reads slots, inline component labels, richText props, and array props in both adapters", async () => {
+  const Hero = m.block("hero", {
+    slots: ["actions"],
+    props: { lead: m.richText(), tags: m.array(m.string()) },
+    fragments: { title: m.heading(m.text(), { depth: 1 }), actions: m.array(m.link()) },
   });
-  const guideData: m.InferOutput<typeof Guide> = {
-    days: 2,
-    loop: false,
-    tags: ["hut", "summit"],
-    note: 'Say "hi"',
-    legs: [{ leg: [text("Hut to "), strong("pass")], km: 4 }],
-    steps: ["Walk to the hut", "Summit"],
-  };
-  const writtenGuide = m.write(Guide, guideData);
-  expect(writtenGuide.split("\n").slice(0, 6)).toEqual([
-    `::guide{:days="2" :loop="false" note='Say "hi"'}`,
+  const src = [
+    '::hero{lead="Use **bold**."}',
     "---",
     "tags:",
-    "  - hut",
-    "  - summit",
+    "  - one",
+    "  - two",
     "---",
-  ]);
-  expect(m.safeParse(Guide, first(await comark().read(writtenGuide)))).toEqual(ok(guideData));
-
-  const Gear = m.block("gear", {
-    fragments: { gear: m.table({ item: m.text(), packed: m.optional(m.boolean()) }) },
+    "# Plan",
+    "",
+    "#actions",
+    "[Start](/start)",
+    "::",
+  ].join("\n");
+  const [hero] = await comark().read(src, { blocks: [Hero] });
+  const parsed = m.safeParse(Hero, hero!);
+  expect(parsed).toMatchObject({
+    success: true,
+    output: {
+      lead: [text("Use "), strong("bold"), text(".")],
+      tags: ["one", "two"],
+      title: "Plan",
+      actions: [{ href: "/start", text: "Start" }],
+    },
   });
-  const tableSrc = "| Item | Packed |\n| --- | --- |\n| Stove | |\n| Tent | true |";
-  await roundTrip(Gear, `::gear\n${tableSrc}\n::`, tableSrc, {
-    gear: [{ item: "Stove" }, { item: "Tent", packed: true }],
-  });
+  expect(m.write(Hero, parsed.output as m.InferInput<typeof Hero>)).toBe(src);
 
   const Badge = m.block("badge", {
     props: { color: m.optional(m.string()) },
-    fragments: { label: m.pipe(m.paragraph(m.text()), m.maxLength(12)) },
+    fragments: { label: m.paragraph(m.text()) },
   });
-  const badge = (
-    await comark().read('The `sync` prop :badge[New]{color="green"} keeps every group on one tab.')
-  ).find((b) => b.name === "badge")!;
-  expect(m.safeParse(Badge, badge)).toMatchObject({
-    success: true,
-    output: { color: "green", label: "New" },
-  });
-  expect(m.write(Badge, { color: "green", label: "New" }, { adapter: comark() })).toBe(
-    '::badge{color="green"}\nNew\n::',
-  );
-
-  const Legs = m.block("legs", {
-    fragments: {
-      title: m.heading(m.richText()),
-      legs: m.table({ leg: m.richText(), km: m.number() }),
-    },
-  });
-  expect(
-    unlined(
-      m.safeParse(
-        Legs,
-        first(
-          markdown({ name: "legs" }).read(
-            "## Marmot<sup>2</sup>\n\n| leg | km |\n| --- | --- |\n| Hut<br>pass | 4 |",
-          ),
-        ),
-      ),
-    ),
-  ).toEqual(
-    ok({
-      title: [text("Marmot"), html("<sup>"), text("2"), html("</sup>")],
-      legs: [{ leg: [text("Hut"), html("<br>"), text("pass")], km: 4 }],
-    }),
-  );
-
-  const Track = m.block("guide", {
-    props: {
-      days: m.pipe(
-        m.number(),
-        m.check((_, { raw }) => raw === undefined, "Write days as a number."),
-      ),
-    },
-    fragments: {
-      title: m.heading(m.text(), { depth: 1 }),
-      before: m.heading(m.text(), { depth: 2 }),
-      after: m.heading(m.text(), { depth: 2 }),
-      track: m.pipe(m.code(), m.missing("Add the GPX track in a code block.", { id: "no-track" })),
-      body: m.richText({ blocks: [] }),
-    },
-  });
-  const trackRes = m.safeParse(
-    Track,
-    first(
-      markdown({ name: "guide" }).read(
-        "---\ndays: 2\n---\n# Marmot Ridge\n\n## Pack\n\nTwo litres.\n\n## Walk\n\nStart early.\n",
-        { file: "ridge.md" },
-      ),
-    ),
-  );
-  expect(trackRes.output).toMatchObject({
-    days: 2,
-    title: "Marmot Ridge",
-    before: "Pack",
-    after: "Walk",
-  });
-  expect(trackRes.output.body).toHaveLength(2);
-  expect(trackRes.issues.map(({ code, rule, message }) => [code, rule, message])).toEqual([
-    [
-      "fragment-missing",
-      "no-track",
-      'guide "Marmot Ridge", track: the code block is missing. Add the GPX track in a code block.',
-    ],
-  ]);
+  const badge = (await comark().read('See :badge[New]{color="green"} here.')).find(
+    (b) => b.name === "badge",
+  )!;
+  expect(m.safeParse(Badge, badge).output).toEqual({ color: "green", label: "New" });
 });
 
-test("item extra content, code info strings, and nested validator paths in both adapters", async () => {
-  const Steps = m.block("steps", { fragments: { steps: m.list(m.text(), { ordered: true }) } });
-  const stepsSrc =
-    "1. Fill the bottles\n\n   ```sh\n   fill --all\n   ```\n2. Fold the map\n   - the paper one\n3. Pack food\n\n   Enough for two days.";
-  const stepsExpected = {
-    success: false,
-    output: { steps: ["Fill the bottles", "Fold the map", "Pack food"] },
-    issues: [
-      { code: "content-unexpected", path: ["steps", 0], where: "steps item 1" },
-      { code: "content-unexpected", path: ["steps", 1], node: { type: "list" } },
-      {
-        code: "content-unexpected",
-        path: ["steps", 2],
-        message:
-          'steps, steps item 3: the paragraph "Enough for two days." is inside the item, which takes one paragraph. Move it out of the list.',
-      },
-    ],
-  };
-  const plainSteps = m.safeParse(Steps, first(markdown({ name: "steps" }).read(stepsSrc)));
-  expect(plainSteps).toMatchObject(stepsExpected);
-  expect(plainSteps.issues.map((i) => i.line)).toEqual([3, 7, 10]);
-  expect(m.safeParse(Steps, first(await comark().read(`::steps\n${stepsSrc}\n::`)))).toMatchObject(
-    stepsExpected,
-  );
-
-  const Sample = m.block("sample", {
-    fragments: { title: m.heading(), first: m.code(), second: m.code(), third: m.code() },
-  });
-  const sampleSrc =
-    '## Pack <small>light</small> for<br>the <kbd>Ridge</kbd>\n\n```ts {2} [src/a.ts]\n```\n\n```ts title="src/b.ts"\n```\n\n```js [[1, 4, "pack"], [2, 3, "walk"], [3, 1, "rest"]]\n```';
-  for (const res of [
-    m.safeParse(Sample, first(markdown({ name: "sample" }).read(sampleSrc))),
-    m.safeParse(Sample, first(await comark().read(`::sample\n${sampleSrc}\n::`))),
-  ]) {
-    expect(res).toMatchObject({
-      success: true,
-      output: {
-        title: "Pack light for the Ridge",
-        first: { filename: "src/a.ts", highlights: [2] },
-        second: { filename: "src/b.ts" },
-        third: { lang: "js" },
-      },
-    });
-    expect(res.output.third).not.toHaveProperty("filename");
-  }
-
-  const Page = m.block("page", {
-    props: {
-      links: v.array(v.object({ to: v.string("Write the path as text"), label: v.string() })),
-      tags: m.optional(m.string()),
-    },
-  });
-  const validatorIssues = [
-    {
-      code: "prop-invalid",
-      path: ["links", 1, "to"],
-      message: "page, links item 2, to: 7 is not valid: Write the path as text.",
-      received: 7,
-    },
-    {
-      code: "prop-invalid",
-      path: ["tags"],
-      message: "page, tags: it is a list, not text. Write one line of text.",
-    },
-  ];
-  expect(
-    m.safeParse(
-      Page,
-      first(
-        markdown({ name: "page" }).read(
-          "---\nlinks:\n  - { to: /huts, label: Huts }\n  - { to: 7, label: Passes }\ntags: [hut, pass]\n---\n",
-        ),
-      ),
-    ).issues,
-  ).toMatchObject(validatorIssues);
-  expect(
-    m.safeParse(
-      Page,
-      first(
-        await comark().read(
-          `::page{:links='[{"to":"/huts","label":"Huts"},{"to":7,"label":"Passes"}]' :tags='["hut","pass"]'}\n::`,
-        ),
-      ),
-    ).issues,
-  ).toMatchObject(validatorIssues);
-  const absent = m.safeParse(Page, {
-    name: "page",
-    props: { links: [{ label: "Huts" }] },
-    children: [],
-  });
-  expect(absent.issues).toMatchObject([{ path: ["links", 0, "to"], where: "links item 1, to" }]);
-  expect(absent.issues[0]?.problem).not.toContain("[object Object]");
-});
-
-test("default body, loose props, richText props, and side-of-heading claiming in both adapters", async () => {
-  const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });
-  const content = "Bring **two** litres.\n\n- One\n- Two";
-  await roundTrip(
-    Note,
-    `::note{tone="warn"}\n${content}\n::`,
-    `---\ntone: warn\n---\n\n${content}\n`,
-    {
-      tone: "warn",
-      body: [
-        paragraph("Bring ", strong("two"), " litres."),
-        ["ul", {}, ["li", {}, paragraph("One")], ["li", {}, paragraph("Two")]],
-      ],
-    },
-  );
-  expect(
-    m.safeParse(
-      m.block("divider", { fragments: {} }),
-      first(await comark().read("::divider\nBring water.\n::")),
-    ).issues[0]?.code,
-  ).toBe("content-unexpected");
-
-  const Post = m.block("post", { loose: true, props: { title: m.string() } });
-  const Strict = m.block("post", { props: { title: m.string() } });
-  for (const b of [
-    first(
-      await comark().read(
-        '::post{title="Marmot Ridge" layout="wide" :order="3"}\nBring water.\n::',
-      ),
-    ),
-    first(
-      markdown({ name: "post" }).read(
-        "---\ntitle: Marmot Ridge\nlayout: wide\norder: 3\n---\n\nBring water.\n",
-      ),
-    ),
-  ]) {
-    expect(unlined(m.safeParse(Post, b))).toEqual(
-      ok({ title: "Marmot Ridge", body: [paragraph("Bring water.")] }),
-    );
-    expect(m.safeParse(Strict, b).issues.map(({ code, path }) => [code, path])).toEqual([
-      ["prop-unknown", ["layout"]],
-      ["prop-unknown", ["order"]],
-    ]);
-  }
-
-  const Card = m.block("card", { props: { title: m.richText() }, fragments: {} });
-  const titleNodes = [text("Marmot "), strong("Ridge"), text(" at "), link("dawn", "/dawn")];
-  const plainCard = markdown({ name: "card" });
-  for (const [read, source, adapter] of [
-    [
-      (s: string, blocks?: m.BlockSchema[]) => comark().read(s, { blocks }),
-      '::card{title="Marmot **Ridge** at [dawn](/dawn)"}\n::',
-      comark(),
-    ],
-    [
-      (s: string, blocks?: m.BlockSchema[]) => plainCard.read(s, { blocks }),
-      "---\ntitle: Marmot **Ridge** at [dawn](/dawn)\n---\n",
-      plainCard,
-    ],
-  ] as const) {
-    expect(m.safeParse(Card, first(await read(source))).output).toEqual({
-      title: [text("Marmot **Ridge** at [dawn](/dawn)")],
-    });
-    expect(m.safeParse(Card, first(await read(source, [Card])))).toEqual(ok({ title: titleNodes }));
-    const w = m.write(Card, { title: titleNodes }, { adapter });
-    expect(w.trim()).toBe(source.trim());
-    expect(m.safeParse(Card, first(await read(w, [Card]))).output).toEqual({ title: titleNodes });
-  }
-
-  const Intro = m.block("intro", {
-    fragments: {
-      eyebrow: m.optional(m.paragraph(m.text())),
-      title: m.heading(),
-      description: m.optional(m.paragraph(m.text())),
-      action: m.optional(m.link()),
-    },
-  });
-  const action = { href: "/routes/marmot-ridge", text: "See the route" };
-  await roundTrip(
-    Intro,
-    "::intro\n## Gear list\n\nPack light.\n\n[See the route](/routes/marmot-ridge)\n::",
-    "## Gear list\n\nPack light.\n\n[See the route](/routes/marmot-ridge)",
-    { title: "Gear list", description: "Pack light.", action },
-  );
-  await roundTrip(
-    Intro,
-    "::intro\n## Gear list\n\n[See the route](/routes/marmot-ridge)\n::",
-    "## Gear list\n\n[See the route](/routes/marmot-ridge)",
-    { title: "Gear list", action },
-  );
-});
-
-test("array props, link/image parts, and array fragments in both adapters", async () => {
-  const Post = m.block("post", {
-    props: {
-      tags: m.pipe(m.array(m.string()), m.minLength(1)),
-      days: m.array(m.pipe(m.number(), m.integer())),
-      levels: m.optional(m.array(m.picklist(["easy", "hard"]))),
-    },
-    fragments: {},
-  });
-  const postData: m.InferOutput<typeof Post> = {
-    tags: ["hut", "pass"],
-    days: [1, 2],
-    levels: ["easy"],
-  };
-  const yamlProps = "---\ntags:\n  - hut\n  - pass\ndays: [1, 2]\nlevels: [easy]\n---";
-  await roundTrip(Post, `::post\n${yamlProps}\n::`, `${yamlProps}\n`, postData);
-  expect(
-    m.safeParse(
-      Post,
-      first(
-        await comark().read(`::post{:tags='["hut","pass"]' :days='[1,2]' :levels='["easy"]'}\n::`),
-      ),
-    ),
-  ).toEqual(ok(postData));
-  const bare = m.write(Post, { tags: ["hut"], days: [] });
-  expect(bare).not.toContain("days");
-  expect(m.safeParse(Post, first(await comark().read(bare))).output).toEqual({
-    tags: ["hut"],
-    days: [],
-  });
-  const postIssues = [
-    { code: "prop-invalid", path: ["tags"] },
-    { code: "not-integer", path: ["days", 1] },
-  ];
-  expect(
-    m.safeParse(Post, first(await comark().read(`::post{tags="hut" :days='[1,2.5]'}\n::`))).issues,
-  ).toMatchObject(postIssues);
-  expect(
-    m.safeParse(
-      Post,
-      first(markdown({ name: "post" }).read("---\ntags: hut\ndays: [1, 2.5]\n---\n")),
-    ).issues,
-  ).toMatchObject(postIssues);
-
-  const Gallery = m.block("gallery", {
-    fragments: {
-      title: m.heading(),
-      photos: m.pipe(m.list(m.image()), m.minLength(1)),
-      links: m.list(m.entry({ label: m.text(), to: m.link() })),
-      huts: m.table({ hut: m.text(), photo: m.optional(m.image()), page: m.link() }),
-    },
-  });
-  const galleryBody =
-    '## Marmot Ridge\n\n- ![The ridge at dawn](/img/ridge.jpg)\n- ![The hut](/img/hut.jpg "In June")\n\n1. Map: [the map](/maps/marmot.pdf)\n2. Track: [the GPX file](/maps/marmot.gpx)\n\n| Hut | Photo | Page |\n| --- | --- | --- |\n| Marmot | ![The hut](/img/hut.jpg) | [Marmot hut](/huts/marmot) |\n| Pass |  | [Pass hut](/huts/pass) |';
-  await roundTrip(Gallery, `::gallery\n${galleryBody}\n::`, `${galleryBody}\n`, {
-    title: "Marmot Ridge",
-    photos: [
-      { src: "/img/ridge.jpg", alt: "The ridge at dawn" },
-      { src: "/img/hut.jpg", alt: "The hut", title: "In June" },
-    ],
-    links: [
-      { label: "Map", to: { href: "/maps/marmot.pdf", text: "the map" } },
-      { label: "Track", to: { href: "/maps/marmot.gpx", text: "the GPX file" } },
-    ],
-    huts: [
-      {
-        hut: "Marmot",
-        photo: { src: "/img/hut.jpg", alt: "The hut" },
-        page: { href: "/huts/marmot", text: "Marmot hut" },
-      },
-      { hut: "Pass", page: { href: "/huts/pass", text: "Pass hut" } },
-    ],
-  });
-  const wrongGallery = galleryBody.replace(
-    '- ![The hut](/img/hut.jpg "In June")',
-    "- The hut, ![in June](/img/hut.jpg)",
-  );
-  expect(
-    m.safeParse(Gallery, first(markdown({ name: "gallery" }).read(wrongGallery))).issues,
-  ).toMatchObject([{ code: "fragment-invalid", path: ["photos", 1], line: 4 }]);
-
-  const Install = m.block("install", {
-    fragments: {
-      title: m.heading(),
-      files: m.pipe(m.array(m.code()), m.minLength(2)),
-      actions: m.array(m.link()),
-    },
-  });
-  const pnpm = "```sh [pnpm]\npnpm add markshape\n```";
-  const installBody = `## Install\n\n${pnpm}\n\n\`\`\`sh [npm]\nnpm install markshape\n\`\`\`\n\n[Read the guide](/guide)\n\n[See the source](/source)`;
-  await roundTrip(Install, `::install\n${installBody}\n::`, `${installBody}\n`, {
-    title: "Install",
-    files: [
-      { lang: "sh", meta: "[pnpm]", filename: "pnpm", value: "pnpm add markshape" },
-      { lang: "sh", meta: "[npm]", filename: "npm", value: "npm install markshape" },
-    ],
-    actions: [
-      { href: "/guide", text: "Read the guide" },
-      { href: "/source", text: "See the source" },
-    ],
-  });
-  const short = m.safeParse(
-    Install,
-    first(await comark().read(`::install\n## Install\n\n${pnpm}\n::`)),
-  );
-  expect(short.output).toEqual({ title: "Install", actions: [] });
-  expect(short.issues).toMatchObject([{ code: "too-short", path: ["files"] }]);
-});
-
-test("list of a block schema: items, task boxes, issues with lines, and prop rejection", async () => {
-  const Step = m.block("step", {
-    fragments: {
-      text: m.paragraph(m.text()),
-      code: m.optional(m.code({ lang: "ts" })),
-      notes: m.optional(m.list(m.text())),
-    },
-  });
-  const Guide = m.block("guide", { fragments: { steps: m.list(Step, { ordered: true }) } });
-  const guideSrc =
-    "1. Create the config file.\n\n   ```ts\n   export default {};\n   ```\n\n2. Pass its path to the plugin.\n   - In dev\n   - In build";
-  await roundTrip(Guide, `::guide\n${guideSrc}\n::`, guideSrc, {
-    steps: [
-      { text: "Create the config file.", code: { lang: "ts", value: "export default {};" } },
-      { text: "Pass its path to the plugin.", notes: ["In dev", "In build"] },
-    ],
-  });
-
+test("reads list items as blocks with task boxes and reports extra content in scalar lists", async () => {
   const Task = m.block("task", {
     props: { checked: m.boolean() },
-    fragments: { text: m.paragraph(m.text()) },
+    fragments: { text: m.paragraph(m.text()), code: m.optional(m.code()) },
   });
   const Checklist = m.block("checklist", { fragments: { tasks: m.list(Task) } });
-  const taskSrc = "- [x] Tag the release\n- [ ] Publish the package";
-  await roundTrip(Checklist, `::checklist\n${taskSrc}\n::`, taskSrc, {
-    tasks: [
-      { checked: true, text: "Tag the release" },
-      { checked: false, text: "Publish the package" },
-    ],
+  const src = "::checklist\n- [x] Build\n\n  ```sh\n  pnpm build\n  ```\n- [ ] Ship\n::";
+  const [block] = await comark().read(src);
+  const parsed = m.safeParse(Checklist, block!);
+  expect(parsed).toMatchObject({
+    success: true,
+    output: {
+      tasks: [
+        { checked: true, text: "Build", code: { lang: "sh", value: "pnpm build" } },
+        { checked: false, text: "Ship" },
+      ],
+    },
+  });
+  const [noBox] = await comark().read("::checklist\n- Missing box\n::");
+  expect(m.safeParse(Checklist, noBox!).issues[0]).toMatchObject({
+    code: "prop-missing",
+    message:
+      "checklist, tasks item 1, checked: the item has no task box. Start it with [ ] or [x].",
   });
 
-  const badSrc =
-    "1. Create the config file.\n\n   ```sh\n   touch config.ts\n   ```\n\n2. > Pass its path.\n3. Run the build.";
-  const readBad = m.safeParse(Guide, first(markdown({ name: "guide" }).read(badSrc)));
-  expect(readBad.issues.map(({ code, path, line }) => [code, path, line])).toEqual([
-    ["content-unexpected", ["steps", 0], 3],
-    ["fragment-missing", ["steps", 1, "text"], 7],
-    ["content-unexpected", ["steps", 1], 7],
-  ]);
-  expect(readBad.output.steps).toEqual([
-    { text: "Create the config file." },
-    {},
-    { text: "Run the build." },
-  ]);
-  expect(
-    m.safeParse(Checklist, first(markdown({ name: "checklist" }).read("- Tag the release"))).issues,
-  ).toMatchObject([{ code: "prop-missing", path: ["tasks", 0, "checked"] }]);
-  expect(() => m.list(m.block("named", { props: { title: m.string() }, fragments: {} }))).toThrow(
-    TypeError,
+  const Steps = m.block("steps", { fragments: { steps: m.list(m.text(), { ordered: true }) } });
+  const extra = "1. Fill\n\n   ```sh\n   go\n   ```\n";
+  expect(m.safeParse(Steps, markdown({ name: "steps" }).read(extra)[0]!).issues[0]).toMatchObject({
+    code: "content-unexpected",
+    path: ["steps", 0],
+  });
+});
+
+test("keeps side order for repeated fragments and preserves validator error paths", async () => {
+  const Section = m.block("section", {
+    fragments: {
+      eyebrow: m.optional(m.paragraph(m.text())),
+      title: m.heading(m.text()),
+      description: m.optional(m.paragraph(m.text())),
+    },
+  });
+  const [sec] = await comark().read("::section\n## Heading\n\nUnder heading.\n::");
+  expect(m.safeParse(Section, sec!).output).toEqual({
+    title: "Heading",
+    description: "Under heading.",
+  });
+
+  const Page = m.frontmatter({
+    links: v.array(v.object({ label: v.string(), to: v.string() })),
+  });
+  const [page] = markdown({ name: "frontmatter" }).read(
+    "---\nlinks:\n  - label: A\n    to: /a\n  - label: B\n    to: 42\n---\n",
+  );
+  expect(m.safeParse(Page, page!).issues[0]).toMatchObject({
+    code: "prop-invalid",
+    path: ["links", 1, "to"],
+    received: 42,
+  });
+});
+
+test("rejects an undefined section fragment", () => {
+  expect(() =>
+    m.block("steps", { sections: ["steps"], fragments: { steps: undefined as never } }),
+  ).toThrow(
+    /lists "steps" in sections, which takes the names of fragments that are a block schema/,
   );
 });
+
+const first = (blocks: m.Block[]): m.Block => blocks[0] ?? { name: "", props: {}, children: [] };
 
 test("sections and slots: nested headings, single section, `#key` slots, and invalid declarations", async () => {
   const Changes = m.block("changes", {

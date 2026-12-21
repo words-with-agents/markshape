@@ -371,86 +371,42 @@ export function pipe<S extends Atom<Kind, unknown> | BlockSchema | Shape>(
 }
 
 /** Characters of a string, or items of a list. */
-export function minLength(value: number): Action<string | readonly unknown[]> {
-  return Object.freeze({ kind: "action", type: "minLength", value });
-}
+const makeAction = <I>(type: string, extra?: Record<string, unknown>): Action<I> =>
+  Object.freeze({ kind: "action" as const, type, ...extra });
+export const minLength = (value: number): Action<string | readonly unknown[]> =>
+  makeAction("minLength", { value });
+export const maxLength = (value: number): Action<string | readonly unknown[]> =>
+  makeAction("maxLength", { value });
+export const maxWords = (value: number): Action<string | Nodes> =>
+  makeAction("maxWords", { value });
+export const minValue = (value: number): Action<number> => makeAction("minValue", { value });
+export const maxValue = (value: number): Action<number> => makeAction("maxValue", { value });
 
-export function maxLength(value: number): Action<string | readonly unknown[]> {
-  return Object.freeze({ kind: "action", type: "maxLength", value });
-}
-
-export function maxWords(value: number): Action<string | Nodes> {
-  return Object.freeze({ kind: "action", type: "maxWords", value });
-}
-
-/** A whole number. */
-export function integer(): Action<number> {
-  return Object.freeze({ kind: "action", type: "integer" });
-}
-
-export function minValue(value: number): Action<number> {
-  return Object.freeze({ kind: "action", type: "minValue", value });
-}
-
-export function maxValue(value: number): Action<number> {
-  return Object.freeze({ kind: "action", type: "maxValue", value });
-}
-
-/**
- * `fix` ends the message, so it says what to write. As a function it gets the value that failed.
- * `id` is the issue's `rule`, which tells a consumer which of its patterns failed.
- */
 export function regex(
   regex: RegExp,
   fix: string | ((value: string) => string),
   options?: { id?: string },
 ): Action<string> {
-  return Object.freeze({ kind: "action", type: "regex", regex, fix, id: options?.id });
+  return makeAction("regex", { regex, fix, id: options?.id });
 }
 
-/** `http`, `https`, `mailto` or a path. Never `javascript:`. */
-export function url(): Action<string> {
-  return Object.freeze({ kind: "action", type: "url" });
-}
-
-/**
- * The sentence of a prop or a fragment that is missing: `fix` is the `fix` of its `prop-missing`
- * or `fragment-missing` issue, and `id` its `rule`.
- */
 export function missing(fix: string, options?: { id?: string }): Action<unknown> {
-  return Object.freeze({ kind: "action", type: "missing", fix, id: options?.id });
+  return makeAction("missing", { fix, id: options?.id });
 }
 
-/**
- * What an editor shows: a `title`, a `description`, a `placeholder`, `examples`, an `icon`, a
- * `group`, a `widget` and any key of the consumer's own. It judges nothing, so `safeParse` reads
- * the same with and without it; `toJsonSchema` and `prompt` print it.
- */
 export function meta(meta: Meta): Action<unknown> & { readonly meta: Meta } {
-  return Object.freeze({ kind: "action", type: "meta", meta: Object.freeze({ ...meta }) });
+  return Object.freeze({ kind: "action" as const, type: "meta", meta: Object.freeze({ ...meta }) });
 }
 
 type Path = readonly (string | number)[];
 
-/**
- * `fix` is the message, so it says what to write. As a function it gets the value that failed.
- * `id` is the issue's `rule`, which tells a consumer which of its checks failed. `path` says where
- * in the value the problem is, which a check on a whole block needs. A check that finds several
- * problems returns one `{ path, fix, received, id }` each, and what one leaves out comes from
- * here. A check on a string, a number or a boolean gives that value as `received`, and gets the
- * text it was read from as `raw`, which tells `+5` from `5`.
- */
 export function check<I>(
   check: (value: I, source: CheckSource) => boolean | readonly CheckIssue[],
   fix: string | ((value: I) => string),
   options?: { id?: string; path?: Path | ((value: I) => Path) },
 ): Action<I> {
-  return Object.freeze({
-    kind: "action",
-    type: "check",
-    check,
-    fix,
-    id: options?.id,
-    path: options?.path,
-  });
+  return makeAction("check", { check, fix, id: options?.id, path: options?.path });
 }
+
+export const integer = (): Action<number> => makeAction("integer");
+export const url = (): Action<string> => makeAction("url");

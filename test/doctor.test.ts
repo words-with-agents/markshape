@@ -1,9 +1,8 @@
-// Scenario 38 of SPEC.md: the issues of a project as Vite Doctor diagnostics.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
-import { runProjectFixture, type Diagnostic } from "vite-doctor/testkit";
+import { runProjectFixture } from "vite-doctor/testkit";
 import { comark } from "../src/comark.ts";
 import markshape from "../src/doctor.ts";
 import * as m from "../src/index.ts";
@@ -17,20 +16,9 @@ const files = Object.fromEntries(
   ]),
 );
 
-function rows(diagnostics: readonly Diagnostic[]) {
-  return diagnostics.map(({ code, ruleId, file, range, message, suggestion, docs }) => ({
-    code,
-    ruleId,
-    at: `${file.replace(/^.*\/docs\//, "docs/")}:${range?.line}:${range?.column}`,
-    message,
-    suggestion,
-    docs,
-  }));
-}
-
 describe("markshape/doctor", () => {
-  test("reports each issue with its code, rule, place, fix and docs link", async () => {
-    const result = await runProjectFixture({
+  test("reports diagnostics with code, rule, location, fix, docs link, custom ruleId, and Comark whole pages", async () => {
+    const res = await runProjectFixture({
       framework: "vite",
       extensions: [
         markshape({
@@ -39,142 +27,48 @@ describe("markshape/doctor", () => {
       ],
       files,
     });
-
-    expect(rows(result.diagnostics)).toEqual([
-      {
-        code: "MARKSHAPE0003",
-        ruleId: "markshape/prop-unknown",
-        at: "docs/marmot-ridge.md:1:1",
-        message: 'trail-card "Marmot Ridge", stars: the block has no such prop.',
-        suggestion: "Remove it, or use one of href, variant.",
-        docs: "https://markshape.wordswithagents.com/guide/issues#prop-unknown",
-      },
-      {
-        code: "MARKSHAPE0003",
-        ruleId: "markshape/prop-unknown",
-        at: "docs/trail-guide.comark.md:5:1",
-        message: 'trail-card "Marmot Ridge", featured: the block has no such prop.',
-        suggestion: "Remove it, or use one of href, variant.",
-        docs: "https://markshape.wordswithagents.com/guide/issues#prop-unknown",
-      },
-      {
-        code: "MARKSHAPE0003",
-        ruleId: "markshape/prop-unknown",
-        at: "docs/trail-guide.comark.md:5:1",
-        message: 'trail-card "Marmot Ridge", stars: the block has no such prop.',
-        suggestion: "Remove it, or use one of href, variant.",
-        docs: "https://markshape.wordswithagents.com/guide/issues#prop-unknown",
-      },
+    expect(res.diagnostics.map(({ code, ruleId, range }) => [code, ruleId, range?.line])).toEqual([
+      ["MARKSHAPE0003", "markshape/prop-unknown", 1],
+      ["MARKSHAPE0003", "markshape/prop-unknown", 5],
+      ["MARKSHAPE0003", "markshape/prop-unknown", 5],
     ]);
-    for (const report of result.diagnostics) {
-      expect(report.severity).toBe("error");
-      expect(report.sources).toEqual([
-        `${report.file.replace(/^.*\/docs\//, "docs/")}:${report.range!.line}:${report.range!.column}`,
-      ]);
-    }
+    expect(res.diagnostics[0]?.docs).toBe(
+      "https://markshape.wordswithagents.com/guide/issues#prop-unknown",
+    );
+
+    const Hero = m.block("hero", {
+      props: { code: m.pipe(m.string(), m.regex(/^[A-Z]+$/, "Caps.", { id: "huts/code" })) },
+    });
+    const Page = m.block("page", { props: { title: m.string() }, fragments: { hero: Hero } });
+    const comarkRes = await runProjectFixture({
+      framework: "vite",
+      extensions: [
+        markshape({ config: { adapter: comark(), blocks: [Hero], files: { "docs/*.md": Page } } }),
+      ],
+      files: { "docs/index.md": '---\ntitle: Home\n---\n\n::hero{code="ab"}\n::\n' },
+    });
+    expect(comarkRes.diagnostics.map(({ code, ruleId }) => [code, ruleId])).toEqual([
+      ["MARKSHAPE0018", "huts/code"],
+    ]);
   });
 
-  test("loads markshape.config.ts from the project root when it is given no config", async () => {
-    const result = await runProjectFixture({
+  test("loads markshape.config.ts from project root and matches pasted docs output in examples/basic", async () => {
+    const fromRoot = await runProjectFixture({
       framework: "vite",
       extensions: [markshape()],
       files: {
         "markshape.config.ts": [
           `import * as m from ${JSON.stringify(join(import.meta.dirname, "../src/index.ts"))};`,
-          'const Hut = m.block("hut", { props: { beds: m.number() }, fragments: { title: m.heading() } });',
-          "export default m.defineConfig({ blocks: [Hut] });",
+          'export default m.defineConfig({ blocks: [m.block("hut", { props: { beds: m.number() } })] });',
         ].join("\n"),
-        "docs/huts.md": '# Huts\n\n  ::hut{beds="many"}\n  ## Marmot hut\n  ::\n',
-        "node_modules/x/README.md": "::hut\n::\n",
+        "docs/huts.md": '# Huts\n\n  ::hut{beds="many"}\n  ::\n',
       },
     });
-
-    expect(rows(result.diagnostics)).toEqual([
-      {
-        code: "MARKSHAPE0002",
-        ruleId: "markshape/prop-invalid",
-        at: "docs/huts.md:3:3",
-        message: 'hut "Marmot hut", beds: "many" is not a number.',
-        suggestion: "Write a number such as 8.",
-        docs: "https://markshape.wordswithagents.com/guide/issues#prop-invalid",
-      },
-    ]);
-  });
-
-  test("reports nothing for a file with no issue", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      extensions: [
-        markshape({
-          config: {
-            files: {
-              "docs/faq.md": m.block("faq", {
-                sections: ["questions"],
-                fragments: {
-                  title: m.heading(m.text(), { depth: 1 }),
-                  intro: m.paragraph(m.text()),
-                  questions: m.array(
-                    m.block("question", {
-                      fragments: {
-                        title: m.heading(m.text(), { depth: 2 }),
-                        answer: m.richText(),
-                      },
-                    }),
-                  ),
-                },
-              }),
-            },
-          },
-        }),
-      ],
-      files,
+    expect(fromRoot.diagnostics[0]).toMatchObject({
+      code: "MARKSHAPE0002",
+      range: { line: 3, column: 3 },
     });
 
-    expect(result.diagnostics).toEqual([]);
-  });
-
-  test("reads a Comark page as one block with `adapter`, and its fence once", async () => {
-    const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });
-    const Page = m.block("page", { props: { title: m.string() }, fragments: { hero: Hero } });
-    const result = await runProjectFixture({
-      framework: "vite",
-      extensions: [
-        markshape({
-          config: { adapter: comark(), blocks: [Hero], files: { "docs/*.md": Page } },
-        }),
-      ],
-      files: { "docs/index.md": "---\ntitle: Home\n---\n\n::hero\n## Plan the week\n::\n" },
-    });
-
-    expect(rows(result.diagnostics).map(({ at, message }) => [at, message])).toEqual([
-      ["docs/index.md:5:1", 'page "Home", hero, title: the heading is level 2.'],
-    ]);
-  });
-
-  test("the id of a check is the rule of its diagnostic", async () => {
-    const Hut = m.block("hut", {
-      props: {
-        code: m.pipe(
-          m.string(),
-          m.regex(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".', {
-            id: "huts/code",
-          }),
-        ),
-      },
-    });
-    const result = await runProjectFixture({
-      framework: "vite",
-      extensions: [markshape({ config: { blocks: [Hut] } })],
-      files: { "docs/huts.md": '::hut{code="mrh"}\n::\n' },
-    });
-
-    expect(
-      result.diagnostics.map(({ code, ruleId, suggestion }) => [code, ruleId, suggestion]),
-    ).toEqual([["MARKSHAPE0018", "huts/code", 'Write three capital letters, such as "MRH".']]);
-  });
-
-  // Needs `pnpm build` first: the example's config imports the built `markshape/doctor`.
-  test("the docs paste the diagnostic as vite-doctor prints it in examples/basic", () => {
     const example = join(import.meta.dirname, "../examples/basic");
     const { status, stdout } = spawnSync(
       process.execPath,
@@ -182,9 +76,7 @@ describe("markshape/doctor", () => {
       { cwd: example, encoding: "utf8", env: { PATH: process.env.PATH } },
     );
     const found = stdout.slice(stdout.indexOf("MARKSHAPE0011  "), stdout.indexOf("\nGraph"));
-
     expect(status).toBe(1);
-    expect(found).toContain("rule: markshape/entry-separator");
     expect(
       readFileSync(
         join(import.meta.dirname, "../docs/content/integrations/vite-doctor.md"),

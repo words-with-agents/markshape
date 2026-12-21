@@ -1,9 +1,29 @@
+// Shared by the adapters and `stringify`, which must agree on the shape of a node's `attrs`.
+
 const EMPTY_MAP: ReadonlyMap<string, unknown> = new Map();
 
 export const UNREADABLE = Symbol("unreadable");
 
+/** Own property lookup that never falls back to `Object.prototype`. */
+export function own<T>(
+  record: Readonly<Record<string, T>> | undefined,
+  key: string,
+): T | undefined {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+/** Parsers say "none" with `null` or `undefined`; the node model leaves the key out. */
 export function defined(attrs: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(attrs).filter(([, value]) => value != null));
+}
+
+/** Parses JSON, returning `undefined` on syntax errors (valid JSON never parses to `undefined`). */
+export function tryJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 export function entriesOf(value: unknown): ReadonlyMap<string, unknown> {

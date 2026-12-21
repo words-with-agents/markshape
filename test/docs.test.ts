@@ -701,7 +701,17 @@ test("Standard Schema, JSON Schema and editor labels", async () => {
     href: { type: "string", pipe: [{ type: "url" }], optional: true },
     variant: { type: "picklist", options: ["plain", "outline"], optional: true, fallback: "plain" },
   });
-  expect(fromDescription(toDescription(TrailCard)).name).toBe("trail-card");
+  const restored = fromDescription(toDescription(TrailCard));
+  expect(restored.name).toBe("trail-card");
+  const card = await one(fence);
+  expect(m.safeParse(restored, card).output).toEqual(await trail());
+  for (const adapter of [
+    markdown({ name: "trail-card" }),
+    jsonRender({ blocks: [TrailCard] }),
+    openui({ blocks: [TrailCard] }),
+  ]) {
+    expect(m.safeParse(TrailCard, adapter.read(adapter.write(card))[0]!).success).toBe(true);
+  }
   expect(m.toJsonSchema(Notice).oneOf?.map((shape) => shape.required)).toEqual([
     ["type", "until"],
     ["type"],
