@@ -5,7 +5,7 @@ import { gfm } from "micromark-extension-gfm";
 import { parse, stringify as stringifyYaml } from "yaml";
 import { own, defined, isRecord } from "./attrs.ts";
 import { richProps, type BlockSchema } from "./model.ts";
-import { taskItem, lineNumbers, childrenOf, withoutNotes } from "./nodes.ts";
+import { childrenOf, linesIn, taskItem, withoutNotes } from "./nodes.ts";
 import { stringifyPlain } from "./stringify.ts";
 import type { Adapter, Block, Element, Node } from "./types.ts";
 
@@ -156,11 +156,12 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
         }
         case "listItem": {
           const blocks = kids();
-          if (typeof node.checked !== "boolean") return [el(node, "li", {}, ...blocks)];
           return [
-            taskItem(node.checked, blocks, {
-              $: { start: (node.position?.start.line ?? 1) + offset },
-            }),
+            typeof node.checked === "boolean"
+              ? taskItem(node.checked, blocks, {
+                  $: { start: (node.position?.start.line ?? 1) + offset },
+                })
+              : el(node, "li", {}, ...blocks),
           ];
         }
         case "table": {
@@ -270,11 +271,8 @@ function codeAttrs(lang: string | null | undefined, meta: string | null | undefi
   if (lang) attrs.language = lang;
   let rest = (meta ?? "").trim();
   for (let match; (match = /^(?:\{([\d,\s-]+)\}|\[([^[\]]*)\])/.exec(rest));) {
-    if (match[1] !== undefined) {
-      attrs.highlights = lineNumbers(match[1]);
-    } else if (match[2] !== undefined) {
-      attrs.filename = match[2];
-    }
+    if (match[1] !== undefined) attrs.highlights = linesIn(match[1]);
+    else if (match[2] !== undefined) attrs.filename = match[2];
     rest = rest.slice(match[0].length).trim();
   }
   if (rest) attrs.meta = rest;

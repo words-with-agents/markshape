@@ -11,7 +11,7 @@ import {
   type InferInput,
 } from "./model.ts";
 import { own, isRecord } from "./attrs.ts";
-import { childrenOf, slotNode, soundNodes, tidyInline, taskItem } from "./nodes.ts";
+import { childrenOf, slotNode, soundNodes, taskItem, tidyInline } from "./nodes.ts";
 import { isStandardSchema } from "./standard.ts";
 import { stringify } from "./stringify.ts";
 import type { Adapter, Block, Element, Node } from "./types.ts";

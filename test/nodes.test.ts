@@ -12,9 +12,11 @@ import {
   lineOf,
   plainText,
   registerBlock,
+  rowsOf,
   slotNode,
   slotOf,
   soundNodes,
+  taskItem,
   tidyInline,
   typeOf,
   withoutNotes,
@@ -123,4 +125,19 @@ test("soundNodes, componentOf, blockOf, and codeOf handle valid and malformed no
     highlights: [2, 3],
     value: "v",
   });
+});
+
+test("parsing reads one section level while rendering follows nested wrappers", () => {
+  const row: Element = ["tr", {}, ["td", {}, "A"]];
+  const nested: Element = ["tr", {}, ["td", {}, "B"]];
+  const table: Element = ["table", {}, ["group", {}, row], ["tbody", {}, ["table", {}, nested]]];
+  expect(rowsOf(table, "parse")).toEqual([row]);
+  expect(rowsOf(table, "stringify")).toEqual([row, nested]);
+});
+
+test("task items preserve source paragraph attributes only when reading Markdown", () => {
+  const notes = { $: { start: 2 } };
+  const paragraph: Element = ["p", notes, "label"];
+  expect(taskItem(true, [paragraph], notes)[2]).toEqual(["p", notes, expect.anything(), " label"]);
+  expect(taskItem(true, [paragraph])[2]).toEqual(["p", {}, expect.anything(), " label"]);
 });
