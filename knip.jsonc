@@ -2,38 +2,20 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      // The package entries in vite.config.ts (pack.entry): the eleven subpaths and the bin.
-      // A `!` marks what `knip --production` uses.
       "entry": [
-        "src/index.ts!",
-        "src/cli.ts!",
-        "src/comark.ts!",
-        "src/markdown.ts!",
-        "src/vue.ts!",
-        "src/react.ts!",
-        "src/svelte.ts!",
-        "src/schema.ts!",
-        "src/doctor.ts!",
-        "src/json-render.ts!",
-        "src/openui.ts!",
-        "src/description.ts!",
         "test/**/*.test.ts",
         "test/**/*.test-d.ts",
         "bench/**/*.bench.ts",
-        // The bin loads it from the folder `test/cli.test.ts` runs it in.
         "test/fixtures/markshape.config.ts",
       ],
       "project": ["src/**/*.{ts,svelte}!", "test/**/*.{ts,svelte,vue}", "bench/**/*.ts"],
     },
     "docs": {
-      // Loaded by Nuxt and ViteHub by folder convention, which knip does not follow:
-      // `::markshape-hero` in docs/content/index.md, the comark parser from nuxt.config.ts, and the
-      // database ViteHub deploys to D1.
+      // Loaded by Nuxt/ViteHub by folder convention, which knip does not trace.
       "entry": ["app/components/content/*.vue", "parser.ts", "server/databases/*.ts"],
-      // Icon packs are used by `i-<pack>-<name>` strings in the config, content and parser.
+      // Referenced via `i-<pack>-<name>` strings.
       "ignoreDependencies": ["@iconify-json/simple-icons", "@iconify-json/vscode-icons"],
     },
-    // The project `test/example.test.ts` runs the built bin in, and `test/doctor.test.ts` Vite Doctor.
     "examples/basic": {
       "entry": ["markshape.config.ts", "doctor.config.ts"],
     },
