@@ -150,3 +150,15 @@ test("heterogeneous array([Hero, Cta]) tags each item and recursive blocks resol
   const Bad = m.block("bad", { fragments: { kids: m.array("missing") } });
   expect(() => m.prompt([Bad])).toThrow(TypeError);
 });
+
+test("prompt describes array([Hero, Logos, Cta]) in any order and each nested block under the parent", () => {
+  const Hero = m.block("hero", { fragments: { title: m.heading() } });
+  const Logos = m.block("logos", { fragments: { items: m.list(m.text()) } });
+  const Cta = m.block("cta", { props: { to: m.string() }, fragments: {} });
+  const Page = m.block("page", { fragments: { sections: m.array([Hero, Logos, Cta]) } });
+  const out = m.prompt([Page]);
+  expect(out).toContain("nested `hero`, `logos` or `cta` blocks, in any order");
+  expect(out).toContain("Inside it, each `::hero`:");
+  expect(out).toContain("Inside it, each `::logos`:");
+  expect(out).toContain("Inside it, each `::cta`:");
+});
