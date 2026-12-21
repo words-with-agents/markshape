@@ -105,10 +105,9 @@ const shapeMeta = (
 
 export function toDescription(schema: BlockSchema): BlockDescription {
   const walk: Walk = { blocks: {}, partial: false };
-  const body = bodyOf(schema, walk);
   return {
     markshape: DESCRIPTION_VERSION,
-    ...body,
+    ...bodyOf(schema, walk),
     ...(Object.keys(walk.blocks).length > 0 && { blocks: walk.blocks }),
     ...(walk.partial && { partial: true as const }),
   };
@@ -150,29 +149,23 @@ function refOf(schema: BlockSchema, walk: Walk): { type: "block"; name: string }
   return { type: "block", name: schema.name };
 }
 
-function atomOf(value: Atom<Kind, unknown> | BlockSchema, walk: Walk): AtomDescription {
+function atomOf(value: Built, walk: Walk): AtomDescription {
   if ("~standard" in value) return refOf(value, walk);
   const a: AtomView = value;
-  const { options, separator, depth, ordered, lang, blocks, fallback } = a;
-  const arrayOf = a.item
-    ? atomOf(a.item, walk)
-    : a.schemas
-      ? a.schemas.map((s) => refOf(s, walk))
-      : a.schema
-        ? refOf(a.schema, walk)
-        : undefined;
+  const { type, ref, options, separator, depth, ordered, lang, blocks, fallback } = a;
+  const child = type === "array" ? (a.item ?? a.schema) : a.of;
+  const of = a.schemas ? a.schemas.map((s) => refOf(s, walk)) : child && atomOf(child, walk);
   return {
-    type: a.type,
-    ...(a.type === "block" && a.schema && { name: refOf(a.schema, walk).name }),
-    ...(a.ref !== undefined && { ref: a.ref }),
-    ...(a.type === "array" ? arrayOf && { of: arrayOf } : a.of && { of: atomOf(a.of, walk) }),
+    type,
+    ...(type === "block" && a.schema && { name: refOf(a.schema, walk).name }),
+    ...(of && { of }),
     ...(a.part && { part: atomOf(a.part, walk) }),
     ...(a.rest && { rest: atomOf(a.rest, walk) }),
     ...(a.shape && { shape: mapValues(a.shape, (p) => atomOf(p, walk)) }),
     ...(a.columns && { columns: mapValues(a.columns, (p) => atomOf(p, walk)) }),
     ...(a.pipe && { pipe: actionsOf(a.pipe, walk) }),
     ...Object.fromEntries(
-      Object.entries({ options, separator, depth, ordered, lang, blocks, fallback }).filter(
+      Object.entries({ ref, options, separator, depth, ordered, lang, blocks, fallback }).filter(
         ([, v]) => v !== undefined,
       ),
     ),
