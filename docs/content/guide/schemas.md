@@ -73,7 +73,7 @@ card uses "title" for a prop and a fragment. Rename one: both land in the same o
 
 ### The default body
 
-A shape with no `fragments` key defaults to `{ body: m.richText() }`, returning all Markdown as `body`. Write `fragments: {}` for a block with no content, where any child reports `content-unexpected`.
+A shape with no `fragments` key defaults to `{ body: m.richText() }`, returning all Markdown as `body`. Write `fragments: {}` for a block with no content, where any child reports `content-unexpected`. A prop named `body` beside no `fragments` key makes `m.block` throw a `TypeError`: rename the prop, or add `fragments: {}`.
 
 ```ts [note.ts]
 export const Note = m.block("note", { props: { tone: m.picklist(["info", "warn"]) } });

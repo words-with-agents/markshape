@@ -71,7 +71,7 @@ const result = m.safeParse(Bars, comark().from(tree.nodes[0]));
 
 ### Highlighted code
 
-For Shiki-highlighted code blocks, `m.code()` still extracts plain `value`, `filename` and `highlights`, while `m.nodesOf(output, "code")` returns the original `pre` element with Shiki spans intact (only on the uncopied `output` returned by `safeParse`).
+For code blocks highlighted by a plugin such as `@comark/plugin-shiki`, `m.code()` still extracts plain `value`, `filename` and `highlights`, while `m.nodesOf(output, "code")` returns the original `pre` element with Shiki spans intact (only on the uncopied `output` returned by `safeParse`).
 
 ### Loose text
 

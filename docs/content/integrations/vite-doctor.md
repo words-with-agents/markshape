@@ -34,6 +34,12 @@ MARKSHAPE0011  An entry has no separator · 1 Diagnostic · proven
 
 Each diagnostic is an error (exit 1). If Doctor cannot load the config, it exits with 2. The [issue](/guide/issues#an-issue) includes a fix and a docs link. For Comark fences, the source points to the [opening line](/integrations/cli#lines).
 
+| Part | Holds |
+| --- | --- |
+| `sources` | the file from the project root, the line of the issue, and the column of the first character on that line |
+| `see` | the row of the issue code in [Codes](/guide/issues#codes) |
+| `rule` | `markshape/` and the issue code, or the `id` of the check that raised it |
+
 ## A check with an id
 
 The default rule is `markshape/<code>`. Give `m.regex`, `m.check` or `m.missing` an `id` to use as the rule so a Doctor suppression can target that check alone.

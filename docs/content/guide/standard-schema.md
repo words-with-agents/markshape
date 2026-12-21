@@ -37,7 +37,7 @@ export const Stage = m.block("stage", {
 
 ## JSON Schema
 
-`m.toJsonSchema(schema)` exports props as JSON Schema draft 2020-12 (omitting Markdown fragments), emitting `oneOf` for [`m.variant`](/guide/schemas#variants), `$defs` for [nested blocks](/guide/schemas#nested-blocks), and `title`/`description`/`examples`/`x-meta` from [`m.meta`](/guide/schemas#labels-for-an-editor). Standard Schema props with `~standard.jsonSchema` (Zod 4 or Valibot via `toStandardJsonSchema`) export their own schema and appear in `prompt()`; others export `{}`.
+`m.toJsonSchema(schema)` exports props as JSON Schema draft 2020-12 (omitting Markdown fragments), emitting `oneOf` for [`m.variant`](/guide/schemas#variants), `$defs` for [nested blocks](/guide/schemas#nested-blocks), and `title`/`description`/`examples`/`x-meta` from [`m.meta`](/guide/schemas#labels-for-an-editor). Standard Schema props with `~standard.jsonSchema` (Zod 4, or Valibot via `toStandardJsonSchema` from `@valibot/to-json-schema`) export their own schema and appear in `prompt()`; others export `{}`.
 
 ```ts
 m.toJsonSchema(TrailCard);
