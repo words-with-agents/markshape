@@ -22,6 +22,7 @@ export interface NodesProps {
 function render(drawn: Drawn[], components: Record<string, ComponentType<never>>): ReactNode[] {
   return drawn.map((one) => {
     if (typeof one === "string") return one;
+    // Children go in as arguments, not as an array, so React asks for no `key` on a list that never reorders.
     if (!("block" in one)) {
       const { class: className, ...attrs } = one.attrs;
       return createElement(
@@ -34,6 +35,8 @@ function render(drawn: Drawn[], components: Record<string, ComponentType<never>>
     const component = own(components, one.block) as
       | ComponentType<Record<string, unknown>>
       | undefined;
+    // A block nobody registered a component for still shows its content. It is a fragment and not
+    // the array, which React takes for a list and wants a `key` on each element of.
     return createElement(
       component ?? Fragment,
       component ? one.props : null,

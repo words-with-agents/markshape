@@ -1,5 +1,8 @@
 // `markshape/openui`: block schemas as an OpenUI library, and a program in the OpenUI language as
 // the blocks its Markdown would give.
+// The library is the plain JSON OpenUI documents, and the program is read here, so no package of
+// OpenUI is loaded. Only what a program states is read: a value, a component and a reference. What
+// OpenUI computes when it renders is reported and left out.
 import { isRecord, own } from "./attrs.ts";
 import {
   MARKDOWN,
@@ -23,15 +26,18 @@ import type { Adapter, Block } from "./types.ts";
 export type { AdapterError } from "./genui.ts";
 export type { Adapter, Block } from "./types.ts";
 
+/** What a slot takes: one component, one of several, or a list of them. */
 export type ComponentRef =
   | { $ref: string }
   | { anyOf: ComponentRef[] }
   | { type: "array"; items: ComponentRef };
 
+/** The arguments of a component: the order of `properties` is the order they are written in. */
 export interface ComponentSchema extends Omit<JsonSchema, "properties"> {
   properties: Record<string, JsonSchema | ComponentRef>;
 }
 
+/** An OpenUI library as JSON: what its `toSpec()` gives, for its prompt and its parser. */
 export interface LibrarySpec {
   root?: string;
   components: Record<string, { signature: string; description?: string }>;
@@ -41,8 +47,11 @@ export interface LibrarySpec {
   };
 }
 
+/** What `openui()` returns: an `Adapter` whose `read` answers at once. */
 export interface OpenUIAdapter extends Adapter {
+  /** With `partial`, a block that names a statement the program does not have yet is `open`. */
   read(source: string, options?: { partial?: boolean }): Block[];
+  /** What `read` left out of `source`, and why. */
   errors(source: string): AdapterError[];
 }
 
@@ -62,6 +71,7 @@ function paramsOf(schema: BlockSchema, fields = fieldsOf(schema)): Field[] {
   return fields.toSorted((a, b) => rank(a) - rank(b));
 }
 
+/** One component per block and per block nested in them, and `Markdown` for the prose between them. */
 export function toLibrarySpec(
   blocks: readonly BlockSchema[],
   options?: { root?: string },
@@ -113,6 +123,7 @@ export function toLibrarySpec(
   return spec;
 }
 
+/** A JSON Schema, or a reference to a component, as one shape. */
 interface Typed extends JsonSchema {
   $ref?: string;
   anyOf?: Typed[];
@@ -120,6 +131,7 @@ interface Typed extends JsonSchema {
   properties?: Record<string, Typed>;
 }
 
+/** A JSON Schema as the type an OpenUI signature shows. */
 function typeOf(schema: Typed): string {
   if (schema.$ref !== undefined) return schema.$ref.slice("#/$defs/".length);
   if (schema.anyOf) return schema.anyOf.map(typeOf).join(" | ");
@@ -150,6 +162,7 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
     for (const [name, text] of statementsOf(source)) {
       // A `$` name is state the user changes, which a Markdown file does not have.
       const expression = name.startsWith("$") ? undefined : expressionOf(text);
+      // The later of two statements with one name wins.
       if (expression) statements.set(name, expression);
       else {
         errors.push({
@@ -160,6 +173,7 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
       }
     }
 
+    /** What a reference leads to, with the name of the statement that holds it. */
     const follow = (
       expression: Expression,
       path: readonly string[],
@@ -226,6 +240,7 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
       if (!target) return undefined;
       const { found, id } = target;
       const ownFields = { ...(id !== undefined && { id }), props: {}, slots: {} };
+      // A string among the children of a block is its prose.
       if (body && found.kind === "value" && typeof found.value === "string") {
         return { type: MARKDOWN, ...ownFields, props: { content: found.value } };
       }
@@ -275,6 +290,7 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
       };
     }
     const tree = component(entry, [name]);
+    // Prose alone belongs to no block.
     return { blocks: tree && library.has(tree.type) ? toBlocks(tree, library) : [], errors };
   }
 
@@ -301,9 +317,11 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
                   : `[${items.join(", ")}]`;
             })
           : [literal(element.props.content)];
+        // An argument that is left out is `null`, and the last ones are not written at all.
         while (args.at(-1) === "null") args.pop();
         return `${element.type}(${args.join(", ")})`;
       };
+      /** A component with an id is a statement of that name, written before the one that refers to it. */
       const place = (element: Element): string => {
         const text = call(element);
         if (element.id === undefined) return text;
@@ -329,6 +347,11 @@ function literal(value: unknown): string {
   return value === undefined ? "null" : JSON.stringify(value);
 }
 
+/**
+ * The `name = expression` statements of a program. A newline ends one outside brackets and
+ * strings, `//` and `#` start a comment, and a line of another shape is skipped, as OpenUI does.
+ * When the program sits in code fences, only what is inside them is read.
+ */
 function statementsOf(source: string): [string, string][] {
   const lines = source.split("\n");
   const fenced: string[] = [];
@@ -371,6 +394,7 @@ function statementsOf(source: string): [string, string][] {
   return found;
 }
 
+/** The expression a statement holds, or nothing when it is more than values, components and references. */
 function expressionOf(text: string): Expression | undefined {
   let at = 0;
   const take = (pattern: RegExp): string | undefined => {
@@ -387,6 +411,7 @@ function expressionOf(text: string): Expression | undefined {
           ? String.fromCharCode(Number.parseInt(escaped.slice(1), 16))
           : (own(ESCAPES, escaped) ?? escaped),
       );
+  /** Expressions up to `close`. A comma between two of them is optional. */
   const list = (close: string): Expression[] | undefined => {
     const items: Expression[] = [];
     for (;;) {

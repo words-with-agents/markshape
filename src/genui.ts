@@ -1,5 +1,7 @@
 // What `markshape/json-render` and `markshape/openui` share: a block schema as the fields of a
 // component, and a component tree as blocks and back.
+// Both libraries hold Markdown as a string, so every `richText()` is a string of Markdown here and
+// nodes in the block.
 import { isRecord, own } from "./attrs.ts";
 import { itemLimits, labels, mustBeWritten, propSchema, type JsonSchema } from "./json-schema.ts";
 import { markdown } from "./markdown.ts";
@@ -19,6 +21,7 @@ import { stringifyPlain } from "./stringify.ts";
 import type { Block, Node } from "./types.ts";
 import { blockNode, fragmentNodes, toBlock } from "./write.ts";
 
+/** The component that holds the prose between the blocks, which neither library has a place for. */
 export const MARKDOWN = "Markdown";
 export const MARKDOWN_DESCRIPTION = "Prose between the components, as Markdown.";
 const RICH: JsonSchema = { type: "string", contentMediaType: "text/markdown" };
@@ -46,8 +49,10 @@ const OBJECT_SCHEMAS = {
   },
 } satisfies Record<string, JsonSchema>;
 
+/** One component of a tree: its own values in `props`, and the components inside it by field. */
 export interface Element {
   type: string;
+  /** The key of a json-render element, or the name of an OpenUI statement. It is the block's `id` prop. */
   id?: string;
   props: Record<string, unknown>;
   slots: Record<string, Element[]>;
@@ -56,23 +61,30 @@ export interface Element {
   unbound?: Record<string, string>;
 }
 
+/** Something in a source the adapter could not turn into a block. `read` leaves it out. */
 export interface AdapterError {
   code: string;
   message: string;
+  /** The key of the element, or the name of the statement. */
   element?: string;
 }
 
+/** A prop or a fragment of a block, as one field of its component. */
 export interface Field {
   key: string;
+  /** Left out for a prop that another library's validator reads. */
   atom?: AtomView;
   fragment: boolean;
+  /** Empty for a slot. */
   json: JsonSchema;
   required: boolean;
+  /** Set when the field holds components: the nested blocks of a fragment, or the `richText()` body. */
   slot?: { body: boolean; many: boolean; types?: string[] };
 }
 
 export type Library = ReadonlyMap<string, BlockSchema>;
 
+/** `trail-card` is the component `TrailCard`. */
 const componentName = (block: string): string =>
   block
     .split(/[^\dA-Za-z]+/)
@@ -82,6 +94,7 @@ const componentName = (block: string): string =>
 export const listNames = (names: readonly string[]): string =>
   `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
+/** The blocks by component name, with the blocks nested in them. */
 export function libraryOf(blocks: readonly BlockSchema[]): Library {
   const library = new Map<string, BlockSchema>();
   const add = (schema: BlockSchema): void => {
@@ -104,6 +117,7 @@ export function libraryOf(blocks: readonly BlockSchema[]): Library {
   return library;
 }
 
+/** The props of a block, then its fragments. */
 export function fieldsOf(schema: BlockSchema): Field[] {
   return [
     ...Object.entries(schema.props).map(([key, prop]): Field =>
@@ -150,6 +164,7 @@ export function fieldsOf(schema: BlockSchema): Field[] {
   ];
 }
 
+/** The description of a block, and the JSON Schema of every field that is not a slot. */
 export function describe(
   schema: BlockSchema,
   all = fieldsOf(schema),
@@ -167,6 +182,7 @@ export function describe(
   };
 }
 
+/** The example of a block as the props of its component, when it has one. */
 export const exampleOf = (schema: BlockSchema): Record<string, unknown> | undefined =>
   isRecord(schema.example) ? valuesOf(schema, schema.example, print) : undefined;
 
@@ -179,6 +195,7 @@ const objectSchema = (shape: Readonly<Record<string, AtomView>>): JsonSchema => 
   };
 };
 
+/** A fragment as the data `write` takes for it, with a string of Markdown where that has nodes. */
 const dataSchema = (atom: AtomView): JsonSchema => ({
   ...valueSchema(atom),
   ...labels(metaOf(atom)),
@@ -230,6 +247,7 @@ function valueSchema(atom: AtomView): JsonSchema {
   }
 }
 
+/** Turns the Markdown of a value from a string into nodes, or back. `inline` is one line of it. */
 type Rich = (value: unknown, inline: boolean) => unknown;
 const reader = /* @__PURE__ */ markdown({ name: "" });
 const parse: Rich = (value, inline) => {
@@ -237,12 +255,14 @@ const parse: Rich = (value, inline) => {
   const nodes = (reader.read(value)[0]?.children ?? []).map(withoutNotes);
   if (!inline) return nodes;
   const [line, ...rest] = nodes;
+  // One line of Markdown is one paragraph. Anything else stays the text it was written as.
   return line !== undefined && typeOf(line) === "paragraph" && rest.length === 0
     ? childrenOf(line)
     : value;
 };
 const print: Rich = (value) => (Array.isArray(value) ? stringifyPlain(soundNodes(value)) : value);
 
+/** The props and the data fragments of a block, each `richText()` in them through `rich`. */
 function valuesOf(
   schema: BlockSchema,
   data: Record<string, unknown>,
@@ -251,6 +271,7 @@ function valuesOf(
   const out: Record<string, unknown> = {};
   for (const { key, atom, slot } of fieldsOf(schema)) {
     const value = own(data, key);
+    // OpenUI writes `null` where an argument is left out.
     if (slot || value === undefined || value === null) continue;
     out[key] = atom ? convert(atom, value, rich, true) : value;
   }
@@ -310,8 +331,11 @@ function convert(atom: AtomView, value: unknown, rich: Rich, inline: boolean): u
   }
 }
 
+// The key of each `Markdown` element, by the first node its content gave, so `write` gives it back.
+// Parsed Markdown starts with a block element, never with a bare string.
 const ids = new WeakMap<object, string>();
 
+/** The block a tree stands for, then every block nested in it, in document order. */
 export function toBlocks(element: Element, library: Library): Block[] {
   const found: Block[] = [];
   const walk = (el: Element): Block => {
@@ -319,6 +343,8 @@ export function toBlocks(element: Element, library: Library): Block[] {
     if (!schema) throw new TypeError(`No block is the component ${el.type}.`);
     const fields = fieldsOf(schema);
     const values = valuesOf(schema, el.props, parse);
+    // `toBlock` leaves out a default and names the bound props. A `richText()` prop is still its
+    // line of Markdown there, and an adapter gives nodes.
     const written = toBlock(
       schema,
       Object.fromEntries(
@@ -352,6 +378,7 @@ export function toBlocks(element: Element, library: Library): Block[] {
         if (child.type !== MARKDOWN) {
           const nested = walk(child);
           const node = blockNode(nested);
+          // `bound` is not in the attributes, so `elementsOf` finds it through the block.
           registerBlock(node, nested);
           children.push(node);
           continue;
@@ -391,6 +418,7 @@ export function elementKeys(root: Element) {
   };
 }
 
+/** The tree of a block: what `safeParse` reads from it, with each nested block as a component of its own. */
 export function toElement(block: Block, library: Library): Element {
   const type = componentName(block.name);
   const schema = library.get(type);
@@ -405,6 +433,7 @@ export function toElement(block: Block, library: Library): Element {
   const props = valuesOf(schema, data, print);
   const slots: Record<string, Element[]> = {};
   for (const { key, fragment, slot } of fieldsOf(schema)) {
+    // A default the block does not write stays out of the component too.
     if (!fragment && !Object.hasOwn(written, key)) delete props[key];
     if (slot) slots[key] = elementsOf(nodesOf(data, key), library);
   }
@@ -418,6 +447,7 @@ export function toElement(block: Block, library: Library): Element {
   };
 }
 
+/** The nested blocks among `nodes` as components, and each run of anything else as one `Markdown`. */
 function elementsOf(nodes: readonly Node[], library: Library): Element[] {
   const out: Element[] = [];
   let run: Node[] = [];

@@ -69,6 +69,7 @@ export function prompt(
 }
 
 function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string {
+  // Only a Comark fence is written with colons; a file or a section goes by its plain name.
   const mark = adapter === undefined || adapter.name === "comark" ? "::" : "";
   const lines = [`### ${named(schema, mark)}`];
   for (const shape of shapesOf(schema)) {
@@ -84,6 +85,7 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
       );
     }
     lines.push(...shapeLines(shape, mark !== ""));
+    // What goes inside a nested block is said under its parent, where the agent writes it.
     for (const [, atom, where] of writtenOrder(shape)) {
       for (const nested of nestedOf(atom)) {
         for (const inner of shapesOf(nested)) {
@@ -112,6 +114,7 @@ function blockPrompt(schema: BlockSchema, adapter: Adapter | undefined): string 
       }
     }
     const printed = printBlock(toBlock(schema, placeholderOf(schema, shape)), adapter);
+    // A file with no body ends in blank lines, which only a placeholder has.
     const example = shape.example === undefined ? printed.trimEnd() : printed;
     const ticks = example.includes("```") ? "````" : "```";
     lines.push(`${ticks}md`, example, ticks);
@@ -149,6 +152,7 @@ function shapeLines(shape: Shape, fence: boolean): string[] {
   return [
     ...(shape.description !== undefined ? [shape.description] : []),
     ...(props.length > 0 ? [`Props: ${props.join(", ")}.`] : []),
+    // The order is part of the instructions: it decides which of two paragraphs is which.
     ...(fragments.length > 0
       ? [`Fragments${fragments.length > 1 ? ", in this order" : ""}: ${fragments.join(", ")}.`]
       : []),
@@ -181,6 +185,7 @@ function describeProp(name: string, prop: Prop, fence: boolean): string {
     return `${isRequired(prop) ? "" : "optional "}value${described ? ` with the JSON Schema \`${JSON.stringify(described)}\`` : ""}`;
   }
   const atom = view(prop);
+  // The limits of a bound prop are those of the schema that reads what the binding gives.
   const read = atom.type === "bound" && atom.of ? view(atom.of) : atom;
   const readActions: readonly ActionView[] = read.pipe ?? [];
   const regex = readActions.find((a) => a.type === "regex")?.regex;
@@ -191,6 +196,7 @@ function describeProp(name: string, prop: Prop, fence: boolean): string {
   return [
     `${atom.optional && atom.fallback === undefined ? "optional " : ""}${kind}`,
     ...(regex ? [`matching \`${String(regex)}\``] : []),
+    // A plain attribute is text, so the instructions name the two ways a fence holds a list.
     ...(fence && read.type === "array"
       ? [`written as \`:${name}='[…]'\` or under \`${name}:\` in the YAML props`]
       : []),
@@ -279,6 +285,7 @@ function describeFragment(atom: AtomView): string {
     case "code":
       return `${opt}${atom.lang ? `${atom.lang.map((l) => `\`${l}\``).join(" or ")} ` : ""}code block`;
     case "richText": {
+      // Nothing has to be left over for the rich text, unless a limit asks for it.
       const body = (pipeLimit(atom, "minLength") ?? 0) > 0 ? "body" : "optional body";
       if (!atom.blocks) return body;
       const names = atom.blocks.map((n) => `\`${n}\``).join(" or ");
@@ -302,6 +309,7 @@ function placeholderOf(schema: BlockSchema, shape: Shape): unknown {
         data[name] = sampleValue(atom, "text");
     }
     for (const [name, atom] of writtenOrder(shape)) {
+      // A rich text with no minimum is read from nothing, so it is left out like an optional one.
       const needed =
         atom.type === "richText" ? pipeLimit(atom, "minLength") !== undefined : !atom.optional;
       if (name === key || needed) {
@@ -352,6 +360,7 @@ function sampleValue(atom: AtomView, word: string): unknown {
     case "paragraph":
       return part ? sampleValue(part, word) : [word];
     case "list": {
+      // An item that is a block holding itself would never end, so it is left empty.
       if (part?.ref !== undefined) return [];
       const item = part && schemaOf(part);
       return [item ? sampleBlock(item) : part ? sampleValue(part, word) : [word]];
@@ -360,6 +369,7 @@ function sampleValue(atom: AtomView, word: string): unknown {
       const cols = Object.entries(atom.columns ?? {}).map(([k, one]) => [k, view(one)] as const);
       const row = Object.fromEntries(cols.map(([k, one]) => [k, sampleValue(one, capitalize(k))]));
       if (!atom.rest) return [row];
+      // A table with no named column needs one the writer names, or it prints no header.
       return cols.length > 0
         ? { headers: cols.map(([k]) => k), rows: [row] }
         : {

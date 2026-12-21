@@ -26,6 +26,10 @@ export function tryJson(text: string): unknown {
   }
 }
 
+/**
+ * The entries of a record that came from outside: a getter that throws gives `UNREADABLE`, and a
+ * value that is no record gives none.
+ */
 export function entriesOf(value: unknown): ReadonlyMap<string, unknown> {
   if (!isRecord(value)) return EMPTY_MAP;
   let keys: string[];
@@ -47,6 +51,7 @@ export function entriesOf(value: unknown): ReadonlyMap<string, unknown> {
   return out;
 }
 
+/** Props are a plain object; YAML and a hand-built node can hold anything else. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   try {
     return typeof value === "object" && value !== null && !Array.isArray(value);

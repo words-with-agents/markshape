@@ -29,6 +29,10 @@ export function childrenOf(node: Node): readonly Node[] {
   return children;
 }
 
+/**
+ * The kind a node is read as. A fence named like an HTML tag (`::code`, `::a`) cannot be told
+ * from that tag and is read as it. An alert is a component: `blockquote` with an `as`.
+ */
 export function typeOf(node: Node): NodeType {
   if (typeof node === "string") return "text";
   if (node[0] === null || node[1].$?.html) return "html";
@@ -36,16 +40,22 @@ export function typeOf(node: Node): NodeType {
   return HTML_KINDS.get(node[0]) ?? "block";
 }
 
+// A node that sits inside a sentence: text, a comment, a mark, a link, or HTML that is not a block.
 export function isInline(node: Node): boolean {
   if (typeof node === "string" || node[0] === null) return true;
   return node[1].$?.html ? !node[1].$.block : PHRASING.has(node[0]);
 }
 
+/** The 1-based line a node starts on, when its reader had one. Comark's own `$.line` is the end line. */
 export function lineOf(node: Node): number | undefined {
   const start = typeof node === "string" ? undefined : node[1].$?.start;
   return typeof start === "number" ? start : undefined;
 }
 
+/**
+ * The name of the slot a node is, as Comark gives `#title`: a `template` with that `name` and no
+ * other attribute. A name `#` cannot write is the name of no slot.
+ */
 export function slotOf(node: Node | undefined): string | undefined {
   if (!node || typeof node === "string" || node[0] !== "template") return undefined;
   const { $: _notes, name, ...rest } = node[1];
@@ -54,10 +64,12 @@ export function slotOf(node: Node | undefined): string | undefined {
     : undefined;
 }
 
+/** The node of the slot `#name`, which holds `children`. */
 export function slotNode(name: string, children: Node[]): Element {
   return ["template", { name }, ...children];
 }
 
+/** The text a reader sees, marks and HTML tags dropped. An image gives its alt text. */
 export function plainText(nodes: readonly Node[]): string {
   let out = "";
   for (const node of nodes) {
@@ -78,6 +90,12 @@ function isCheckbox(node: Node | undefined): node is Element {
   );
 }
 
+/**
+ * The inline content of a heading, a paragraph, an item or a cell. An item holds blocks, so its
+ * text is what its first paragraph holds, and what `besideText` gives is not part of it; an item
+ * built by hand may hold the text itself. A task's checkbox is not part of the text, nor is the
+ * space after it.
+ */
 // Only the first paragraph is the item's text: a second one is beside it, as a nested list is.
 export function inlineOf(node: Node): readonly Node[] {
   const children = childrenOf(node);
@@ -125,6 +143,10 @@ export function mapFlow<T>(
   return out;
 }
 
+/**
+ * The children of a block, each run of inline nodes between blocks (as `:badge[New]` holds)
+ * read as one paragraph. A run of blank text is no paragraph.
+ */
 export function blockChildren(children: readonly Node[]): Node[] {
   // A run of blank text is no paragraph.
   return mapFlow<Node>(
@@ -142,6 +164,7 @@ export function besideText(item: Node): Node[] {
   return children.filter((child) => child !== first && !isInline(child));
 }
 
+/** Joins neighbouring texts and trims both ends, so a split entry reads like parsed Markdown. */
 export function tidyInline(nodes: readonly Node[]): Node[] {
   const out: Node[] = [];
   for (const node of nodes) {
@@ -155,6 +178,7 @@ export function tidyInline(nodes: readonly Node[]): Node[] {
   return out.filter((node) => node !== "");
 }
 
+/** The same node without the `$` notes a reader adds, for a value that is data and not a position. */
 export function withoutNotes(node: Node): Node {
   if (typeof node === "string") return node;
   if (!isElement(node)) {
@@ -169,6 +193,7 @@ export function countWords(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }
 
+/** The nodes in a value of unknown shape, each of the right shape. One that is not is left out. */
 export function soundNodes(value: unknown): Node[] {
   if (!Array.isArray(value)) return [];
   let out: Node[] | undefined;
@@ -211,14 +236,21 @@ function soundNode(item: unknown): Node | undefined {
 // `attrs` holds them as written, a binding as `:name`.
 const blocks = new WeakMap<Element, Block>();
 
+/** Called by a reader: the element is the block `block`. */
 export function registerBlock(element: Element, block: Block): void {
   blocks.set(element, block);
 }
 
+/** The block a reader made of an element. An element it did not read, or one built by hand, has none. */
 export function blockOf(element: Node): Block | undefined {
   return isElement(element) ? blocks.get(element) : undefined;
 }
 
+/**
+ * The block a component element is. One no reader made, built by hand or by `write`, gives its
+ * attributes as written: `$` is left out, `:n="2"` is the number and a binding that is not JSON is
+ * a path into data the element does not have, so it is `unbound`.
+ */
 export function componentOf(element: Element): Block {
   const read = blockOf(element);
   if (read) return read;
@@ -243,6 +275,7 @@ export function componentOf(element: Element): Block {
   };
 }
 
+/** The text of everything inside, as a highlighter's spans hold the lines of a code block. */
 export function deepText(nodes: readonly Node[]): string {
   let out = "";
   for (const node of nodes) {
@@ -254,12 +287,14 @@ export function deepText(nodes: readonly Node[]): string {
 
 export interface CodeRead {
   lang?: string;
+  /** The info string rebuilt as `[file] {1,3-4} rest`, the way it was written. */
   meta?: string;
   filename?: string;
   highlights?: number[];
   value: string;
 }
 
+/** The language, file, highlighted lines and text of a `pre`. */
 export function codeOf(pre: Element): CodeRead {
   const attrs = pre[1];
   const rest = typeof attrs.meta === "string" ? attrs.meta : undefined;
@@ -295,6 +330,7 @@ export function codeOf(pre: Element): CodeRead {
   };
 }
 
+// `[1, 3, 4]` back to `1,3-4`.
 function ranges(lines: readonly number[]): string {
   const spans: [number, number][] = [];
   for (const line of lines) {
@@ -305,12 +341,14 @@ function ranges(lines: readonly number[]): string {
   return spans.map(([start, end]) => (start === end ? `${start}` : `${start}-${end}`)).join(",");
 }
 
+/** The kind of an alert, as in `> [!NOTE]`: the `as` of a `blockquote`. */
 export function alertOf(node: Node): string | undefined {
   return isElement(node) && node[0] === "blockquote" && typeof node[1].as === "string"
     ? node[1].as
     : undefined;
 }
 
+// `1,3-4` as `[1, 3, 4]`.
 export function linesIn(spec: string): number[] {
   return spec.split(",").flatMap((span) => {
     const [start = Number.NaN, end = start] = span.split("-").map(Number);
@@ -330,6 +368,7 @@ export function rowsOf(node: Node, mode: "parse" | "stringify"): Node[] {
   });
 }
 
+// Comark's task item: the checkbox opens the paragraph, and the text keeps its leading space.
 export function taskItem(checked: boolean, blocks: Node[], notes?: Element[1]): Element {
   const box: Element = [
     "input",
@@ -355,6 +394,7 @@ export function taskItem(checked: boolean, blocks: Node[], notes?: Element[1]): 
   return ["li", { class: "task-list-item", ...notes }, ["p", attrs, box, ...label], ...rest];
 }
 
+/** Whether a task item is checked: its checkbox's `:checked`. An item with no checkbox gives `undefined`. */
 export function checkedOf(item: Node): boolean | undefined {
   const children = childrenOf(item);
   const inline =
