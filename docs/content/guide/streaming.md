@@ -6,59 +6,35 @@ navigation.group: Tasks
 icon: i-lucide-radio
 ---
 
-A block that a model is still writing is not wrong, it is unfinished. With `partial`, markshape reads what has arrived and holds back the issues that only say "not there yet".
+With `partial`, markshape parses what has arrived of an unfinished block and holds back issues caused by incomplete input instead of reporting errors mid-stream.
 
 ```ts [stream.ts]
 import * as m from "markshape";
 import { comark } from "markshape/comark";
 import { TrailCard } from "./trail-card.ts";
 
-const half = `::trail-card{variant="outline"}
-## Marmot Ridge
-
-- Distance: **8** km
-- Climb`;
-
+const half = '::trail-card{variant="outline"}\n## Marmot Ridge\n\n- Distance: **8** km\n- Climb';
 const [block] = await comark().read(half, { partial: true });
 const result = m.safeParse(TrailCard, block, { partial: block.open });
-
-console.log(block.open, result.success, result.issues, result.pending);
-console.log(result.output.title, result.output.stats?.length);
+// block.open === true, result.success === false, result.issues.length === 0
+// result.pending contains "stats"
+// result.output.title === "Marmot Ridge", result.output.stats?.length === 1
 ```
-
-```txt [Output]
-true false [] [ 'stats' ]
-Marmot Ridge 1
-```
-
-The fence has no closing `::`, so the adapter marks the block `open`. The title and the first stat are in the output. The second stat has no colon yet, so `stats` is in `pending` and raises no issue.
 
 ## Two options, one per step
 
-| Option | What it does |
+| Option | Effect |
 | --- | --- |
-| `comark().read(source, { partial: true })` | closes an unfinished fence so it can be read, and sets `open: true` on a block with no closing `::` |
-| `m.safeParse(schema, block, { partial: true })` | moves `prop-missing` and `fragment-missing` into `pending`, and holds back every issue on the block's last node |
+| `comark().read(source, { partial: true })` | auto-closes unfinished fences and marks them `open: true` |
+| `m.safeParse(schema, block, { partial: true })` | moves missing props/fragments to `pending` and suppresses issues on the last node |
 
-The option of `safeParse` alone decides. Pass `{ partial: block.open }` so that only the block still being written is treated as unfinished. A block the model has closed gets a full check.
-
-Without `partial` on `read`, a file is read as written and no block is `open`.
+Pass `{ partial: block.open }` so closed blocks receive a full check. Without `{ partial: true }`, the half block above reports `trail-card "Marmot Ridge", stats item 2: "Climb" has no colon. Write it as "label: value".`
 
 ## What the result means
 
-- `success` is `false` while anything is pending, so do not store the output yet.
-- `pending` lists the props and fragments that have not arrived or are not complete.
-- `issues` holds real problems only: content that is already complete and wrong.
-
-Without `{ partial: true }`, the same half block reports the issue:
-
-```txt
-trail-card "Marmot Ridge", stats item 2: "Climb" has no colon. Write it as "label: value".
-```
+While anything is pending, `success` is `false` (every output key is optional), `pending` names incomplete fields for placeholders, and `issues` reports only finished, invalid content.
 
 ## A whole stream
-
-This table follows one card as it arrives. Each row parses the text so far with `{ partial: block.open }`.
 
 | Last line received | `open` | `success` | `pending` | Output so far |
 | --- | --- | --- | --- | --- |
@@ -68,11 +44,9 @@ This table follows one card as it arrives. Each row parses the text so far with 
 | `- Climb: 320 m`, then `:` | `true` | `true` | none | title, 2 stats |
 | `::` | not set | `true` | none | title, 2 stats |
 
-No row has an issue.
-
 ## In a component
 
-Parse on every chunk and render what is there. `pending` tells the component what to show a placeholder for.
+Pass all text received so far to `onChunk`. In your `draw` function, show placeholders for pending fields.
 
 ```ts
 function onChunk(text: string) {
@@ -85,8 +59,6 @@ function onChunk(text: string) {
     });
 }
 ```
-
-`draw` is your own function. Every key of `result.output` is optional while `success` is `false`, so a renderer for streamed blocks takes optional keys.
 
 ## Next
 

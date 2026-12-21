@@ -5,13 +5,11 @@ navigation.order: 6
 icon: i-lucide-stethoscope
 ---
 
-[Vite Doctor](https://github.com/words-with-agents/vite-doctor) checks the code and the config of a Vite project. `markshape/doctor` is an extension for it: the issues the [command line](/integrations/cli) prints become diagnostics in the same report.
-
-The output on this page is a run in [`examples/basic`](https://github.com/words-with-agents/markshape/tree/main/examples/basic).
+`markshape/doctor` is a [Vite Doctor](https://github.com/words-with-agents/vite-doctor) (`>=0.3.3`) extension that turns markshape issues into Doctor diagnostics. Output below is from [`examples/basic`](https://github.com/words-with-agents/markshape/tree/main/examples/basic).
 
 ## Register the extension
 
-Install `vite-doctor` 0.3.3 or later next to markshape. Vite Doctor loads an extension from a config it runs, so register it in `doctor.config.ts`:
+Register `markshape()` in `doctor.config.ts`. By default it loads `markshape.config.ts` from the project root and checks `**/*.md` (excluding `node_modules` and `dist`):
 
 ```ts [doctor.config.ts]
 import markshape from "markshape/doctor";
@@ -20,11 +18,7 @@ import { defineDoctorConfig } from "vite-doctor/config";
 export default defineDoctorConfig({ extensions: [markshape()] });
 ```
 
-With no option the extension loads `markshape.config.ts` from the project root, as the command does, and checks every `**/*.md` outside `node_modules` and `dist`.
-
 ## Run it
-
-The second stat of a card in `docs/trails.md` has no colon:
 
 ```txt
 $ npx vite-doctor . --config doctor.config.ts
@@ -38,75 +32,33 @@ MARKSHAPE0011  An entry has no separator · 1 Diagnostic · proven
     confidence: proven
 ```
 
-Vite Doctor prints its summary and its other findings around these lines. Every diagnostic is an error, so the run exits with 1.
-
-| Part | Holds |
-| --- | --- |
-| code | `MARKSHAPE` and the number of the [issue code](#codes) |
-| message | the block, the place and the `problem` of the [issue](/guide/issues#an-issue) |
-| `fix` | the `fix` of the issue |
-| `sources` | the file from the project root, the line of the issue, and the column of the first character on that line |
-| `see` | the row of the issue code in [Codes](/guide/issues#codes) |
-| `rule` | `markshape/` and the issue code, or the `id` of the check that raised it |
-
-A fence has the line of its opening `::name`, as on the [command line](/integrations/cli#lines). A run that cannot load the config stops with the sentence the command prints and exits with 2.
+Each diagnostic is an error (exit 1). If Doctor cannot load the config, it exits with 2. The [issue](/guide/issues#an-issue) includes a fix and a docs link. For Comark fences, the source points to the [opening line](/integrations/cli#lines).
 
 ## A check with an id
 
-An `id` on `m.regex`, `m.check` or `m.missing` is the `rule` of its issue, and the rule of its diagnostic. A suppression in the Doctor config then names that check alone:
-
-```ts
-const Hut = m.block("hut", {
-  props: {
-    code: m.pipe(
-      m.string(),
-      m.regex(/^[A-Z]{3}$/, 'Write three capital letters, such as "MRH".', { id: "huts/code" }),
-    ),
-  },
-});
-```
-
-`::hut{code="mrh"}` is reported as `MARKSHAPE0018` with the rule `huts/code`.
+The default rule is `markshape/<code>`. Give `m.regex`, `m.check` or `m.missing` an `id` to use as the rule so a Doctor suppression can target that check alone.
 
 ## Options
 
 | Option | Default | Holds |
 | --- | --- | --- |
-| `config` | `markshape.config.ts` | the path of another config file from the project root, or the config itself: `markshape({ config: { blocks: [TrailCard] } })` |
-| `include` | `**/*.md` | the Markdown to check, as a glob from the project root |
+| `config` | `markshape.config.ts` | config path from project root, or an inline `Config` object |
+| `include` | `**/*.md` | Markdown glob from project root |
 | `exclude` | `**/node_modules/**`, `**/dist/**` | globs to skip |
-
-The keys of `files` in the config are read from the project root.
 
 ## Codes
 
-A code keeps its number in every release.
+Codes are stable across releases (`MARKSHAPE0001`–`MARKSHAPE0021` in `IssueCode` order):
 
-| Code | Issue code |
+| Codes | Issue codes |
 | --- | --- |
-| `MARKSHAPE0001` | `prop-missing` |
-| `MARKSHAPE0002` | `prop-invalid` |
-| `MARKSHAPE0003` | `prop-unknown` |
-| `MARKSHAPE0004` | `prop-unbound` |
-| `MARKSHAPE0005` | `prop-unsafe` |
-| `MARKSHAPE0006` | `prop-literal` |
-| `MARKSHAPE0007` | `fragment-missing` |
-| `MARKSHAPE0008` | `fragment-invalid` |
-| `MARKSHAPE0009` | `content-unexpected` |
-| `MARKSHAPE0010` | `block-unknown` |
-| `MARKSHAPE0011` | `entry-separator` |
-| `MARKSHAPE0012` | `too-short` |
-| `MARKSHAPE0013` | `too-long` |
-| `MARKSHAPE0014` | `too-many-words` |
-| `MARKSHAPE0015` | `not-integer` |
-| `MARKSHAPE0016` | `too-small` |
-| `MARKSHAPE0017` | `too-large` |
-| `MARKSHAPE0018` | `regex` |
-| `MARKSHAPE0019` | `url` |
-| `MARKSHAPE0020` | `check` |
-| `MARKSHAPE0021` | `variant-unknown` |
+| `0001`–`0006` | `prop-missing`, `prop-invalid`, `prop-unknown`, `prop-unbound`, `prop-unsafe`, `prop-literal` |
+| `0007`–`0011` | `fragment-missing`, `fragment-invalid`, `content-unexpected`, `block-unknown`, `entry-separator` |
+| `0012`–`0017` | `too-short`, `too-long`, `too-many-words`, `not-integer`, `too-small`, `too-large` |
+| `0018`–`0021` | `regex`, `url`, `check`, `variant-unknown` |
 
 ## Next
 
 - [Issues](/guide/issues), read what each issue code means
 - [Command line](/integrations/cli), print the same issues without Vite Doctor
+- [For agents](/guide/agents), run the write and check loop
