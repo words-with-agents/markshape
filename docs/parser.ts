@@ -1,7 +1,5 @@
 type Node = string | [string, Record<string, unknown>, ...Node[]]
 
-// Code blocks start wrapped, so a long command or comment stays on screen, and the Wrap button turns it off.
-// comark-code reads `wrap` from the block when it renders, after every parse plugin.
 const visit = (nodes: Node[]) => {
   for (const node of nodes) {
     if (!Array.isArray(node)) continue
@@ -14,9 +12,6 @@ const wrapCode = { name: 'markshape-wrap-code', post: (state: { tree: { nodes: N
 
 export default {
   plugins: [wrapCode],
-  // The package manager tabs of every `sh pm` block: pnpm first, each with its logo. The logos are vscode-icons'
-  // file-type icons (MIT), inlined so a page parses without asking the Iconify API for them. pnpm's white blocks are
-  // grey, so they show on the light theme too.
   comarkUi: {
     tabs: {
       managers: ['pnpm', 'npm', 'yarn', 'bun'],

@@ -1,14 +1,8 @@
 # Deploy the docs site
 
-In [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/), connect the repository to the `markshape-docs` Worker. Use the repository root as the root directory so the build can use the workspace lockfile. Use the Node.js version pinned in [`.node-version`](../.node-version) and the pnpm version pinned in the root `package.json`.
+Connect the repo to the `markshape-docs` Worker in Cloudflare Workers Builds using the repo root (for the lockfile), Node from [`.node-version`](../.node-version) and pnpm from root `package.json`:
 
-| Setting | Command |
-| --- | --- |
-| Build command | `pnpm --filter markshape-docs build` |
-| Deploy command | `pnpm --filter markshape-docs run deploy` |
+- **Build command:** `pnpm --filter markshape-docs build`
+- **Deploy command:** `pnpm --filter markshape-docs run deploy` (applies D1 migrations, then deploys)
 
-The IDs of the `markshape-docs` D1 database and KV namespace are pinned in `nuxt.config.ts`, because Workers Builds starts from a clean checkout.
-
-Configure a Workers Builds API token scoped to the target account with the permissions required to deploy the Worker **and** D1 Write (shown as **D1: Edit** when creating the token). The default build token does not have D1 Write. Use the workspace deploy command instead of the default `wrangler deploy`: the workspace script applies pending D1 migrations without prompting and uploads the Worker only if the migration command succeeds.
-
-The site is linked in the ViteHub Console as `markshape docs`, and `nuxt.config.ts` sets the link's public key as a Worker var. Do not put the private key on the Worker. Keep credentials out of the repository.
+`nuxt.config.ts` pins the D1/KV IDs for clean checkouts and sets the ViteHub Console public key. The Workers Builds API token must include **D1: Edit**; keep private keys out of the repo.
