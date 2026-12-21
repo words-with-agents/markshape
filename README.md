@@ -11,7 +11,7 @@
 
 [![docs](https://comark-ui.onmax.me/badge.svg?label=docs&value=markshape.wordswithagents.com)](https://markshape.wordswithagents.com)
 
-A component whose content lives in Markdown gets described three times: in a hand-written reader, in the component's prop types, and in the instructions an agent reads. A prop changes in one and the other two drift. markshape lets you describe the component once. That one schema checks the Markdown, types the props, writes the instructions and writes Markdown back from data.
+Describe each Markdown component once: one schema validates the Markdown, types Vue/React/Svelte props, generates agent instructions and writes Markdown back from data.
 
 [Docs](https://markshape.wordswithagents.com) · [Installation](https://markshape.wordswithagents.com/guide/installation) · [Schemas](https://markshape.wordswithagents.com/guide/schemas) · [For agents](https://markshape.wordswithagents.com/guide/agents)
 
@@ -21,11 +21,11 @@ A component whose content lives in Markdown gets described three times: in a han
 npm install markshape
 ```
 
-Node.js 22.20 or later. The [Comark adapter](https://markshape.wordswithagents.com/integrations/comark) needs `comark`, and each [renderer](https://markshape.wordswithagents.com/guide/renderers) needs `vue`, `react` or `svelte`.
+Requires Node.js 22.20+. Optional peers: `comark` for [Comark fences](https://markshape.wordswithagents.com/integrations/comark), and `vue`, `react` or `svelte` for [renderers](https://markshape.wordswithagents.com/guide/renderers).
 
 ## Use
 
-Write the schema of a block in `markshape.config.ts`. This one is a trail card: a heading, then one stat per bullet as `Label: value`.
+Define schemas in `markshape.config.ts`:
 
 ```ts
 import * as m from "markshape";
@@ -51,8 +51,6 @@ export type Trail = m.InferOutput<typeof TrailCard>;
 export default m.defineConfig({ blocks: [TrailCard] });
 ```
 
-Then check your Markdown. The second stat of this card has no colon:
-
 <!-- prettier-ignore -->
 ```md
 ::trail-card{variant="outline" href="/routes/marmot-ridge"}
@@ -72,19 +70,6 @@ $ npx markshape
 error entry-separator  docs/trails.md:5  trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".
 ```
 
-That is a run in [`examples/basic`](./examples/basic), which has this schema and two for whole files. The [command](https://markshape.wordswithagents.com/integrations/cli) names the fix in one sentence, exits with 1, and prints a report for programs with `--json`. In code, `m.safeParse(TrailCard, block)` returns the same sentence, never throws and keeps what is valid. The same schema also gives you:
+From [`examples/basic`](./examples/basic). The same schema powers [`safeParse`](https://markshape.wordswithagents.com/guide/issues) (never throws, keeps valid parts), [Vue/React/Svelte types](https://markshape.wordswithagents.com/guide/renderers), [`prompt`](https://markshape.wordswithagents.com/guide/prompt), [`write`](https://markshape.wordswithagents.com/guide/writing), [streaming](https://markshape.wordswithagents.com/guide/streaming), [plain Markdown](https://markshape.wordswithagents.com/integrations/markdown)/[front matter](https://markshape.wordswithagents.com/integrations/frontmatter), [CLI](https://markshape.wordswithagents.com/integrations/cli) (`--json`), and [Vite Doctor](https://markshape.wordswithagents.com/integrations/vite-doctor) (`markshape/doctor`).
 
-- [Types](https://markshape.wordswithagents.com/guide/renderers) for a Vue, React or Svelte component, and a `Nodes` component for the inline Markdown.
-- [Agent instructions](https://markshape.wordswithagents.com/guide/prompt) from `npx markshape prompt trail-card`.
-- [Markdown from data](https://markshape.wordswithagents.com/guide/writing) with `m.write`, which parses back to the same data.
-- [Streaming](https://markshape.wordswithagents.com/guide/streaming): a block a model is still writing renders what has arrived.
-- Checks for [plain Markdown files](https://markshape.wordswithagents.com/integrations/markdown) and [front matter](https://markshape.wordswithagents.com/integrations/frontmatter), such as a `SKILL.md`.
-- The same issues in a [Vite Doctor](https://markshape.wordswithagents.com/integrations/vite-doctor) run, with `markshape/doctor`.
-
-## For agents
-
-Load the skill, [`skills/markshape/SKILL.md`](./skills/markshape/SKILL.md): it says when to run `markshape prompt` and `markshape`, and how to act on an issue. The [For agents](https://markshape.wordswithagents.com/guide/agents) page has a prompt to paste and the loop that checks what you wrote. Before changing this repository, read [`AGENTS.md`](./AGENTS.md).
-
-## License
-
-MIT
+For coding agents, load [`skills/markshape/SKILL.md`](./skills/markshape/SKILL.md) (see [For agents](https://markshape.wordswithagents.com/guide/agents)). Contributors: read [`AGENTS.md`](./AGENTS.md). MIT licensed.
