@@ -168,9 +168,50 @@ test("prompt writes the instructions an agent reads", () => {
       src: m.optional(m.code({ lang: "ts" })),
     },
   });
-  expect(page).toContain(m.prompt([TrailCard, Hut]));
-  expect(page).toContain(m.prompt([TrailCard, Notice], { only: ["notice"] }));
-  expect(page).toContain(m.prompt([TrailCard], { adapter: markdown({ name: "trail-card" }) }));
+  const excerpts = Array.from(
+    page.matchAll(/^````txt \[Output excerpt\]\n([\s\S]*?)\n````$/gm),
+    (match) => match[1],
+  );
+  expect(excerpts).toHaveLength(2);
+  const [card, notice] = excerpts;
+  expect(m.prompt([TrailCard, Hut])).toBe(
+    [
+      card,
+      "",
+      "### `::hut`",
+      "Props: `beds` (number).",
+      "Fragments, in this order: level 2 heading (`title`), paragraph of up to 5 words (`intro`), numbered items (`steps`), optional table with the columns `item`, `grams` (`gear`), optional `ts` code block (`src`).",
+      "```md",
+      '::hut{:beds="1"}',
+      "## Title",
+      "",
+      "Text",
+      "",
+      "1. Text",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+  expect(m.prompt([TrailCard, Notice], { only: ["notice"] })).toBe(
+    [
+      notice,
+      'When `type` is `"weather"` or `"tip"`:',
+      "A weather warning or a tip: one heading.",
+      'Props: `type` (`"weather"` | `"tip"`).',
+      "Fragments: heading (`title`).",
+      "```md",
+      '::notice{type="weather"}',
+      "## Title",
+      "::",
+      "```",
+    ].join("\n"),
+  );
+  const file = m.prompt([TrailCard, Hut], {
+    only: ["trail-card"],
+    adapter: markdown({ name: "trail-card" }),
+  });
+  expect(file).toMatch(/^### `trail-card`\n/);
+  expect(file).toContain("```md\n---\nhref: /routes/marmot-ridge\nvariant: outline\n---\n");
 });
 
 const html =
