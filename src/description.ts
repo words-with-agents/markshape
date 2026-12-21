@@ -1,36 +1,5 @@
 // `toDescription` and `fromDescription`: a block schema as plain JSON, and back.
-import {
-  array,
-  boolean,
-  bound,
-  code,
-  entry,
-  flag,
-  heading,
-  image,
-  integer,
-  link,
-  list,
-  maxLength,
-  maxValue,
-  maxWords,
-  meta,
-  minLength,
-  minValue,
-  missing,
-  number,
-  optional,
-  paragraph,
-  picklist,
-  pipe,
-  quote,
-  regex,
-  richText,
-  string,
-  table,
-  text,
-  url,
-} from "./atoms.ts";
+import * as atoms from "./atoms.ts";
 import { own } from "./attrs.ts";
 import { block, frontmatter, variant } from "./block.ts";
 import type {
@@ -228,60 +197,61 @@ function actionsOf(actions: readonly Action<never>[], walk: Walk): ActionDescrip
 }
 
 const ACTION_BUILDERS = {
-  minLength: ({ value = 0 }) => cast(minLength(value)),
-  maxLength: ({ value = 0 }) => cast(maxLength(value)),
-  maxWords: ({ value = 0 }) => cast(maxWords(value)),
-  minValue: ({ value = 0 }) => cast(minValue(value)),
-  maxValue: ({ value = 0 }) => cast(maxValue(value)),
-  integer: () => cast(integer()),
-  url: () => cast(url()),
+  minLength: ({ value = 0 }) => cast(atoms.minLength(value)),
+  maxLength: ({ value = 0 }) => cast(atoms.maxLength(value)),
+  maxWords: ({ value = 0 }) => cast(atoms.maxWords(value)),
+  minValue: ({ value = 0 }) => cast(atoms.minValue(value)),
+  maxValue: ({ value = 0 }) => cast(atoms.maxValue(value)),
+  integer: () => cast(atoms.integer()),
+  url: () => cast(atoms.url()),
   regex: ({ source = "", flags = "", fix, id }) =>
     cast(
-      regex(
+      atoms.regex(
         new RegExp(source, flags),
         fix ?? `Match /${source}/.`,
         id === undefined ? undefined : { id },
       ),
     ),
-  missing: ({ fix = "", id }) => cast(missing(fix, id === undefined ? undefined : { id })),
-  meta: ({ meta: labels = {} }) => cast(meta(labels)),
+  missing: ({ fix = "", id }) => cast(atoms.missing(fix, id === undefined ? undefined : { id })),
+  meta: ({ meta: labels = {} }) => cast(atoms.meta(labels)),
 } satisfies Record<string, (a: ActionDescription) => Action<never>>;
 
 const ATOM_BUILDERS = {
-  string,
-  number,
-  boolean,
-  text,
-  image,
-  link,
-  quote,
-  picklist: (d) => picklist(d.options ?? []),
-  flag: (d, from) => flag(cast(d.of && !Array.isArray(d.of) && from(d.of))),
-  bound: (d, from) => (d.of && !Array.isArray(d.of) ? bound(cast(from(d.of))) : bound()),
+  string: atoms.string,
+  number: atoms.number,
+  boolean: atoms.boolean,
+  text: atoms.text,
+  image: atoms.image,
+  link: atoms.link,
+  quote: atoms.quote,
+  picklist: (d) => atoms.picklist(d.options ?? []),
+  flag: (d, from) => atoms.flag(cast(d.of && !Array.isArray(d.of) && from(d.of))),
+  bound: (d, from) =>
+    d.of && !Array.isArray(d.of) ? atoms.bound(cast(from(d.of))) : atoms.bound(),
   entry: (d, from) =>
-    entry(
+    atoms.entry(
       mapValues(d.shape ?? {}, (v) => cast(from(v))),
       { separator: d.separator },
     ),
-  heading: (d, from) => heading(d.part && cast(from(d.part)), { depth: d.depth }),
-  paragraph: (d, from) => paragraph(d.part && cast(from(d.part))),
-  code: (d) => code({ lang: d.lang }),
+  heading: (d, from) => atoms.heading(d.part && cast(from(d.part)), { depth: d.depth }),
+  paragraph: (d, from) => atoms.paragraph(d.part && cast(from(d.part))),
+  code: (d) => atoms.code({ lang: d.lang }),
   block: (d, _, resolve) => resolve(d.name ?? ""),
   list: (d, from, resolve) => {
     const opts = { ordered: d.ordered };
-    if (d.part?.ref !== undefined) return list(d.part.ref, opts);
-    if (d.part?.type === "block") return list(resolve(d.part.name ?? ""), opts);
-    return list(d.part && cast(from(d.part)), opts);
+    if (d.part?.ref !== undefined) return atoms.list(d.part.ref, opts);
+    if (d.part?.type === "block") return atoms.list(resolve(d.part.name ?? ""), opts);
+    return atoms.list(d.part && cast(from(d.part)), opts);
   },
   table: (d, from) => {
     const cols = mapValues(d.columns ?? {}, (v) => cast(from(v)));
-    return d.rest ? table(cols, { rest: cast(from(d.rest)) }) : table(cols);
+    return d.rest ? atoms.table(cols, { rest: cast(from(d.rest)) }) : atoms.table(cols);
   },
   array: (d, from, resolve) => {
-    if (d.ref !== undefined) return array(d.ref);
-    if (Array.isArray(d.of)) return array(d.of.map((one) => resolve(one.name ?? "")));
-    if (d.of?.type === "block") return array(resolve(d.of.name ?? ""));
-    return array(cast(d.of && from(d.of)));
+    if (d.ref !== undefined) return atoms.array(d.ref);
+    if (Array.isArray(d.of)) return atoms.array(d.of.map((one) => resolve(one.name ?? "")));
+    if (d.of?.type === "block") return atoms.array(resolve(d.of.name ?? ""));
+    return atoms.array(cast(d.of && from(d.of)));
   },
 } satisfies Record<
   string,
@@ -312,7 +282,7 @@ export function fromDescription(description: BlockDescription): BlockSchema {
                 )
               : shapeFrom(body, resolve),
           );
-    const final = actions.length === 0 ? schema : pipe(schema, ...actions.map(cast));
+    const final = actions.length === 0 ? schema : atoms.pipe(schema, ...actions.map(cast));
     built.set(name, final);
     return final;
   };
@@ -358,9 +328,9 @@ function actionsFrom(actions: readonly ActionDescription[] | undefined): Action<
 function atomFrom(d: AtomDescription, resolve: Resolve): Built {
   const from = (one: AtomDescription): Built => atomFrom(one, resolve);
   const build = own(ATOM_BUILDERS, d.type);
-  let out: Built = build ? build(d, from, resolve) : richText({ blocks: d.blocks });
+  let out: Built = build ? build(d, from, resolve) : atoms.richText({ blocks: d.blocks });
   const actions = actionsFrom(d.pipe);
-  if (actions.length > 0) out = pipe(out, ...actions.map(cast));
+  if (actions.length > 0) out = atoms.pipe(out, ...actions.map(cast));
   if (d.optional !== true) return out;
-  return d.fallback === undefined ? optional(out) : optional(out, d.fallback);
+  return d.fallback === undefined ? atoms.optional(out) : atoms.optional(out, d.fallback);
 }
