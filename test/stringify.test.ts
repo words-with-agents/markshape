@@ -98,48 +98,6 @@ test.each(literal.filter(([, value]) => !value.includes("\n")))(
     expect(await throughComark(nodes)).toEqual(nodes);
   },
 );
-const sample = `# Title **bold** *em* ~~del~~ \`code\`
-
-Text with [link](/to "T") and ![alt](/i.png "IT")  
-after break.
-
-- a
-- [x] done
-
-1. one
-
-> quote
-
-> [!NOTE]
-> alert
-
-***
-
-| A | B |
-| :- | -: |
-| 1 | 2 |
-
-\`\`\`ts [file.ts] {1-2} meta
-const a = 1
-\`\`\`
-
-<div>raw</div>
-
-::card{title="T" :n="2"}
-#footer
-foot
-::
-
-Inline :badge[New]{color="green"} here.
-`;
-
-test("the sample reads back as the same tree after stringify", async () => {
-  const options = { autoUnwrap: false, headingIds: false };
-  const { nodes } = await parseMarkdown(sample, options);
-  const again = await parseMarkdown(stringify(nodes), options);
-
-  expect(again.nodes).toEqual(nodes);
-});
 
 // What Comark reads, written and read again, is the same tree.
 test.each([
@@ -199,19 +157,6 @@ test("Comark keeps a backslash before a bar in code and image text", async () =>
     "::card\n| Item | Count |\n| --- | --- |\n| `a\\\\|b` | 16 |\n| ![a\\\\|b](/foo) | 17 |\n::",
   );
   expect((await fences.read(fences.write(card!)))[0]?.children).toEqual(card?.children);
-});
-
-test("a bar in inline code in a cell is escaped", () => {
-  const written = stringify([
-    [
-      "table",
-      {},
-      ["thead", {}, ["tr", {}, ["th", {}, "a"]]],
-      ["tbody", {}, ["tr", {}, ["td", {}, ["code", {}, "a|b"]]]],
-    ],
-  ]);
-
-  expect(written).toContain("`a\\|b`");
 });
 
 test("code fences handle many separate backtick runs", () => {

@@ -1,3 +1,5 @@
+import { createMarkdownParser } from "comark";
+import { paragraph } from "./fixtures/trail-card.ts";
 // The first consumers: the `::diff`, `::chart` and `::screenshot` of comark-ui, whose readers were
 // written by hand. Each schema here says what its reader checks, reads a fence from that package's
 // docs to the data the reader takes from it, and names two mistakes its authors make.
@@ -197,6 +199,159 @@ test("ports: the schema alone refuses what the hand-written readers refused", as
       message:
         'recipe "Deploy", command: the code block is missing. Show the command to run in a ```sh block.',
     },
+  ]);
+});
+
+const percent = m.pipe(m.number(), m.minValue(0), m.maxValue(100));
+const size = m.pipe(
+  m.number(),
+  m.check((v) => v > 0, "Write a width or a height above 0."),
+  m.maxValue(100),
+);
+const color = m.optional(
+  m.pipe(
+    m.string(),
+    m.regex(
+      /^(?:red|amber|green|blue|violet|gray|#(?:[\da-f]{3}|[\da-f]{6}))$/i,
+      "Write a colour name or hex.",
+    ),
+  ),
+);
+const Annotation = m.pipe(
+  m.block("annotation", {
+    props: {
+      x: percent,
+      y: percent,
+      w: size,
+      h: size,
+      mark: m.optional(
+        m.picklist([
+          "none",
+          "box",
+          "circle",
+          "underline",
+          "line",
+          "highlight",
+          "bracket",
+          "cross",
+          "check",
+        ]),
+        "box",
+      ),
+      color,
+      side: m.optional(m.picklist(["left", "right", "top", "bottom"])),
+    },
+    fragments: { note: m.pipe(m.richText(), m.minLength(1)) },
+  }),
+  m.check(
+    (b) => b.x + b.w <= 100.5 && b.y + b.h <= 100.5,
+    "The box runs past the image edge. Keep x + w and y + h within 100.",
+  ),
+  m.check(
+    (b) => b.mark !== "none" || b.side !== undefined,
+    'mark="none" draws nothing. Add a side, as in side="top", or write a mark such as box.',
+    { path: ["mark"] },
+  ),
+);
+const Screenshot = m.block("screenshot", {
+  props: {
+    src: m.pipe(m.string(), m.url()),
+    alt: m.string(),
+    href: m.optional(m.string()),
+    viewport: m.optional(
+      m.pipe(
+        m.string(),
+        m.regex(/^\d+\s*[x×]\s*\d+$/i, "Write the capture size in pixels, as in 1440x900."),
+      ),
+    ),
+  },
+  fragments: { annotations: m.array(Annotation), caption: m.richText() },
+});
+const Compare = m.pipe(
+  m.block("compare", {
+    props: { mode: m.optional(m.picklist(["columns", "slider"]), "columns") },
+    fragments: { shots: m.pipe(m.array(Screenshot), m.minLength(2), m.maxLength(2)) },
+  }),
+  m.check(
+    ({ shots: [before, after] }) => [
+      ...(before?.src === after?.src ? [{ path: ["shots", 1, "src"] }] : []),
+      ...(before?.viewport?.replaceAll(" ", "") === after?.viewport?.replaceAll(" ", "")
+        ? []
+        : [
+            {
+              id: "compare-viewport-mismatch",
+              path: ["shots", 1, "viewport"],
+              fix: `The first was captured at ${before?.viewport ?? "no size"} and the second at ${after?.viewport ?? "no size"}. Capture both at the same size.`,
+            },
+          ]),
+    ],
+    "Both screenshots show the same image, so there is no change to see. Point the second one at the new capture.",
+    { id: "compare-same-image" },
+  ),
+);
+
+const compare = [
+  "::compare",
+  ':::screenshot{src="/before.png" alt="Filter toolbar wrapping" viewport="640x250"}',
+  '::::annotation{x=4.5 y=28.7 w=90.9 h=44.4 color="red"}\nToolbar wraps.\n::::',
+  '::::annotation{x=22.4 y=50.4 w=13.3 h=20.6 mark="none" side="top"}\n**Apply** sits lower.\n::::',
+  ":::",
+  ':::screenshot{#after src="/after.png" alt="Filter toolbar on one row" viewport="640x250"}',
+  '::::annotation{x=82.5 y=33.1 w=10.9 h=16 mark="check" color="green"}\n**Apply** lines up.\n::::',
+  "\nThe toolbar after the fix.\n:::\n::",
+].join("\n");
+
+test("annotate: reads compare, checks pair beside nested issues, keeps sound mark keys, and reads Comark notes", async () => {
+  const ok = await parse(Compare, compare);
+  expect(ok.issues).toEqual([]);
+  expect(ok.success && ok.output.shots.map((s) => s.annotations.length)).toEqual([2, 1]);
+  expect(ok.output.shots?.[1]?.caption).toEqual([paragraph("The toolbar after the fix.")]);
+
+  const wrong = (from: string, to: string) => parse(Compare, compare.replace(from, to));
+  expect(messages(await wrong("w=90.9", "w=99"))).toEqual([
+    "compare, screenshot 1, annotation 1: The box runs past the image edge. Keep x + w and y + h within 100.",
+  ]);
+  expect(messages(await wrong(' side="top"', ""))).toEqual([
+    'compare, screenshot 1, annotation 2, mark: mark="none" draws nothing. Add a side, as in side="top", or write a mark such as box.',
+  ]);
+
+  const far = await wrong("x=4.5", "x=104.5");
+  expect(far.issues[0]?.code).toBe("too-large");
+  const [mark] = far.output.shots?.[0]?.annotations ?? [];
+  expect(mark).toMatchObject({ y: 28.7, w: 90.9, color: "red" });
+  expect(mark?.x).toBeUndefined();
+  expect(far.output.shots?.[0]?.annotations).toHaveLength(2);
+
+  // Compares both screenshots in one pass beside an issue inside screenshot 2.
+  const pairIssues = await parse(
+    Compare,
+    compare
+      .replace('src="/after.png"', 'src="/before.png"')
+      .replace("x=82.5", "x=182.5")
+      .replace('one row" viewport="640x250"', 'one row" viewport="1280x500"'),
+  );
+  expect(pairIssues.issues.map(({ code, rule, path }) => [code, rule, path])).toEqual([
+    ["too-large", undefined, ["shots", 1, "annotations", 0, "x"]],
+    ["check", "compare-same-image", ["shots", 1, "src"]],
+    ["check", "compare-viewport-mismatch", ["shots", 1, "viewport"]],
+  ]);
+
+  const [node] = (
+    await createMarkdownParser()(
+      '::screenshot{src="/after.png" alt="A"}\n:::annotation{x=82.5 y=33.1 w=10.9 h=16 mark="check"}\n**Apply** lines up.\n:::\n::',
+    )
+  ).nodes;
+  const fromNode = m.safeParse(Screenshot, adapter.from(node as m.Element));
+  expect(fromNode.issues).toEqual([]);
+  expect(fromNode.output.annotations?.[0]?.note).toEqual([["strong", {}, "Apply"], " lines up."]);
+
+  const linked = await parse(
+    Screenshot,
+    `::screenshot{src="/after.png" alt="A" href="https://safe.example" :href='"javascript:alert(1)"'}\n::`,
+  );
+  expect(linked.output.href).toBe("https://safe.example");
+  expect(linked.issues.map(({ code, path, received }) => [code, path, received])).toEqual([
+    ["prop-unsafe", ["href"], "javascript:alert(1)"],
   ]);
 });
 

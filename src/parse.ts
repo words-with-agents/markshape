@@ -121,56 +121,55 @@ export function readBlock(
   const outer = reading;
   const source = isRecord(input) ? input : undefined;
   // A nested block has no file of its own: it is in its parent's.
-  reading = textOf(source?.file) ?? outer;
+  const file = typeof source?.file === "string" ? source.file : undefined;
+  reading = file ?? outer;
   try {
-    return within(schema, read);
+    return within(schema, () => {
+      // A block can come from an adapter outside this package or from a model's half-written output,
+      // so its shape is checked once here and the readers below trust it.
+      const props = entriesOf(source?.props);
+      // SAFETY: nested blocks already came through soundNodes. Front matter only needs nodes for its label.
+      const children =
+        schema.type !== "block"
+          ? []
+          : trustedChildren && Array.isArray(source?.children)
+            ? (source.children as Node[])
+            : soundNodes(source?.children);
+      let context: Context | undefined;
+      const issues: Issue[] = [];
+      const pending: string[] = [];
+      // An item of `array([A, B])` says which of the blocks it is.
+      const output: Record<string, unknown> = tag === undefined ? {} : { block: tag };
+      const emit: Emit = (code, place, problem, fix, received, more) => {
+        context ??= {
+          name: schema.name,
+          label: labelOf(
+            schema.type === "block" ? children : soundNodes(source?.children),
+            props.get("title"),
+          ),
+          file,
+          line: typeof source?.line === "number" ? source.line : undefined,
+        };
+        issues.push(issue(context, code, place, problem, fix, received, more));
+      };
+      const state = { output, partial, pending, issues, emit };
+      const shape = pickShape(schema, props, children, state);
+      if (shape) {
+        readProps(shape, props, source, state);
+        if (schema.type === "block") readFragments(shape, children, state);
+        // While a model is still writing, the key a check reads may be a token away.
+        // Taken before the first check, so every check runs whatever the others found. What is wrong
+        // inside a nested block is refused there, key by key, and not here.
+        if (issues.length > 0) {
+          const keys = issues.filter((one) => !deep.has(one)).map((one) => one.path[0]);
+          refused.set(output, new Set(keys));
+        }
+        if (pending.length === 0) runChecks(schema, shape, output, emit);
+      }
+      return { output, issues, pending };
+    });
   } finally {
     reading = outer;
-  }
-
-  function read() {
-    // A block can come from an adapter outside this package or from a model's half-written output,
-    // so its shape is checked once here and the readers below trust it.
-    const props = entriesOf(source?.props);
-    // SAFETY: nested blocks already came through soundNodes. Front matter only needs nodes for its label.
-    const children =
-      schema.type !== "block"
-        ? []
-        : trustedChildren && Array.isArray(source?.children)
-          ? (source.children as Node[])
-          : soundNodes(source?.children);
-    let context: Context | undefined;
-    const issues: Issue[] = [];
-    const pending: string[] = [];
-    // An item of `array([A, B])` says which of the blocks it is.
-    const output: Record<string, unknown> = tag === undefined ? {} : { block: tag };
-    const emit: Emit = (code, place, problem, fix, received, more) => {
-      context ??= {
-        name: schema.name,
-        label: labelOf(
-          schema.type === "block" ? children : soundNodes(source?.children),
-          props.get("title"),
-        ),
-        file: textOf(source?.file),
-        line: typeof source?.line === "number" ? source.line : undefined,
-      };
-      issues.push(issue(context, code, place, problem, fix, received, more));
-    };
-    const state = { output, partial, pending, issues, emit };
-    const shape = pickShape(schema, props, children, state);
-    if (shape) {
-      readProps(shape, props, source, state);
-      if (schema.type === "block") readFragments(shape, children, state);
-      // While a model is still writing, the key a check reads may be a token away.
-      // Taken before the first check, so every check runs whatever the others found. What is wrong
-      // inside a nested block is refused there, key by key, and not here.
-      if (issues.length > 0) {
-        const keys = issues.filter((one) => !deep.has(one)).map((one) => one.path[0]);
-        refused.set(output, new Set(keys));
-      }
-      if (pending.length === 0) runChecks(schema, shape, output, emit);
-    }
-    return { output, issues, pending };
   }
 }
 
@@ -382,11 +381,6 @@ function readProps(
   issues.sort((a, b) => rank(a) - rank(b));
 }
 
-/** The text a value was read from, for a check that needs to tell `+5` from `5`. */
-function textOf(raw: unknown): string | undefined {
-  return typeof raw === "string" ? raw : undefined;
-}
-
 /** Where a validator's issue is under its prop, as `links item 2, to`, and the value it found there. */
 function inside(
   prop: Place,
@@ -417,7 +411,10 @@ function readScalar(
   code: "prop-invalid" | "fragment-invalid",
 ): unknown {
   const value = parse();
-  return value !== undefined && runPipe(atom, value, place, emit, textOf(raw)) ? value : undefined;
+  return value !== undefined &&
+    runPipe(atom, value, place, emit, typeof raw === "string" ? raw : undefined)
+    ? value
+    : undefined;
 
   function parse(): unknown {
     // A rich text prop: the nodes an adapter parsed, or the string as one text node.

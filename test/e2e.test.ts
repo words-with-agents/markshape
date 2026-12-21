@@ -68,3 +68,84 @@ test("a section must name a block fragment", () => {
     /lists "steps" in sections, which takes the names of fragments that are a block schema/,
   );
 });
+
+const first = (blocks: m.Block[]): m.Block => blocks[0] ?? { name: "", props: {}, children: [] };
+const ok = (output: unknown) => ({ success: true, output, issues: [], pending: [] });
+
+function unlined(value: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(value, (key, inner: unknown) => {
+      if (key !== "$" || typeof inner !== "object" || inner === null) return inner;
+      const { start: _, ...notes } = inner as Record<string, unknown>;
+      return Object.keys(notes).length > 0 ? notes : undefined;
+    }),
+  );
+}
+
+async function roundTrip<S extends m.BlockSchema>(
+  schema: S,
+  fenceSrc: string,
+  fileSrc: string,
+  expected: m.InferInput<S>,
+) {
+  const plain = markdown({ name: schema.name });
+  expect(m.safeParse(schema, first(await comark().read(fenceSrc)))).toEqual(ok(expected));
+  expect(unlined(m.safeParse(schema, first(plain.read(fileSrc))))).toEqual(ok(expected));
+  const writtenFence = m.write(schema, expected);
+  expect(m.safeParse(schema, first(await comark().read(writtenFence)))).toEqual(ok(expected));
+  const writtenFile = m.write(schema, expected, { adapter: plain });
+  expect(unlined(m.safeParse(schema, first(plain.read(writtenFile))))).toEqual(ok(expected));
+  return { writtenFence, writtenFile };
+}
+
+test("list of a block schema: items, task boxes, issues with lines, and prop rejection", async () => {
+  const Step = m.block("step", {
+    fragments: {
+      text: m.paragraph(m.text()),
+      code: m.optional(m.code({ lang: "ts" })),
+      notes: m.optional(m.list(m.text())),
+    },
+  });
+  const Guide = m.block("guide", { fragments: { steps: m.list(Step, { ordered: true }) } });
+  const guideSrc =
+    "1. Create the config file.\n\n   ```ts\n   export default {};\n   ```\n\n2. Pass its path to the plugin.\n   - In dev\n   - In build";
+  await roundTrip(Guide, `::guide\n${guideSrc}\n::`, guideSrc, {
+    steps: [
+      { text: "Create the config file.", code: { lang: "ts", value: "export default {};" } },
+      { text: "Pass its path to the plugin.", notes: ["In dev", "In build"] },
+    ],
+  });
+
+  const Task = m.block("task", {
+    props: { checked: m.boolean() },
+    fragments: { text: m.paragraph(m.text()) },
+  });
+  const Checklist = m.block("checklist", { fragments: { tasks: m.list(Task) } });
+  const taskSrc = "- [x] Tag the release\n- [ ] Publish the package";
+  await roundTrip(Checklist, `::checklist\n${taskSrc}\n::`, taskSrc, {
+    tasks: [
+      { checked: true, text: "Tag the release" },
+      { checked: false, text: "Publish the package" },
+    ],
+  });
+
+  const badSrc =
+    "1. Create the config file.\n\n   ```sh\n   touch config.ts\n   ```\n\n2. > Pass its path.\n3. Run the build.";
+  const readBad = m.safeParse(Guide, first(markdown({ name: "guide" }).read(badSrc)));
+  expect(readBad.issues.map(({ code, path, line }) => [code, path, line])).toEqual([
+    ["content-unexpected", ["steps", 0], 3],
+    ["fragment-missing", ["steps", 1, "text"], 7],
+    ["content-unexpected", ["steps", 1], 7],
+  ]);
+  expect(readBad.output.steps).toEqual([
+    { text: "Create the config file." },
+    {},
+    { text: "Run the build." },
+  ]);
+  expect(
+    m.safeParse(Checklist, first(markdown({ name: "checklist" }).read("- Tag the release"))).issues,
+  ).toMatchObject([{ code: "prop-missing", path: ["tasks", 0, "checked"] }]);
+  expect(() => m.list(m.block("named", { props: { title: m.string() }, fragments: {} }))).toThrow(
+    TypeError,
+  );
+});

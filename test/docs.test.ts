@@ -15,7 +15,7 @@ import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import SvelteTrailCard from "./fixtures/DocsTrailCard.svelte";
 import VueTrailCard from "./fixtures/DocsTrailCard.vue";
-import { TrailCard } from "./fixtures/trail-card.ts";
+import { TrailCard } from "../examples/basic/markshape.config.ts";
 type Trail = m.InferOutput<typeof TrailCard>;
 
 const Notice = m.block(

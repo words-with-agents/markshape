@@ -4,11 +4,7 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig, type UserConfig } from "vite-plus";
 
 const config: UserConfig = defineConfig({
-  // The tests render `markshape/svelte` on a server, and its component is a `.svelte` file. They
-  // also render a Vue single-file component, to prove that it gets its props from a schema.
   plugins: [svelte(), vue()],
-  // ESM with types, one entry per subpath export and the bin, and publint on the result. One file per
-  // source module, so a bundler that takes one atom from an entry loads only the modules it needs.
   pack: {
     entry: {
       index: "src/index.ts",
@@ -31,9 +27,7 @@ const config: UserConfig = defineConfig({
     dts: true,
     clean: true,
     publint: true,
-    // Svelte compiles a component for the server or for the browser, with the Svelte the app has, so
-    // `src/svelte/Nodes.svelte` ships as source next to the entry that imports it. Its own import of a
-    // module moves to the built file.
+    // Ship `Nodes.svelte` as source so each consumer compiles it with its own Svelte.
     plugins: [
       {
         name: "markshape:svelte-source",
@@ -51,16 +45,10 @@ const config: UserConfig = defineConfig({
   },
   test: {
     include: ["test/**/*.test.ts"],
-    benchmark: {
-      include: ["bench/**/*.bench.ts"],
-    },
+    benchmark: { include: ["bench/**/*.bench.ts"] },
   },
-  staged: {
-    "*": "vp check --fix",
-  },
-  // A formatter puts a blank line under each glossary heading, which glosslint reads as a layout problem.
-  // In a fixture or an example it moves a Comark closer into the list above it and shifts the lines
-  // the tests name. docs/ is a Nuxt app with its own style, checked by its build and Vite Doctor.
+  staged: { "*": "vp check --fix" },
+  // Formatting breaks glosslint glossary layout and shifts line numbers pinned in fixture/example tests.
   fmt: {
     ignorePatterns: [
       "**/dist/**",

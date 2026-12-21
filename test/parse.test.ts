@@ -165,3 +165,160 @@ test("empty text nodes do not satisfy a rich text content check", () => {
   expect(result.success).toBe(false);
   expect(m.nodesOf(result.output, "body")).toEqual([]);
 });
+
+const parseChildren = <S extends m.BlockSchema>(schema: S, ...children: m.Node[]) =>
+  m.safeParse(schema, { name: schema.name, props: {}, children });
+
+test("a fragment keeps its side of the fragments declared around it", () => {
+  const fragments = {
+    eyebrow: m.optional(m.paragraph(m.text())),
+    title: m.heading(),
+    description: m.optional(m.paragraph(m.text())),
+  };
+  const Intro = m.block("intro", { fragments });
+  const title = heading("Gear list");
+
+  expect(
+    parseChildren(Intro, paragraph("Before you go"), title, paragraph("Pack light.")).output,
+  ).toEqual({ eyebrow: "Before you go", title: "Gear list", description: "Pack light." });
+  expect(parseChildren(Intro, paragraph("Before you go"), title).output).toEqual({
+    eyebrow: "Before you go",
+    title: "Gear list",
+  });
+  // The paragraph under the heading is never the eyebrow, though the eyebrow is declared first.
+  expect(parseChildren(Intro, title, paragraph("Pack light.")).output).toEqual({
+    title: "Gear list",
+    description: "Pack light.",
+  });
+
+  // Each side has one fragment, so a second paragraph there is nobody's.
+  const Story = m.block("story", { fragments: { ...fragments, body: m.richText() } });
+  const more = paragraph("Check the forecast.");
+  const last = paragraph("Tell someone your route.");
+  expect(
+    parseChildren(Story, paragraph("Before you go"), more, title, paragraph("Pack light."), last)
+      .output,
+  ).toEqual({
+    eyebrow: "Before you go",
+    title: "Gear list",
+    description: "Pack light.",
+    body: [more, last],
+  });
+  expect(
+    parseChildren(Intro, title, paragraph("Pack light."), last).issues.map(
+      (issue) => issue.message,
+    ),
+  ).toEqual([
+    'intro "Gear list": the paragraph "Tell someone your route." fits no fragment. Remove it.',
+  ]);
+
+  // A fragment that claimed no node holds no side: the two paragraphs are first and second again.
+  const Loose = m.block("loose", {
+    fragments: { ...fragments, title: m.optional(m.heading()) },
+  });
+  expect(parseChildren(Loose, paragraph("Pack light.")).output).toEqual({ eyebrow: "Pack light." });
+  expect(parseChildren(Loose, paragraph("Before you go"), paragraph("Pack light.")).output).toEqual(
+    { eyebrow: "Before you go", description: "Pack light." },
+  );
+
+  // The nested blocks hold a side as the heading does, at their first and their last node.
+  const Tip = m.block("tip", { fragments: { text: m.paragraph(m.text()) } });
+  const Tips = m.block("tips", {
+    fragments: { ...fragments, tips: m.array(Tip), note: m.optional(m.paragraph(m.text())) },
+  });
+  const tip = (value: string): m.Node => ["tip", {}, paragraph(value)];
+  expect(
+    parseChildren(Tips, title, tip("Wool socks."), tip("A spare lamp."), paragraph("Weigh it."))
+      .output,
+  ).toEqual({
+    title: "Gear list",
+    tips: [{ text: "Wool socks." }, { text: "A spare lamp." }],
+    note: "Weigh it.",
+  });
+});
+
+test("a link or an image claims its paragraph before a paragraph fragment does", () => {
+  const text = m.paragraph(m.text());
+  const action = paragraph(link("See the route", "/routes/marmot-ridge"));
+  const output = {
+    text: "Two days, one hut.",
+    action: { href: "/routes/marmot-ridge", text: "See the route" },
+  };
+
+  for (const fragments of [
+    { text, action: m.link() },
+    { action: m.link(), text },
+  ]) {
+    const Cta = m.block("cta", { fragments });
+    expect(parseChildren(Cta, action, paragraph("Two days, one hut.")).output).toEqual(output);
+    expect(parseChildren(Cta, paragraph("Two days, one hut."), action).output).toEqual(output);
+  }
+
+  const photo: m.Node = ["img", { src: "/hut.jpg", alt: "The hut at dusk" }];
+  const Shot = m.block("shot", { fragments: { caption: m.optional(text), photo: m.image() } });
+  expect(parseChildren(Shot, paragraph(photo)).output).toEqual({
+    photo: { src: "/hut.jpg", alt: "The hut at dusk" },
+  });
+  // With no link left to take it, a second link paragraph is a paragraph like any other.
+  const Pair = m.block("pair", { fragments: { action: m.link(), text } });
+  expect(parseChildren(Pair, action, action).output).toEqual({
+    action: output.action,
+    text: "See the route",
+  });
+});
+
+test("a block with no fragments takes any Markdown as its body", () => {
+  const Note = m.block("note", {
+    props: { tone: m.optional(m.picklist(["info", "warn"]), "info") },
+  });
+  const extra = [heading("Water"), paragraph("Bring water.")];
+
+  expect(Note.fragments).toEqual({ body: m.richText() });
+  const read = m.safeParse(Note, { name: "note", props: { tone: "warn" }, children: extra });
+  expect(m.nodesOf(read.output, "body")).toEqual(extra);
+  expect(m.safeParse(Note, { name: "note", props: {}, children: [] }).output).toEqual({
+    tone: "info",
+    body: [],
+  });
+  expect(m.prompt([Note])).toContain("Fragments: optional body (`body`).");
+  expect(m.toJsonSchema(Note).properties).toEqual({
+    tone: { type: "string", enum: ["info", "warn"], default: "info" },
+  });
+
+  // An empty record is a block that takes no content, and a declared fragment gets no default.
+  const Divider = m.block("divider", { props: { label: m.string() }, fragments: {} });
+  const Titled = m.block("titled", { fragments: { title: m.heading() } });
+  expect(Divider.fragments).toEqual({});
+  expect(
+    m
+      .safeParse(Titled, { name: "titled", props: {}, children: extra })
+      .issues.map((one) => one.code),
+  ).toEqual(["content-unexpected"]);
+
+  // Each shape of a variant follows the same rule.
+  const Notice = m.block(
+    "notice",
+    m.variant("type", [
+      { props: { type: m.picklist(["tip"]) } },
+      { props: { type: m.picklist(["closed"]) }, fragments: {} },
+    ]),
+  );
+  const notice = (type: string): m.Block => ({ name: "notice", props: { type }, children: extra });
+  expect(m.safeParse(Notice, notice("tip"))).toMatchObject({
+    success: true,
+    output: { type: "tip", body: extra },
+  });
+  expect(m.safeParse(Notice, notice("closed")).issues.map((one) => one.code)).toEqual([
+    "content-unexpected",
+    "content-unexpected",
+  ]);
+  expect(m.write(Notice, { type: "tip", body: [paragraph("Bring water.")] })).toBe(
+    '::notice{type="tip"}\nBring water.\n::',
+  );
+
+  // The body is a key of the flat output, so a prop cannot have its name.
+  expect(() => m.block("card", { props: { body: m.string() } })).toThrow(
+    'card has a prop named "body", which is where the content of a block with no fragments goes. Rename the prop, or write fragments: {} for a block that takes no content.',
+  );
+  expect(m.block("card", { props: { body: m.string() }, fragments: {} }).fragments).toEqual({});
+});

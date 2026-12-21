@@ -87,9 +87,10 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
       }
       // Rich text is the slot as a fragment, and a list of nodes as a prop.
       else if (prop.type !== "richText" || !Object.hasOwn(fragments, name)) {
-        const { fallback, optional } = view(prop);
+        const atom = view(prop);
+        const { fallback, optional } = atom;
         options[name] = {
-          type: runtimeType(view(prop)),
+          type: runtimeType(atom),
           // A key of one variant is not there in another.
           required: !optional && shapes.length === 1,
           // Vue takes a list or an object as a default only from a function.
