@@ -19,7 +19,7 @@ import {
   type Element,
   type Field,
 } from "./genui.ts";
-import type { JsonSchema } from "./json-schema.ts";
+import { objectSchema, type JsonSchema } from "./json-schema.ts";
 import type { BlockSchema } from "./model.ts";
 import type { Adapter, Block } from "./types.ts";
 
@@ -66,9 +66,9 @@ const NAME = /^[A-Za-z_]\w*$/;
 const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" } satisfies Record<string, string>;
 
 /** Required before optional, and fragments before props in each half. */
-function paramsOf(schema: BlockSchema, fields = fieldsOf(schema)): Field[] {
+function paramsOf(schema: BlockSchema): Field[] {
   const rank = (f: Field) => (f.required ? 0 : 2) + (f.fragment ? 0 : 1);
-  return fields.toSorted((a, b) => rank(a) - rank(b));
+  return fieldsOf(schema).sort((a, b) => rank(a) - rank(b));
 }
 
 /** One component per block and per block nested in them, and `Markdown` for the prose between them. */
@@ -90,33 +90,24 @@ export function toLibrarySpec(
     schema: { $defs: {}, properties: {} },
   };
   const add = (name: string, description: string | undefined, schema: ComponentSchema): void => {
-    const required = schema.required ?? [];
-    const params = Object.entries(schema.properties).map(
-      ([key, one]) => `${key}${required.includes(key) ? "" : "?"}: ${typeOf(one)}`,
-    );
     spec.components[name] = {
-      signature: `${name}(${params.join(", ")})`,
+      signature: `${name}(${parameters(schema)})`,
       ...(description !== undefined && { description }),
     };
     spec.schema.$defs[name] = { ...schema, ...(description !== undefined && { description }) };
     spec.schema.properties[name] = { $ref: `#/$defs/${name}` };
   };
   for (const [name, schema] of library) {
-    const fields = fieldsOf(schema);
-    const { description, props } = describe(schema, fields);
-    const params = paramsOf(schema, fields);
-    add(name, description, {
-      ...props,
-      properties: Object.fromEntries(
-        params.map(({ key, json, slot }) => {
-          if (!slot) return [key, json];
-          const refs = (slot.types ?? names).map((type) => ({ $ref: `#/$defs/${type}` }));
-          const one: ComponentRef = refs.length === 1 ? refs[0]! : { anyOf: refs };
-          return [key, slot.many ? { type: "array", items: one } : one];
-        }),
-      ),
-      required: params.filter((one) => one.required).map((one) => one.key),
+    const params = paramsOf(schema);
+    const { description, props } = describe(schema, params);
+    const fields = params.map(({ key, required, json, slot }) => {
+      if (!slot) return { key, required, json };
+      const refs = (slot.types ?? names).map((type) => ({ $ref: `#/$defs/${type}` }));
+      const one: ComponentRef = refs.length === 1 ? refs[0]! : { anyOf: refs };
+      const ref: ComponentRef = slot.many ? { type: "array", items: one } : one;
+      return { key, required, json: ref };
     });
+    add(name, description, { ...props, ...objectSchema<JsonSchema | ComponentRef>(fields) });
   }
   // SAFETY: `MARKDOWN_PROPS` is an object schema, whose `properties` are set.
   add(MARKDOWN, MARKDOWN_DESCRIPTION, MARKDOWN_PROPS as ComponentSchema);
@@ -145,11 +136,14 @@ function typeOf(schema: Typed): string {
   if (schema.type === "number" || schema.type === "integer") return "number";
   if (schema.type === "boolean") return "boolean";
   if (schema.type !== "object") return "any";
-  const required = schema.required ?? [];
-  const fields = Object.entries(schema.properties ?? {}).map(
-    ([key, one]) => `${key}${required.includes(key) ? "" : "?"}: ${typeOf(one)}`,
-  );
-  return fields.length === 0 ? "object" : `{${fields.join(", ")}}`;
+  const fields = parameters(schema);
+  return fields ? `{${fields}}` : "object";
+}
+
+function parameters(schema: Typed): string {
+  return Object.entries(schema.properties ?? {})
+    .map(([key, one]) => `${key}${schema.required?.includes(key) ? "" : "?"}: ${typeOf(one)}`)
+    .join(", ");
 }
 
 export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapter {

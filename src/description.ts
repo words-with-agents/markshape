@@ -3,7 +3,7 @@
 // tool that is not written in TypeScript can read, show and edit a block. A function is not data,
 // so a `check` is named and `partial` says so.
 import * as atoms from "./atoms.ts";
-import { own } from "./attrs.ts";
+import { mapValues, own } from "./attrs.ts";
 import { block, frontmatter, variant } from "./block.ts";
 import type {
   Action,
@@ -99,12 +99,6 @@ const cast = (value: unknown): never => {
   // SAFETY: descriptions erase atom and action type parameters; callers re-wrap them by tag.
   return value as never;
 };
-const mapValues = <T, U>(
-  record: Readonly<Record<string, T>>,
-  map: (value: T) => U,
-): Record<string, U> =>
-  Object.fromEntries(Object.entries(record).map(([key, value]) => [key, map(value)]));
-
 const shapeMeta = (
   shape: Pick<Shape, "title" | "description" | "slots" | "sections" | "loose" | "example">,
 ) => ({
@@ -165,27 +159,22 @@ function refOf(schema: BlockSchema, walk: Walk): { type: "block"; name: string }
   return { type: "block", name: schema.name };
 }
 
-function atomOf(value: Atom<Kind, unknown> | BlockSchema, walk: Walk): AtomDescription {
+function atomOf(value: Built, walk: Walk): AtomDescription {
   if ("~standard" in value) return refOf(value, walk);
   const a: AtomView = value;
   const { options, separator, depth, ordered, lang, blocks, fallback } = a;
-  const arrayOf = a.item
-    ? atomOf(a.item, walk)
-    : a.schemas
-      ? a.schemas.map((s) => refOf(s, walk))
-      : a.schema
-        ? refOf(a.schema, walk)
-        : undefined;
+  const child = (one: Built) => atomOf(one, walk);
+  const of = a.item ?? a.of ?? (a.type === "array" ? a.schema : undefined);
   return {
     type: a.type,
     // An optional nested block is the fragment of that block with `optional` set.
     ...(a.type === "block" && a.schema && { name: refOf(a.schema, walk).name }),
     ...(a.ref !== undefined && { ref: a.ref }),
-    ...(a.type === "array" ? arrayOf && { of: arrayOf } : a.of && { of: atomOf(a.of, walk) }),
-    ...(a.part && { part: atomOf(a.part, walk) }),
-    ...(a.rest && { rest: atomOf(a.rest, walk) }),
-    ...(a.shape && { shape: mapValues(a.shape, (p) => atomOf(p, walk)) }),
-    ...(a.columns && { columns: mapValues(a.columns, (p) => atomOf(p, walk)) }),
+    ...(a.schemas ? { of: a.schemas.map(child) } : of && { of: child(of) }),
+    ...(a.part && { part: child(a.part) }),
+    ...(a.rest && { rest: child(a.rest) }),
+    ...(a.shape && { shape: mapValues(a.shape, child) }),
+    ...(a.columns && { columns: mapValues(a.columns, child) }),
     ...(a.pipe && { pipe: actionsOf(a.pipe, walk) }),
     ...Object.fromEntries(
       Object.entries({ options, separator, depth, ordered, lang, blocks, fallback }).filter(

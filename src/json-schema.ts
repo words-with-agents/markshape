@@ -2,11 +2,10 @@
 // has no JSON form, so fragments are left to the atoms.
 import {
   metaOf,
-  nestedIn,
+  walkNested,
   pipeLimit,
   shapesOf,
   view,
-  within,
   type ActionView,
   type Atom,
   type AtomView,
@@ -53,7 +52,15 @@ export interface JsonSchema {
 
 export function toJsonSchema(schema: BlockSchema): JsonSchema {
   const nested = new Map<string, JsonSchema>();
-  collect(schema, nested);
+  /**
+   * The nested blocks and the blocks of list items under a schema, at any depth; a name is described
+   * once. A block that holds itself is its own definition, so the walk ends there.
+   */
+  walkNested(schema, (child) => {
+    if (nested.has(child.name)) return false;
+    nested.set(child.name, { title: child.name, ...bodySchema(child) });
+    return true;
+  });
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     title: schema.name,
@@ -78,28 +85,25 @@ export function labels({ title, description, examples, ...rest }: Meta): JsonSch
   };
 }
 
-/**
- * The nested blocks and the blocks of list items under a schema, at any depth; a name is described
- * once. A block that holds itself is its own definition, so the walk ends there.
- */
-function collect(schema: BlockSchema, found: Map<string, JsonSchema>): void {
-  for (const nested of nestedIn(schema)) {
-    if (found.has(nested.name)) continue;
-    found.set(nested.name, { title: nested.name, ...bodySchema(nested) });
-    within(schema, () => collect(nested, found));
-  }
+export function objectSchema<T>(fields: { key: string; json: T; required: boolean }[]) {
+  return {
+    type: "object" as const,
+    properties: Object.fromEntries(fields.map(({ key, json }) => [key, json])),
+    required: fields.filter((field) => field.required).map((field) => field.key),
+  };
+}
+
+export function propFields(shape: Shape) {
+  return Object.entries(shape.props ?? {}).map(([key, prop]) => ({
+    key,
+    atom: isStandardSchema(prop) ? undefined : view(prop),
+    json: propSchema(prop),
+    required: isStandardSchema(prop) ? isRequired(prop) : mustBeWritten(prop),
+  }));
 }
 
 function shapeSchema(shape: Shape): JsonSchema {
-  const props = Object.entries(shape.props ?? {});
-  return {
-    ...labels(metaOf(shape)),
-    type: "object",
-    properties: Object.fromEntries(props.map(([key, prop]) => [key, propSchema(prop)])),
-    required: props
-      .filter(([, prop]) => (isStandardSchema(prop) ? isRequired(prop) : mustBeWritten(prop)))
-      .map(([key]) => key),
-  };
+  return { ...labels(metaOf(shape)), ...objectSchema(propFields(shape)) };
 }
 
 /** An `array` prop that is not written is an empty list, so only a `minLength` asks for it. */

@@ -1,11 +1,11 @@
 // `prompt`: the instructions an agent reads before it writes a block, including placeholder examples.
-import { isRecord, own } from "./attrs.ts";
+import { isRecord, mapValues, own } from "./attrs.ts";
 import {
   byFragment,
   itemSchemaOf,
   metaOf,
   nameOf,
-  nestedIn,
+  walkNested,
   nestedOf,
   pipeLimit,
   schemaOf,
@@ -45,12 +45,9 @@ export function prompt(
   blocks: readonly BlockSchema[],
   options?: { only?: readonly string[]; adapter?: Adapter },
 ): string {
-  const resolveNames = (schema: BlockSchema): void => {
-    for (const nested of nestedIn(schema)) within(schema, () => resolveNames(nested));
-  };
   for (const schema of blocks) {
     if (sound.has(schema)) continue;
-    resolveNames(schema);
+    walkNested(schema);
     for (const shape of shapesOf(schema)) {
       if (shape.example === undefined) continue;
       const result = safeParse(schema, toBlock(schema, shape.example));
@@ -329,6 +326,8 @@ const SAMPLE_LITERAL = {
   link: { href: "/", text: "Link" },
 } satisfies Record<string, unknown>;
 
+const sampleColumn = (atom: AtomView, key: string) => sampleValue(atom, capitalize(key));
+
 function sampleValue(atom: AtomView, word: string): unknown {
   const literalSample = own(SAMPLE_LITERAL, atom.type);
   if (literalSample !== undefined) return literalSample;
@@ -349,12 +348,7 @@ function sampleValue(atom: AtomView, word: string): unknown {
     case "quote":
       return [["p", {}, word]];
     case "entry":
-      return Object.fromEntries(
-        Object.entries(atom.shape ?? {}).map(([k, one]) => [
-          k,
-          sampleValue(view(one), capitalize(k)),
-        ]),
-      );
+      return mapValues(atom.shape ?? {}, sampleColumn);
     case "heading":
       return part ? sampleValue(part, "Title") : "Title";
     case "paragraph":
@@ -366,12 +360,12 @@ function sampleValue(atom: AtomView, word: string): unknown {
       return [item ? sampleBlock(item) : part ? sampleValue(part, word) : [word]];
     }
     case "table": {
-      const cols = Object.entries(atom.columns ?? {}).map(([k, one]) => [k, view(one)] as const);
-      const row = Object.fromEntries(cols.map(([k, one]) => [k, sampleValue(one, capitalize(k))]));
+      const row = mapValues(atom.columns ?? {}, sampleColumn);
       if (!atom.rest) return [row];
       // A table with no named column needs one the writer names, or it prints no header.
-      return cols.length > 0
-        ? { headers: cols.map(([k]) => k), rows: [row] }
+      const headers = Object.keys(row);
+      return headers.length > 0
+        ? { headers, rows: [row] }
         : {
             headers: ["Column"],
             rows: [{ rest: { Column: sampleValue(view(atom.rest), "Text") } }],

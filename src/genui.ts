@@ -2,8 +2,16 @@
 // component, and a component tree as blocks and back.
 // Both libraries hold Markdown as a string, so every `richText()` is a string of Markdown here and
 // nodes in the block.
-import { isRecord, own } from "./attrs.ts";
-import { itemLimits, labels, mustBeWritten, propSchema, type JsonSchema } from "./json-schema.ts";
+import { isRecord, mapValues, own } from "./attrs.ts";
+import {
+  itemLimits,
+  labels,
+  mustBeWritten,
+  objectSchema,
+  propFields,
+  propSchema,
+  type JsonSchema,
+} from "./json-schema.ts";
 import { markdown } from "./markdown.ts";
 import { metaOf, nestedOf, richProps, view, type AtomView, type BlockSchema } from "./model.ts";
 import {
@@ -16,7 +24,6 @@ import {
   withoutNotes,
 } from "./nodes.ts";
 import { nodesOf, safeParse } from "./parse.ts";
-import { isRequired, isStandardSchema } from "./standard.ts";
 import { stringifyPlain } from "./stringify.ts";
 import type { Block, Node } from "./types.ts";
 import { blockNode, fragmentNodes, toBlock } from "./write.ts";
@@ -74,7 +81,7 @@ export interface Field {
   key: string;
   /** Left out for a prop that another library's validator reads. */
   atom?: AtomView;
-  fragment: boolean;
+  fragment?: boolean;
   /** Empty for a slot. */
   json: JsonSchema;
   required: boolean;
@@ -119,81 +126,51 @@ export function libraryOf(blocks: readonly BlockSchema[]): Library {
 
 /** The props of a block, then its fragments. */
 export function fieldsOf(schema: BlockSchema): Field[] {
-  return [
-    ...Object.entries(schema.props).map(([key, prop]): Field =>
-      isStandardSchema(prop)
-        ? { key, fragment: false, json: propSchema(prop), required: isRequired(prop) }
-        : {
-            key,
-            atom: view(prop),
-            fragment: false,
-            json: propSchema(prop),
-            required: mustBeWritten(prop),
-          },
-    ),
-    ...Object.entries(schema.fragments).map(([key, fragment]): Field => {
-      const atom = view(fragment);
-      const nested = nestedOf(atom);
-      if (atom.type === "richText") {
-        const types = atom.blocks && [...atom.blocks.map(componentName), MARKDOWN];
-        return {
-          key,
-          atom,
-          fragment: true,
-          json: {},
-          required: false,
-          slot: { body: true, many: true, ...(types && { types }) },
-        };
-      }
-      if (nested.length > 0) {
-        return {
-          key,
-          atom,
-          fragment: true,
-          json: {},
-          required: mustBeWritten(atom),
-          slot: {
-            body: false,
-            many: atom.type === "array",
-            types: nested.map((o) => componentName(o.name)),
-          },
-        };
-      }
-      return { key, atom, fragment: true, json: dataSchema(atom), required: mustBeWritten(atom) };
-    }),
-  ];
+  const fields: Field[] = propFields(schema);
+  for (const [key, fragment] of Object.entries(schema.fragments)) {
+    const atom = view(fragment);
+    const nested = nestedOf(atom);
+    const body = atom.type === "richText";
+    let slot: Field["slot"];
+    if (body || nested.length) {
+      const types = body
+        ? atom.blocks && [...atom.blocks.map(componentName), MARKDOWN]
+        : nested.map((one) => componentName(one.name));
+      slot = { body, many: body || atom.type === "array", types };
+    }
+    fields.push({
+      key,
+      atom,
+      fragment: true,
+      slot,
+      json: slot ? {} : dataSchema(atom),
+      required: !body && mustBeWritten(atom),
+    });
+  }
+  return fields;
 }
 
 /** The description of a block, and the JSON Schema of every field that is not a slot. */
-export function describe(
-  schema: BlockSchema,
-  all = fieldsOf(schema),
-): { description?: string; props: JsonSchema } {
+export function describe(schema: BlockSchema, fields = fieldsOf(schema)) {
   const { description, ...meta } = metaOf(schema);
-  const fields = all.filter((f) => !f.slot);
   return {
     ...(description !== undefined && { description }),
-    props: {
-      ...labels(meta),
-      type: "object",
-      properties: Object.fromEntries(fields.map((f) => [f.key, f.json])),
-      required: fields.filter((f) => f.required).map((f) => f.key),
-    },
+    props: { ...labels(meta), ...objectSchema(fields.filter((f) => !f.slot)) },
   };
 }
 
 /** The example of a block as the props of its component, when it has one. */
-export const exampleOf = (schema: BlockSchema): Record<string, unknown> | undefined =>
-  isRecord(schema.example) ? valuesOf(schema, schema.example, print) : undefined;
+export const exampleOf = (schema: BlockSchema, fields: Field[]) =>
+  isRecord(schema.example) ? valuesOf(fields, schema.example, print) : undefined;
 
-const objectSchema = (shape: Readonly<Record<string, AtomView>>): JsonSchema => {
-  const parts = Object.entries(shape);
-  return {
-    type: "object",
-    properties: Object.fromEntries(parts.map(([k, p]) => [k, dataSchema(p)])),
-    required: parts.filter(([, p]) => !p.optional).map(([k]) => k),
-  };
-};
+const partsSchema = (shape: Readonly<Record<string, AtomView>> = {}) =>
+  objectSchema(
+    Object.entries(shape).map(([key, part]) => ({
+      key,
+      json: dataSchema(part),
+      required: !part.optional,
+    })),
+  );
 
 /** A fragment as the data `write` takes for it, with a string of Markdown where that has nodes. */
 const dataSchema = (atom: AtomView): JsonSchema => ({
@@ -225,9 +202,9 @@ function valueSchema(atom: AtomView): JsonSchema {
         ...itemLimits(atom),
       };
     case "entry":
-      return objectSchema(atom.shape ?? {});
+      return partsSchema(atom.shape);
     case "table": {
-      const row = objectSchema(atom.columns ?? {});
+      const row = partsSchema(atom.columns);
       return !atom.rest
         ? { type: "array", items: row, ...itemLimits(atom) }
         : {
@@ -264,12 +241,12 @@ const print: Rich = (value) => (Array.isArray(value) ? stringifyPlain(soundNodes
 
 /** The props and the data fragments of a block, each `richText()` in them through `rich`. */
 function valuesOf(
-  schema: BlockSchema,
+  fields: Field[],
   data: Record<string, unknown>,
   rich: Rich,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const { key, atom, slot } of fieldsOf(schema)) {
+  for (const { key, atom, slot } of fields) {
     const value = own(data, key);
     // OpenUI writes `null` where an argument is left out.
     if (slot || value === undefined || value === null) continue;
@@ -285,12 +262,10 @@ function shaped(
   rest?: AtomView,
 ): unknown {
   if (!isRecord(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([k, one]) => {
-      const part = own(shape, k) ?? rest;
-      return [k, part ? convert(view(part), one, rich, true) : one];
-    }),
-  );
+  return mapValues(value, (one, key) => {
+    const part = own(shape, key) ?? rest;
+    return part ? convert(view(part), one, rich, true) : one;
+  });
 }
 
 function convert(atom: AtomView, value: unknown, rich: Rich, inline: boolean): unknown {
@@ -307,7 +282,7 @@ function convert(atom: AtomView, value: unknown, rich: Rich, inline: boolean): u
       return part ? convert(part, value, rich, true) : value;
     case "list":
       return part?.schema
-        ? each((item) => (isRecord(item) ? valuesOf(part.schema!, item, rich) : item))
+        ? each((item) => (isRecord(item) ? valuesOf(fieldsOf(part.schema!), item, rich) : item))
         : each((item) => (part ? convert(part, item, rich, true) : item));
     case "array":
       return each((one) => (atom.item ? convert(view(atom.item), one, rich, inline) : one));
@@ -342,7 +317,7 @@ export function toBlocks(element: Element, library: Library): Block[] {
     const schema = library.get(el.type);
     if (!schema) throw new TypeError(`No block is the component ${el.type}.`);
     const fields = fieldsOf(schema);
-    const values = valuesOf(schema, el.props, parse);
+    const values = valuesOf(fields, el.props, parse);
     // `toBlock` leaves out a default and names the bound props. A `richText()` prop is still its
     // line of Markdown there, and an adapter gives nodes.
     const written = toBlock(
@@ -430,9 +405,10 @@ export function toElement(block: Block, library: Library): Element {
   const { output } = safeParse(schema, block);
   const data: Record<string, unknown> = isRecord(output) ? output : {};
   const { id, ...written } = block.props;
-  const props = valuesOf(schema, data, print);
+  const fields = fieldsOf(schema);
+  const props = valuesOf(fields, data, print);
   const slots: Record<string, Element[]> = {};
-  for (const { key, fragment, slot } of fieldsOf(schema)) {
+  for (const { key, fragment, slot } of fields) {
     // A default the block does not write stays out of the component too.
     if (!fragment && !Object.hasOwn(written, key)) delete props[key];
     if (slot) slots[key] = elementsOf(nodesOf(data, key), library);
