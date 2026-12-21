@@ -60,3 +60,9 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
     return false;
   }
 }
+
+export const mapValues = <T, U>(
+  record: Readonly<Record<string, T>>,
+  map: (value: T, key: string) => U,
+): Record<string, U> =>
+  Object.fromEntries(Object.entries(record).map(([key, value]) => [key, map(value, key)]));

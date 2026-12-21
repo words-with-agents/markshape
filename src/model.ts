@@ -368,17 +368,18 @@ export function writtenOrder(
  * The blocks `schema` holds, each name resolved, so a name that no enclosing block has throws. A
  * block that holds itself, or an ancestor, is left out: it is already being read.
  */
-export function nestedIn(schema: BlockSchema): BlockSchema[] {
-  return within(schema, () =>
-    shapesOf(schema)
-      .flatMap((shape) => Object.values(shape.fragments ?? {}))
-      .flatMap((fragment) => {
+export function walkNested(schema: BlockSchema, visit?: (block: BlockSchema) => boolean): void {
+  within(schema, () => {
+    for (const shape of shapesOf(schema)) {
+      for (const fragment of Object.values(shape.fragments ?? {})) {
         const atom = view(fragment);
         const item = itemSchemaOf(atom);
-        return item ? [item] : nestedOf(atom);
-      })
-      .filter((one) => !enclosing.includes(one)),
-  );
+        for (const child of item ? [item] : nestedOf(atom)) {
+          if (!enclosing.includes(child) && visit?.(child) !== false) walkNested(child, visit);
+        }
+      }
+    }
+  });
 }
 
 /** The block schema each item of a list is read by, for `list(Step)` and for `array(list(Step))`. */

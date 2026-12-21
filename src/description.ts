@@ -3,7 +3,7 @@
 // tool that is not written in TypeScript can read, show and edit a block. A function is not data,
 // so a `check` is named and `partial` says so.
 import * as atoms from "./atoms.ts";
-import { own } from "./attrs.ts";
+import { mapValues, own } from "./attrs.ts";
 import { block, frontmatter, variant } from "./block.ts";
 import type {
   Action,
@@ -99,12 +99,6 @@ const cast = (value: unknown): never => {
   // SAFETY: descriptions erase atom and action type parameters; callers re-wrap them by tag.
   return value as never;
 };
-const mapValues = <T, U>(
-  record: Readonly<Record<string, T>>,
-  map: (value: T) => U,
-): Record<string, U> =>
-  Object.fromEntries(Object.entries(record).map(([key, value]) => [key, map(value)]));
-
 const shapeMeta = (
   shape: Pick<Shape, "title" | "description" | "slots" | "sections" | "loose" | "example">,
 ) => ({
@@ -168,17 +162,18 @@ function atomOf(value: Built, walk: Walk): AtomDescription {
   if ("~standard" in value) return refOf(value, walk);
   const a: AtomView = value;
   const { type, ref, options, separator, depth, ordered, lang, blocks, fallback } = a;
-  const child = type === "array" ? (a.item ?? a.schema) : a.of;
-  const of = a.schemas ? a.schemas.map((s) => refOf(s, walk)) : child && atomOf(child, walk);
+  const child = (one: Built) => atomOf(one, walk);
+  const nested = type === "array" ? (a.item ?? a.schema) : a.of;
+  const of = a.schemas ? a.schemas.map(child) : nested && child(nested);
   return {
     type,
     // An optional nested block is the fragment of that block with `optional` set.
     ...(type === "block" && a.schema && { name: refOf(a.schema, walk).name }),
     ...(of && { of }),
-    ...(a.part && { part: atomOf(a.part, walk) }),
-    ...(a.rest && { rest: atomOf(a.rest, walk) }),
-    ...(a.shape && { shape: mapValues(a.shape, (p) => atomOf(p, walk)) }),
-    ...(a.columns && { columns: mapValues(a.columns, (p) => atomOf(p, walk)) }),
+    ...(a.part && { part: child(a.part) }),
+    ...(a.rest && { rest: child(a.rest) }),
+    ...(a.shape && { shape: mapValues(a.shape, child) }),
+    ...(a.columns && { columns: mapValues(a.columns, child) }),
     ...(a.pipe && { pipe: actionsOf(a.pipe, walk) }),
     ...Object.fromEntries(
       Object.entries({ ref, options, separator, depth, ordered, lang, blocks, fallback }).filter(

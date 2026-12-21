@@ -52,8 +52,8 @@ const IGNORED = ["visible", "on", "repeat", "watch"];
 export function toCatalog(blocks: readonly BlockSchema[]): Record<string, CatalogEntry> {
   const catalog: Record<string, CatalogEntry> = {};
   for (const [name, schema] of libraryOf(blocks)) {
-    const example = exampleOf(schema);
     const fields = fieldsOf(schema);
+    const example = exampleOf(schema, fields);
     const slots = fields.filter((field) => field.slot);
     catalog[name] = {
       ...describe(schema, fields),
