@@ -147,9 +147,12 @@ export function findFiles(cwd: string, globs: readonly string[]): string[] {
  * source. Blocks and openers of one name are paired in order, and only when there are as many of each.
  */
 function addLines(blocks: readonly Block[], source: string): void {
+  if (blocks.length === 0) return;
   const lines = new Map<string, number[]>();
   let code: string | undefined;
-  for (const [index, line] of source.split("\n").entries()) {
+  let index = 0;
+  for (const line of source.split("\n")) {
+    index++;
     const fence = CODE_FENCE.exec(line)?.[1];
     if (code !== undefined) {
       if (fence?.startsWith(code)) code = undefined;
@@ -157,13 +160,44 @@ function addLines(blocks: readonly Block[], source: string): void {
       code = fence;
     } else {
       const name = OPENER.exec(line)?.[1];
-      if (name !== undefined) lines.set(name, [...(lines.get(name) ?? []), index + 1]);
+      if (name !== undefined) {
+        let list = lines.get(name);
+        if (!list) {
+          list = [];
+          lines.set(name, list);
+        }
+        list.push(index);
+      }
     }
   }
-  for (const [name, found] of lines) {
-    const named = blocks.filter((block) => block.name === name);
-    if (named.length === found.length) named.forEach((block, i) => (block.line = found[i]));
+  if (lines.size === 0) return;
+  const byBlockName = new Map<string, Block[]>();
+  for (const block of blocks) {
+    if (!lines.has(block.name)) continue;
+    let list = byBlockName.get(block.name);
+    if (!list) {
+      list = [];
+      byBlockName.set(block.name, list);
+    }
+    list.push(block);
   }
+  for (const [name, named] of byBlockName) {
+    const found = lines.get(name)!;
+    if (named.length === found.length) {
+      for (let i = 0; i < named.length; i++) named[i]!.line = found[i];
+    }
+  }
+}
+
+/** Matches any Comark component opener (`:name` or `::name`) that can normalize to one of `names`. */
+function comarkFenceHint(blocks: readonly BlockSchema[]): RegExp | undefined {
+  const parts: string[] = [];
+  for (const schema of blocks) {
+    // Repeated separators survive normalization, so leave unusual names to the parser.
+    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/i.test(schema.name)) return undefined;
+    parts.push(schema.name.replaceAll("-", "[-_.]?"));
+  }
+  return parts.length > 0 ? new RegExp(`:\\s*(?:${parts.join("|")})`, "i") : undefined;
 }
 
 /** Blocks already parsed as nested fragments of the page. */
@@ -199,9 +233,20 @@ export async function check(
   read: (file: string) => string = (file) => readFileSync(file, "utf8"),
 ): Promise<Report> {
   const report: Report = { schema: REPORT_SCHEMA, files: files.length, blocks: 0, issues: [] };
+  const defaultFences = config.blocks.length > 0 && config.adapter === undefined;
+  const fenceHint = defaultFences ? comarkFenceHint(config.blocks) : undefined;
   const fences =
     config.blocks.length === 0 ? undefined : (config.adapter ?? (await fenceAdapter()));
   const byName = new Map(config.blocks.map((schema) => [schema.name, schema]));
+  const markdownAdapters = new Map<string, Adapter>();
+  const markdownFor = (name: string): Adapter => {
+    let adapter = markdownAdapters.get(name);
+    if (!adapter) {
+      adapter = markdown({ name });
+      markdownAdapters.set(name, adapter);
+    }
+    return adapter;
+  };
 
   for (const file of files) {
     const source = read(join(cwd, file));
@@ -214,7 +259,7 @@ export async function check(
     let inside: Block[] | undefined;
     for (const { glob, schema, adapter = config.adapter } of config.files) {
       if (!matchesGlob(file, glob)) continue;
-      const [page, ...rest] = await (adapter ?? markdown({ name: schema.name })).read(source, {
+      const [page, ...rest] = await (adapter ?? markdownFor(schema.name)).read(source, {
         file,
         whole: schema,
         blocks: adapter ? config.blocks : [],
@@ -228,9 +273,9 @@ export async function check(
         inside = rest.filter((block) => !nested.has(block));
       }
     }
-    if (fences && !inside) {
+    if (fences && !inside && (!fenceHint || fenceHint.test(source))) {
       inside = await fences.read(source, { file, blocks: config.blocks });
-      addLines(inside, source);
+      if (inside.length > 0) addLines(inside, source);
     }
     for (const block of inside ?? []) {
       const schema = byName.get(block.name);

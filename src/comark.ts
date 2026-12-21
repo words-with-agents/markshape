@@ -86,6 +86,7 @@ function note(children: readonly Node[]): void {
 // could then not be told from a nested one. `headingIds` would add an `id` nobody wrote.
 const PARSER = { autoUnwrap: false, headingIds: false, plugins: [/* @__PURE__ */ noteBindings()] };
 const CLOSER_LINE = /^\s*:{2,}\s*$/;
+const COMPONENT_HINT = /:\s*[A-Za-z]/;
 
 /** Reads every `::name{attrs}` fence of a Comark source as a block, nested ones included. */
 export function comark(): ComarkAdapter {
@@ -99,6 +100,7 @@ export function comark(): ComarkAdapter {
     name: "comark",
     async read(source, options) {
       const { file, partial, data, whole: page } = options ?? {};
+      if (!page && !partial && !COMPONENT_HINT.test(source)) return [];
       const schemas = page ? [page, ...(options?.blocks ?? [])] : options?.blocks;
       // A finished file is read as written. Only a block a model is still writing gets Comark's
       // auto-close, which also ends the half-typed bold or link at its tail.

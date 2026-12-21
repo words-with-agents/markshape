@@ -43,25 +43,35 @@ const diagnostics = defineDoctorDiagnostics(rules, {
 export default function markshape(options: DoctorOptions = {}) {
   const { config, include = "**/*.md", exclude = ["**/node_modules/**", "**/dist/**"] } = options;
 
-  // Every rule reads the same report; the first one to run checks the files.
-  const checkProject = (ctx: RuleContext): Promise<Report> => {
+  // Every rule reads the same report; the first one to run checks the files and indexes issues by code.
+  const checkProject = (ctx: RuleContext): Promise<Map<IssueCode, Report["issues"]>> => {
     const key = `markshape:${ctx.project.root}`;
-    const cached = ctx.cache.get<Promise<Report>>(key);
+    const cached = ctx.cache.get<Promise<Map<IssueCode, Report["issues"]>>>(key);
     if (cached) return cached;
     const { root } = ctx.project;
     const files = ctx.fs
       .glob(include, { exclude })
       .map((file) => relative(root, file).split(sep).join("/"))
       .sort();
-    const report = (async () => {
+    const byCode = (async () => {
       const schemas =
         typeof config === "object"
           ? readConfig(config, "the config given to markshape()")
           : await loadConfig(root, config);
-      return check(schemas, files, root, (file) => ctx.fs.readText(file) ?? "");
+      const report = await check(schemas, files, root, (file) => ctx.fs.readText(file) ?? "");
+      const grouped = new Map<IssueCode, Report["issues"]>();
+      for (const found of report.issues) {
+        let list = grouped.get(found.code);
+        if (!list) {
+          list = [];
+          grouped.set(found.code, list);
+        }
+        list.push(found);
+      }
+      return grouped;
     })();
-    ctx.cache.set(key, report);
-    return report;
+    ctx.cache.set(key, byCode);
+    return byCode;
   };
 
   return defineDoctorExtension({
@@ -84,8 +94,9 @@ export default function markshape(options: DoctorOptions = {}) {
             },
             create: (ctx) => ({
               async onProjectEnd() {
-                for (const found of (await checkProject(ctx)).issues) {
-                  if (found.code !== issue) continue;
+                const foundList = (await checkProject(ctx)).get(issue);
+                if (!foundList) return;
+                for (const found of foundList) {
                   const file = `${ctx.project.root}/${found.file}`;
                   const range =
                     found.line === undefined ? undefined : rangeOf(ctx, file, found.line);
