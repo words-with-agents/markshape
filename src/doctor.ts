@@ -1,11 +1,11 @@
 // The Vite Doctor extension: the issues the command line prints, as Doctor diagnostics.
 import { relative, sep } from "node:path";
-import type { RuleContext } from "vite-doctor/extension";
 import {
   createRule,
   defineDoctorDiagnostics,
   defineDoctorExtension,
   defineRulePack,
+  type RuleContext,
 } from "vite-doctor/extension";
 import { check, loadConfig, readConfig } from "./check.ts";
 import type { Config } from "./config.ts";
@@ -26,15 +26,12 @@ const rules = (Object.keys(titles) as IssueCode[]).map((issue, index) => ({
   ruleId: `markshape/${issue}`,
 }));
 
-const diagnostics = defineDoctorDiagnostics(
-  rules.map(({ code, ruleId }) => ({ code, ruleId })),
-  {
-    docsBase: (code) => {
-      const rule = rules.find((entry) => entry.code === code);
-      return rule && `https://markshape.wordswithagents.com/guide/issues#${rule.issue}`;
-    },
+const diagnostics = defineDoctorDiagnostics(rules, {
+  docsBase: (code) => {
+    const rule = rules.find((entry) => entry.code === code);
+    return rule && `https://markshape.wordswithagents.com/guide/issues#${rule.issue}`;
   },
-);
+});
 
 export default function markshape(options: DoctorOptions = {}) {
   const { config, include = "**/*.md", exclude = ["**/node_modules/**", "**/dist/**"] } = options;
@@ -42,22 +39,21 @@ export default function markshape(options: DoctorOptions = {}) {
   // Every rule reads the same report; the first one to run checks the files.
   const checkProject = (ctx: RuleContext): Promise<Report> => {
     const key = `markshape:${ctx.project.root}`;
-    let report = ctx.cache.get<Promise<Report>>(key);
-    if (!report) {
-      const { root } = ctx.project;
-      const files = ctx.fs
-        .glob(include, { exclude })
-        .map((file) => relative(root, file).split(sep).join("/"))
-        .sort();
-      const loaded =
+    const cached = ctx.cache.get<Promise<Report>>(key);
+    if (cached) return cached;
+    const { root } = ctx.project;
+    const files = ctx.fs
+      .glob(include, { exclude })
+      .map((file) => relative(root, file).split(sep).join("/"))
+      .sort();
+    const report = (async () => {
+      const schemas =
         typeof config === "object"
-          ? Promise.resolve().then(() => readConfig(config, "the config given to markshape()"))
-          : loadConfig(root, config);
-      report = loaded.then((schemas) =>
-        check(schemas, files, root, (file) => ctx.fs.readText(file) ?? ""),
-      );
-      ctx.cache.set(key, report);
-    }
+          ? readConfig(config, "the config given to markshape()")
+          : await loadConfig(root, config);
+      return check(schemas, files, root, (file) => ctx.fs.readText(file) ?? "");
+    })();
+    ctx.cache.set(key, report);
     return report;
   };
 
@@ -81,8 +77,7 @@ export default function markshape(options: DoctorOptions = {}) {
             },
             create: (ctx) => ({
               async onProjectEnd() {
-                const report = await checkProject(ctx);
-                for (const found of report.issues) {
+                for (const found of (await checkProject(ctx)).issues) {
                   if (found.code !== issue) continue;
                   const file = `${ctx.project.root}/${found.file}`;
                   const range =
