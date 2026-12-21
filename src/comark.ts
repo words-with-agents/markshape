@@ -86,7 +86,7 @@ function note(children: readonly Node[]): void {
 // could then not be told from a nested one. `headingIds` would add an `id` nobody wrote.
 const PARSER = { autoUnwrap: false, headingIds: false, plugins: [/* @__PURE__ */ noteBindings()] };
 const CLOSER_LINE = /^\s*:{2,}\s*$/;
-const COMPONENT_HINT = /:[A-Za-z]/;
+const COMPONENT_HINT = /:\s*[A-Za-z]/;
 
 /** Reads every `::name{attrs}` fence of a Comark source as a block, nested ones included. */
 export function comark(): ComarkAdapter {

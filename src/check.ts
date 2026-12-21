@@ -193,13 +193,11 @@ function addLines(blocks: readonly Block[], source: string): void {
 function comarkFenceHint(blocks: readonly BlockSchema[]): RegExp | undefined {
   const parts: string[] = [];
   for (const schema of blocks) {
-    const segments = schema.name.split(/[-_.]+/).filter(Boolean);
-    if (segments.length === 0) return undefined;
-    parts.push(
-      segments.map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[-_.]?"),
-    );
+    // Repeated separators survive normalization, so leave unusual names to the parser.
+    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/i.test(schema.name)) return undefined;
+    parts.push(schema.name.replaceAll("-", "[-_.]?"));
   }
-  return parts.length > 0 ? new RegExp(`:(?:${parts.join("|")})`, "i") : undefined;
+  return parts.length > 0 ? new RegExp(`:\\s*(?:${parts.join("|")})`, "i") : undefined;
 }
 
 /** Blocks already parsed as nested fragments of the page. */
