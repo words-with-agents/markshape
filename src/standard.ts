@@ -57,7 +57,7 @@ export function jsonSchemaOf(
     // An empty schema allows any value, which is what a prop without one is taken for.
     return Object.keys(described).length === 0 ? undefined : described;
   } catch {
-    // The spec lets a library throw for a type JSON Schema cannot hold, as Zod does for a date.
+    // Libraries may throw for types JSON Schema cannot represent, such as Date.
     return undefined;
   }
 }

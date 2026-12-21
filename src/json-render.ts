@@ -1,6 +1,7 @@
 // `markshape/json-render`: block schemas as the entries of a json-render catalog, and a spec as the
-// blocks its Markdown would give. A spec and a catalog entry are plain JSON, so no package of
-// json-render is loaded: `z.fromJSONSchema` turns an entry's props into the Zod its catalog takes.
+// blocks its Markdown would give.
+// A spec and a catalog entry are plain JSON, so no package of json-render is loaded:
+// `z.fromJSONSchema` turns an entry's props into the Zod its catalog takes.
 import { isRecord, own, tryJson } from "./attrs.ts";
 import {
   MARKDOWN,

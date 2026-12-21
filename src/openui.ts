@@ -1,7 +1,8 @@
 // `markshape/openui`: block schemas as an OpenUI library, and a program in the OpenUI language as
-// the blocks its Markdown would give. The library is the plain JSON OpenUI documents, and the
-// program is read here, so no package of OpenUI is loaded. Only what a program states is read: a
-// value, a component and a reference. What OpenUI computes when it renders is reported and left out.
+// the blocks its Markdown would give.
+// The library is the plain JSON OpenUI documents, and the program is read here, so no package of
+// OpenUI is loaded. Only what a program states is read: a value, a component and a reference. What
+// OpenUI computes when it renders is reported and left out.
 import { isRecord, own } from "./attrs.ts";
 import {
   MARKDOWN,

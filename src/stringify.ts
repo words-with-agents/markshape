@@ -367,8 +367,7 @@ function attributes(node: Element, fence: boolean): [inline: string, yaml: strin
   ];
 }
 
-// Comark keeps backslashes in quoted values. After a backslash it checks the character
-// two places ahead for the closing quote, then resumes scanning at the next character.
+// Comark keeps backslashes in quoted values and jumps two characters ahead after each backslash.
 function escapesClosingQuote(value: string): boolean {
   if (!value.endsWith("\\")) return false;
   for (let i = value.indexOf("\\"); i !== -1; i = value.indexOf("\\", i + 3)) {

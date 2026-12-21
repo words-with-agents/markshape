@@ -31,8 +31,7 @@ function render(drawn: Drawn[], components: Record<string, ComponentType<never>>
         ...(one.children ? render(one.children, components) : []),
       );
     }
-    // SAFETY: `never` is how `components` takes a component with any props. What a block passes it
-    // is checked by the block's schema, not by this type.
+    // SAFETY: `components` uses `never` to accept any props; the block schema validates them.
     const component = own(components, one.block) as
       | ComponentType<Record<string, unknown>>
       | undefined;

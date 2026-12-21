@@ -60,9 +60,8 @@ export interface ComarkAdapter extends Adapter {
 /** What `:prop="frontmatter.title"` reads from. */
 export type Data = Record<string, unknown>;
 
-// Comark's parser removes a value it refuses before anyone reads the tree, so the attributes of a
-// component are noted first, under the `$` key Comark keeps for its own notes on an element. A user
-// plugin runs before Comark's `security`, which is what removes them.
+// Note component attributes before Comark's security plugin removes unsafe values.
+// Attributes are stored under the `$` key Comark keeps for its own notes; a user plugin runs first.
 const noteBindings = /* @__PURE__ */ defineComarkPlugin(() => ({
   name: "markshape-bindings",
   post(state) {
@@ -259,7 +258,7 @@ function readBinding(value: string, data: Data): { value: unknown; literal: bool
   try {
     return { value: get(data, value), literal: false };
   } catch {
-    // A getter on the way threw, so the path gives nothing a block can read.
+    // A throwing getter makes the path unreadable.
     return { value: undefined, literal: false };
   }
 }
@@ -280,7 +279,7 @@ function unsafe(tag: string, name: string, value: unknown): boolean {
       name,
     );
   } catch {
-    // A value that cannot be read is kept, and `safeParse` reports it.
+    // Keep unreadable values for safeParse to report.
     return false;
   }
 }

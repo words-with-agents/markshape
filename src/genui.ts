@@ -1,6 +1,7 @@
 // What `markshape/json-render` and `markshape/openui` share: a block schema as the fields of a
-// component, and a component tree as blocks and back. Both libraries hold Markdown as a string, so
-// every `richText()` is a string of Markdown here and nodes in the block.
+// component, and a component tree as blocks and back.
+// Both libraries hold Markdown as a string, so every `richText()` is a string of Markdown here and
+// nodes in the block.
 import { isRecord, own } from "./attrs.ts";
 import { itemLimits, labels, mustBeWritten, propSchema, type JsonSchema } from "./json-schema.ts";
 import { markdown } from "./markdown.ts";

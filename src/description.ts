@@ -1,7 +1,7 @@
-// `toDescription` and `fromDescription`: a block schema as plain JSON, and back. The description is
-// a draft (`spec/block-description.md`): it holds the schema's own data, so a tool that is not
-// written in TypeScript can read, show and edit a block. A function is not data, so a `check` is
-// named and `partial` says so.
+// `toDescription` and `fromDescription`: a block schema as plain JSON, and back.
+// The description is a draft (`spec/block-description.md`): it holds the schema's own data, so a
+// tool that is not written in TypeScript can read, show and edit a block. A function is not data,
+// so a `check` is named and `partial` says so.
 import * as atoms from "./atoms.ts";
 import { own } from "./attrs.ts";
 import { block, frontmatter, variant } from "./block.ts";
