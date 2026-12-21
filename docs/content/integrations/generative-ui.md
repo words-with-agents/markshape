@@ -6,87 +6,39 @@ navigation.title: Generative UI
 icon: i-lucide-wand-sparkles
 ---
 
-[json-render](https://github.com/vercel-labs/json-render) and [OpenUI](https://github.com/thesysdev/openui) let a model write a UI as data: a JSON spec, or a short program. Both start from a list of components and their props. `markshape/json-render` and `markshape/openui` build that list from the schemas you already have, and read what the model wrote as blocks, so `safeParse` checks it and `write` prints it as Markdown. Neither entry loads a package of those libraries: a spec, a catalog and a program are plain data in their documented formats.
+`markshape/json-render` and `markshape/openui` turn your block schemas into a [json-render](https://github.com/vercel-labs/json-render) catalog or [OpenUI](https://github.com/thesysdev/openui) library and read specs or programs back into blocks for `safeParse` and `write`, without installing either library.
 
-A block is a component named in PascalCase: `trail-card` is `TrailCard`. Each block nested in it is a component too, and `Markdown` is the prose between components, which neither library has a place for. A `richText()` is a string of Markdown.
+Blocks map to PascalCase components (`trail-card` -> `TrailCard`), nested blocks become components too, and `Markdown` holds prose between components (`richText()` is a Markdown string).
 
 ## json-render
 
-`toCatalog` gives one entry per component. Its `props` is the JSON Schema of the block's props and data fragments, with the `title`, `description` and `meta` labels of the schema. `slots` names where child components go: `"default"` for a `richText()` body, and one name per fragment that is a nested block.
-
-```ts [catalog.ts]
-import { toCatalog } from "markshape/json-render";
-
-const catalog = toCatalog([TrailCard]);
-Object.keys(catalog); // ["TrailCard", "Markdown"]
-catalog.TrailCard.slots; // ["default"]
-catalog.TrailCard.props.required; // ["title", "stats"]
-```
-
-json-render takes Zod in its catalog, so pass an entry's `props` to `z.fromJSONSchema`.
-
-`jsonRender` reads a spec, or the lines of JSON patches a model streams to build one. Each element key becomes the block's `id` prop.
+`toCatalog(blocks)` emits one entry per component with `props` (JSON Schema of props and data fragments, plus `title`/`description`/`meta` labels; pass to `z.fromJSONSchema` for json-render) and `slots` (`"default"` for a `richText()` body, plus nested block fragment names). `jsonRender({ blocks })` reads a JSON spec or streamed JSON patch lines (`{ "$state": "/path" }` maps to [bound props](/integrations/comark#bound-props); `partial` marks incomplete blocks `open`) and writes specs back via `adapter.write(block)`:
 
 ```ts [spec.ts]
-import { jsonRender } from "markshape/json-render";
+import { jsonRender, toCatalog } from "markshape/json-render";
 
+const catalog = toCatalog([TrailCard]); // keys: ["TrailCard", "Markdown"], slots: ["default"]
 const adapter = jsonRender({ blocks: [TrailCard] });
 const [block] = adapter.read(spec);
 const { output } = m.safeParse(TrailCard, block);
-
 m.write(TrailCard, output);
 ```
 
-```md [Output]
-::trail-card
-## Marmot Ridge
-
-- Distance: **8** km
-
-Bring water.
-::
-```
-
-`adapter.write(block)` gives the spec back. A prop of `{ "$state": "/path" }` is a [bound prop](/integrations/comark#bound-props), and its value is read from the spec's `state`. With `partial`, a block whose child is not in the spec yet is `open`.
-
 ## OpenUI
 
-`toLibrarySpec` gives the library as OpenUI documents it: for each component a signature, which is what the model reads, and a JSON Schema in `$defs`. Arguments go in the order a call writes them, so what must be written comes first and the arguments a program leaves out are the last ones. Pass `root` to name the block a program starts from.
-
-```ts [library.ts]
-import { toLibrarySpec } from "markshape/openui";
-
-toLibrarySpec([TrailCard], { root: "trail-card" }).components.TrailCard.signature;
-```
-
-```txt [Output]
-TrailCard(title: string, stats: {label: string, value: string}[], body?: (TrailCard | Markdown)[], href?: string, variant?: "plain" | "outline")
-```
-
-`openui` reads a program. A statement is `name = expression`, bare or inside code fences, and a string among the children of a block is `Markdown`. The name of a statement is the block's `id`.
+`toLibrarySpec(blocks, { root? })` generates OpenUI component signatures (required fragments/props first, optional last) and `$defs` JSON Schemas. `openui({ blocks })` parses `name = expression` statements (bare or fenced, string children as `Markdown`, statement names as `id`) and writes programs back via `adapter.write(block)`:
 
 ```ts [program.ts]
-import { openui } from "markshape/openui";
+import { openui, toLibrarySpec } from "markshape/openui";
 
-const adapter = openui({ blocks: [TrailCard] });
-const [block] = adapter.read(program);
+toLibrarySpec([TrailCard], { root: "trail-card" }).components.TrailCard.signature;
+// TrailCard(title: string, stats: {label: string, value: string}[], body?: (TrailCard | Markdown)[], href?: string, variant?: "plain" | "outline")
+const [block] = openui({ blocks: [TrailCard] }).read(program);
 ```
-
-```txt [program]
-root = TrailCard("Marmot Ridge", [{label: "Distance", value: "**8** km"}], [note])
-note = Markdown("Bring water.")
-```
-
-This gives the same block as the spec above, and `adapter.write(block)` prints the program back.
 
 ## What the adapters leave out
 
-`errors(source)` returns what `read` left out, each with a `code`, a sentence that names the fix, and the element or statement it is about. `read` still returns every block that is sound.
-
-- Both skip a cycle, a missing child or root, and a component that no block names.
-- json-render: `visible`, `on`, `repeat` and `watch` are ignored, and a prop computed with an expression other than `$state` is left out.
-- OpenUI: a `$name` statement and any statement that holds more than values, components and references are left out, because OpenUI computes them when it renders.
-- A block with variants has no component, and two blocks that share a name throw a `TypeError`.
+`read` returns the sound blocks. `adapter.errors(source)` gives a code and fix for each problem, including cycles, missing roots/children, unknown components, json-render `visible`/`on`/`repeat`/`watch` and non-`$state` expressions, and OpenUI `$name` or dynamic expressions. Variant blocks and duplicate block names throw a `TypeError`.
 
 ## Next
 
