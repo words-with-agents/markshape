@@ -13,7 +13,7 @@ import {
   type InferInput,
 } from "./model.ts";
 import { isRecord, propOf } from "./attrs.ts";
-import { childrenOf, slotNode, soundNodes, tidyInline, listItem } from "./nodes.ts";
+import { childrenOf, slotNode, soundNodes, taskItem, tidyInline } from "./nodes.ts";
 import { isStandardSchema } from "./standard.ts";
 import { stringify } from "./stringify.ts";
 import type { Adapter, Block, Element, Node } from "./types.ts";
@@ -161,7 +161,9 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
     const children = items(value).map((item): Node => {
       // An item holds block nodes, as it does when an adapter reads it.
       if (!schema) return ["li", {}, ["p", {}, ...partNodes(part, item)]];
-      return listItem(toBlock(schema, item).children, propOf(item, "checked"));
+      const checked = propOf(item, "checked");
+      const blocks = toBlock(schema, item).children;
+      return typeof checked === "boolean" ? taskItem(checked, blocks) : ["li", {}, ...blocks];
     });
     return [[atom.ordered ? "ol" : "ul", {}, ...children]];
   }

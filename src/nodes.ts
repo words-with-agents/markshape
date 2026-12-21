@@ -71,33 +71,6 @@ export function plainText(nodes: readonly Node[]): string {
   return out;
 }
 
-// A task checkbox opens the first paragraph, and the text after it keeps its space.
-export function listItem(
-  blocks: Node[],
-  checked: unknown,
-  element: (tag: string, attrs: Record<string, unknown>, ...children: Node[]) => Element = (
-    tag,
-    attrs,
-    ...children
-  ) => [tag, attrs, ...children],
-): Element {
-  if (typeof checked !== "boolean") return element("li", {}, ...blocks);
-  const box = element("input", {
-    class: "task-list-item-checkbox",
-    type: "checkbox",
-    ":disabled": "true",
-    ...(checked && { ":checked": "true" }),
-  });
-  const [first, ...rest] = blocks;
-  const attrs = { class: "task-list-item" };
-  if (typeof first === "string" || first?.[0] !== "p") {
-    return element("li", attrs, element("p", {}, box), ...blocks);
-  }
-  const [text, ...inline] = childrenOf(first);
-  const label = typeof text === "string" ? [` ${text}`, ...inline] : [" ", ...childrenOf(first)];
-  return element("li", attrs, ["p", first[1], box, ...label], ...rest);
-}
-
 // A task item's checkbox: the first inline node of its paragraph, or of the item itself.
 function isCheckbox(node: Node | undefined): node is Element {
   return (
@@ -296,7 +269,7 @@ export function codeOf(pre: Element): CodeRead {
   // Comark leaves `{1,3}` in the meta when a `title="…"` comes first, so the lines are read from
   // there and the meta stays as written.
   const spec = rest ? CODE_LINES.exec(rest)?.[1] : undefined;
-  const highlights = given ?? (spec ? lineNumbers(spec) : undefined);
+  const highlights = given ?? (spec ? linesIn(spec) : undefined);
   const written = typeof attrs.filename === "string" ? attrs.filename : undefined;
   // Comark takes the outer brackets of React's `[[1, 4, "x"]]` steps for a file name.
   const filename = written?.startsWith("[")
@@ -322,15 +295,6 @@ export function codeOf(pre: Element): CodeRead {
   };
 }
 
-// `1,3-4` as `[1, 3, 4]`.
-export function lineNumbers(spans: string): number[] {
-  return spans.split(",").flatMap((span) => {
-    const [start = Number.NaN, end = start] = span.split("-").map(Number);
-    if (!Number.isInteger(start) || !Number.isInteger(end)) return [];
-    return Array.from({ length: Math.max(end - start + 1, 0) }, (_, index) => start + index);
-  });
-}
-
 function ranges(lines: readonly number[]): string {
   const spans: [number, number][] = [];
   for (const line of lines) {
@@ -345,6 +309,50 @@ export function alertOf(node: Node): string | undefined {
   return isElement(node) && node[0] === "blockquote" && typeof node[1].as === "string"
     ? node[1].as
     : undefined;
+}
+
+export function linesIn(spec: string): number[] {
+  return spec.split(",").flatMap((span) => {
+    const [start = Number.NaN, end = start] = span.split("-").map(Number);
+    return Number.isInteger(start) && Number.isInteger(end)
+      ? Array.from({ length: Math.max(end - start + 1, 0) }, (_, i) => start + i)
+      : [];
+  });
+}
+
+export function rowsOf(node: Node, mode: "parse" | "stringify"): Node[] {
+  return childrenOf(node).flatMap((child) => {
+    // Rendering follows literal tags through any wrappers. Parsing reads one section level.
+    if (mode === "stringify") return child[0] === "tr" ? [child] : rowsOf(child, mode);
+    return typeOf(child) === "row"
+      ? [child]
+      : childrenOf(child).filter((row) => typeOf(row) === "row");
+  });
+}
+
+export function taskItem(checked: boolean, blocks: Node[], notes?: Element[1]): Element {
+  const box: Element = [
+    "input",
+    {
+      class: "task-list-item-checkbox",
+      type: "checkbox",
+      ":disabled": "true",
+      ...(checked && { ":checked": "true" }),
+      ...notes,
+    },
+  ];
+  const [first, ...rest] = blocks;
+  if (
+    first === undefined ||
+    !isElement(first) ||
+    (notes ? first[0] !== "p" : typeOf(first) !== "paragraph")
+  ) {
+    return ["li", { class: "task-list-item", ...notes }, ["p", { ...notes }, box], ...blocks];
+  }
+  const [text, ...inline] = childrenOf(first);
+  const label = typeof text === "string" ? [` ${text}`, ...inline] : [" ", ...childrenOf(first)];
+  const attrs = notes ? first[1] : {};
+  return ["li", { class: "task-list-item", ...notes }, ["p", attrs, box, ...label], ...rest];
 }
 
 export function checkedOf(item: Node): boolean | undefined {

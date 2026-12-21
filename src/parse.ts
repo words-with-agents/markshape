@@ -48,6 +48,7 @@ import {
   isElement,
   lineOf,
   plainText,
+  rowsOf,
   slotOf,
   soundNodes,
   tidyInline,
@@ -1058,15 +1059,8 @@ function cellsOf(row: Node | undefined): readonly Node[] {
   return row === undefined ? [] : childrenOf(row).filter((child) => typeOf(child) === "cell");
 }
 
-/** The rows of a table in order, whether `thead` and `tbody` hold them or the table does. */
-function rowsOf(table: Node): Node[] {
-  return childrenOf(table).flatMap((child) =>
-    typeOf(child) === "row" ? [child] : childrenOf(child).filter((row) => typeOf(row) === "row"),
-  );
-}
-
 function readTable(atom: AtomView, node: Node, place: Place, emit: Emit): Read | undefined {
-  const rows = rowsOf(node);
+  const rows = rowsOf(node, "parse");
   const written = cellsOf(rows[0]).map((cell) => plainText(inlineOf(cell)).trim());
   const headers = written.map((header) => header.toLowerCase());
   const columns: { key: string; part: AtomView; index: number; free?: boolean }[] = [];
