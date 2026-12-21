@@ -1,5 +1,6 @@
 // `markshape/json-render`: block schemas as the entries of a json-render catalog, and a spec as the
-// blocks its Markdown would give.
+// blocks its Markdown would give. A spec and a catalog entry are plain JSON, so no package of
+// json-render is loaded: `z.fromJSONSchema` turns an entry's props into the Zod its catalog takes.
 import { isRecord, own, tryJson } from "./attrs.ts";
 import {
   MARKDOWN,
@@ -23,21 +24,30 @@ import type { Adapter, Block } from "./types.ts";
 export type { AdapterError } from "./genui.ts";
 export type { Adapter, Block } from "./types.ts";
 
+/** One component of a catalog. `props` is JSON Schema, where json-render takes Zod. */
 export interface CatalogEntry {
   props: JsonSchema;
+  /** `"default"` when the block takes Markdown and blocks as children, then one name per fragment that is a nested block. */
   slots: string[];
   description?: string;
   example?: Record<string, unknown>;
 }
 
+/** What `jsonRender()` returns: an `Adapter` whose `read` answers at once. */
 export interface JsonRenderAdapter extends Adapter {
+  /**
+   * A spec as JSON, or the lines of JSON patches that build one. With `partial`, a block whose
+   * child is not in the spec yet is `open`.
+   */
   read(source: string, options?: { partial?: boolean }): Block[];
+  /** What `read` left out of `source`, and why. */
   errors(source: string): AdapterError[];
 }
 
 // What json-render computes when it renders: it has no Markdown form.
 const IGNORED = ["visible", "on", "repeat", "watch"];
 
+/** One entry per block and per block nested in them, and `Markdown` for the prose between them. */
 export function toCatalog(blocks: readonly BlockSchema[]): Record<string, CatalogEntry> {
   const catalog: Record<string, CatalogEntry> = {};
   for (const [name, schema] of libraryOf(blocks)) {
@@ -78,6 +88,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
     }
     const elements = isRecord(spec.elements) ? spec.elements : {};
 
+    /** Whether `key` names an element a block can hold. What it finds wrong goes to `errors`. */
     const known = (key: unknown, parent?: Element, path: string[] = []): key is string => {
       const raw = typeof key === "string" ? elements[key] : undefined;
       if (typeof key !== "string" || !isRecord(raw)) {
@@ -179,6 +190,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
 
     if (!known(spec.root)) return { blocks: [], errors };
     const tree = build(spec.root, []);
+    // Prose alone belongs to no block.
     return { blocks: library.has(tree.type) ? toBlocks(tree, library) : [], errors };
   }
 
@@ -229,18 +241,21 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
   };
 }
 
+/** The keys of a JSON Pointer, such as `/team/lead`. */
 const keysOf = (pointer: string): string[] =>
   pointer
     .split("/")
     .slice(1)
     .map((key) => key.replaceAll("~1", "/").replaceAll("~0", "~"));
 
+/** The spec a source holds: one JSON object, or what its lines of JSON patches build. */
 function specOf(source: string): Record<string, unknown> | undefined {
   const whole = tryJson(source);
   if (whole !== undefined) return isRecord(whole) ? whole : undefined;
   const spec: Record<string, unknown> = {};
   let applied = false;
   for (const line of source.split("\n")) {
+    // A line that is not JSON is one a model has not finished.
     const patch = tryJson(line);
     if (!isRecord(patch) || typeof patch.path !== "string") continue;
     const keys = keysOf(patch.path);

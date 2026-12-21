@@ -1,3 +1,4 @@
+// `markshape/markdown`: the adapter for plain Markdown files. A file is one block.
 import type { Definition, Nodes as MdastNodes, Parent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
@@ -13,9 +14,11 @@ export { typeOf } from "./nodes.ts";
 export type { Adapter, Block } from "./types.ts";
 
 export interface MarkdownOptions {
+  /** The name every block gets: a plain file has no place to write one. */
   name: string;
 }
 
+/** What `markdown()` returns: an `Adapter` whose `read` answers at once. */
 export interface MarkdownAdapter extends Adapter {
   read(
     source: string,
@@ -29,6 +32,7 @@ export interface MarkdownAdapter extends Adapter {
 }
 
 const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
+// Text after the marker on its own line is the first line of the alert, as in Comark.
 const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n?/i;
 const HEADING_ID = /(?:^|\s+)\{#([^\s{}]+)\}$/;
 const SIMPLE_TAGS = {
@@ -56,10 +60,12 @@ const gfmExt = (() => {
 const parseMdast = (source: string) =>
   fromMarkdown(source, { extensions: [gfmExt], mdastExtensions });
 
+/** Reads a Markdown file as one block, with its front matter as props. */
 export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
   return {
     name: "markdown",
     read(source, opts) {
+      // A whole-file schema names the block it reads.
       const page = opts?.whole;
       const name = page?.name ?? given;
       const schemas = page ? [page, ...(opts?.blocks ?? [])] : opts?.blocks;
@@ -75,6 +81,7 @@ export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
         const value = props[key];
         if (typeof value !== "string") continue;
         const [first, ...rest] = fromMdast(parseMdast(value));
+        // One line of Markdown is one paragraph. Anything else stays the text it was written as.
         if (typeof first !== "string" && first?.[0] === "p" && rest.length === 0) {
           props[key] = childrenOf(first).map(withoutNotes);
         }
@@ -92,6 +99,10 @@ export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
   };
 }
 
+/**
+ * Reads mdast as Comark's tree, so the same Markdown gives the same nodes through `comark()` and
+ * `markdown()`. Every element carries `$.start`, its line plus `offset`; a text is a bare string.
+ */
 export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
   const offset = options?.offset ?? 0;
   const defs = new Map<string, Definition>();
@@ -265,6 +276,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
             ...rest,
           ];
         }
+        // A definition is folded into the links that use it.
         default:
           return [];
       }
@@ -273,6 +285,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
   return walk(tree);
 }
 
+/** The `pre` attributes Comark gives an info string: `ts [file.ts] {1-2} rest`. */
 function codeAttrs(lang: string | null | undefined, meta: string | null | undefined) {
   const attrs: Record<string, unknown> = {};
   if (lang) attrs.language = lang;

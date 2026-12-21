@@ -35,6 +35,7 @@ export interface JsonSchema {
   contentMediaType?: string;
   minLength?: number;
   maxLength?: number;
+  /** What each item of an `array` prop is. */
   items?: JsonSchema;
   minItems?: number;
   maxItems?: number;
@@ -42,8 +43,11 @@ export interface JsonSchema {
   minimum?: number;
   maximum?: number;
   const?: unknown;
+  /** A `flag`: `true` or `false`, or what its schema reads. */
   anyOf?: JsonSchema[];
+  /** One schema per variant. */
   oneOf?: JsonSchema[];
+  /** The props of each nested block a fragment claims, by block name. */
   $defs?: Record<string, JsonSchema>;
 }
 
@@ -74,6 +78,10 @@ export function labels({ title, description, examples, ...rest }: Meta): JsonSch
   };
 }
 
+/**
+ * The nested blocks and the blocks of list items under a schema, at any depth; a name is described
+ * once. A block that holds itself is its own definition, so the walk ends there.
+ */
 function collect(schema: BlockSchema, found: Map<string, JsonSchema>): void {
   for (const nested of nestedIn(schema)) {
     if (found.has(nested.name)) continue;
@@ -102,6 +110,8 @@ export function mustBeWritten(prop: Atom<Kind, unknown>): boolean {
 }
 
 export function propSchema(prop: Prop | AtomView): JsonSchema {
+  // Only the validator's own library can describe it: the value as it is written, and any value
+  // when the library gives no JSON Schema. It may use keywords `JsonSchema` does not list.
   if (isStandardSchema(prop)) return jsonSchemaOf(prop, "input") ?? {};
   const atom = view(prop);
   return {
@@ -123,6 +133,7 @@ export function itemLimits(atom: AtomView): JsonSchema {
 
 function valueSchema(atom: AtomView): JsonSchema {
   if (atom.type === "flag" && atom.of) return { anyOf: [{ type: "boolean" }, propSchema(atom.of)] };
+  // What the binding gives, and `reference` for how it is written: as a path into the data.
   if (atom.type === "bound") return { ...(atom.of && propSchema(atom.of)), format: "reference" };
   if (atom.type === "richText") return { type: "string", contentMediaType: "text/markdown" };
   if (atom.type === "array" && atom.item) {

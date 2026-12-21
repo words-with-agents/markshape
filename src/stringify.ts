@@ -333,13 +333,18 @@ function target(url: unknown, title: unknown, scope: Scope): string {
   return cellBars(result, scope);
 }
 
+// The attributes of a component and, for a fence, its `---` block of YAML props: the place sites
+// give a list or an object. An inline component has no such block, so there they stay JSON. A
+// `:name` attribute is a binding and holds its path or JSON as written.
 function attributes(node: Element, fence: boolean): [inline: string, yaml: string] {
   const parts: string[] = [];
   const lines: string[] = [];
   for (const [key, value] of Object.entries(node[1])) {
     if (key === "$" || value === undefined) continue;
+    // A leading `:` is Comark's raw binding; its value is held under the bare name.
     const name = key.replace(/^:/, "");
     const bound = key.startsWith(":");
+    // Comark reads a bare `key` as the binding `:key="true"`.
     if (bound && value === "true") parts.push(name);
     else if (bound && typeof value === "string") parts.push(binding(key, value));
     else if (fence && typeof value === "object" && value !== null)
@@ -353,6 +358,7 @@ function attributes(node: Element, fence: boolean): [inline: string, yaml: strin
     ) {
       const quote = value.includes('"') ? "'" : '"';
       parts.push(`${name}=${quote}${value}${quote}`);
+      // A `:` attribute holds JSON, the one form that carries a number, `false`, a list or any string.
     } else parts.push(binding(`:${name}`, JSON.stringify(value)));
   }
   return [
@@ -361,7 +367,8 @@ function attributes(node: Element, fence: boolean): [inline: string, yaml: strin
   ];
 }
 
-// Comark keeps backslashes in quoted values and jumps two characters ahead after each backslash.
+// Comark keeps backslashes in quoted values. After a backslash it checks the character
+// two places ahead for the closing quote, then resumes scanning at the next character.
 function escapesClosingQuote(value: string): boolean {
   if (!value.endsWith("\\")) return false;
   for (let i = value.indexOf("\\"); i !== -1; i = value.indexOf("\\", i + 3)) {
@@ -376,6 +383,7 @@ function binding(key: string, value: string): string {
     : `${key}="${value}"`;
 }
 
+// What follows a key or a `-`: a scalar on the same line, a list or an object on the lines below.
 function yaml(value: unknown, indent: string): string {
   const entries = Array.isArray(value)
     ? value.map((item) => ["-", item] as const)
@@ -388,11 +396,13 @@ function yaml(value: unknown, indent: string): string {
   return entries
     .map(([lead, item]) => {
       const below = yaml(item, `${indent}  `);
+      // The first key of an item sits beside its dash.
       return `\n${indent}${lead}${lead === "-" ? below.replace(/^\n */, " ") : below}`;
     })
     .join("");
 }
 
+// JSON is YAML, so every value has a form. A word that YAML cannot take for anything else is bare.
 function yamlScalar(value: unknown): string {
   const bare =
     typeof value === "string" &&
@@ -401,6 +411,7 @@ function yamlScalar(value: unknown): string {
   return bare ? value : (JSON.stringify(value) ?? "null");
 }
 
+// `attrs` is open to any value; what is written as text has to be a string.
 function string(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
@@ -416,9 +427,11 @@ const HTML_ENTITY = /&(?=#?\w+;)/g;
 
 function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean): string {
   if (value === "") return "";
+  // `{` opens attributes and a binding in Comark alone.
   let text = value
     .replace(/(?<! ) +\n/g, "\n")
     .replace(plain ? /[\\*`[\]<~|]/g : /[\\*`[\]<~|{]/g, "\\$&");
+  // A footnote, which Comark would read as a span: `[^1]` and the `[^1]:` of its definition.
   if (plain) text = text.replace(/\\\[(\^[\w-]+)\\\](?!\()/g, "[$1]");
   const lines = text
     .replace(LOOSE_UNDERSCORE, "\\_")
@@ -431,6 +444,7 @@ function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean)
   return lines
     .map((line, i) => {
       if (i === 0 && !atStart) return line;
+      // What would open a heading, a quote, a list, a fence or a setext underline at the start of a line.
       const out = line
         .replace(/^(\s*)([#>:])/, "$1\\$2")
         .replace(/^(\s*)([+-])(?=\s|$)/, "$1\\$2")
@@ -442,6 +456,8 @@ function escape(value: string, atStart: boolean, atEnd: boolean, plain: boolean)
     .join("\n");
 }
 
+// Comark keeps an image's text as it is in the source, backslashes included, so this escapes
+// only what CommonMark would read as a mark.
 function escapeAlt(value: string, scope: Scope): string {
   const marks = scope.cell && !scope.plain ? /[*`[\]<]/g : /[\\*`[\]<]/g;
   return cellBars(

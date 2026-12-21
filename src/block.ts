@@ -90,12 +90,14 @@ function define<N extends string>(
           `${name} lists "${key}" in sections, which takes the names of fragments that are a block schema or an \`array\` of one. Add that fragment, or remove the name.`,
         );
       }
+      // Without a depth every heading would open a section, and a sub-heading would end one.
       if (sectionDepth(read) === undefined) {
         throw new TypeError(
           `${read.name} is a section of ${name}, so its first heading needs a depth, as in heading(text(), { depth: 2 }): that heading opens each section.`,
         );
       }
     }
+    // The output is one flat object, so a name on both sides would hide one of the two values.
     for (const key of props && fragments ? Object.keys(props) : []) {
       if (Object.hasOwn(fragments!, key)) {
         throw new TypeError(
@@ -123,12 +125,14 @@ function define<N extends string>(
   });
 }
 
+/** A shape that names no fragments takes any Markdown, as `body`. `fragments: {}` takes none. */
 function withBody(shape: Shape): Shape {
   return shape.fragments === undefined
     ? Object.freeze({ ...shape, fragments: Object.freeze({ body: richText() }) })
     : shape;
 }
 
+/** The same block with these checks on its whole output. `pipe` calls it. */
 export function withChecks(schema: BlockSchema, pipe: readonly Action<never>[]): BlockSchema {
   return seal({ ...schema, pipe });
 }

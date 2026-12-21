@@ -15,16 +15,20 @@ const CONFIG_FILE = "markshape.config.ts";
 const OPENER = /^\s*:{2,}([\w.-]+)/;
 const CODE_FENCE = /^\s*(`{3,}|~{3,})/;
 
+/** A whole-file schema of `config.files`, with the glob that picks its files. */
 interface FileRule {
   glob: string;
   schema: BlockSchema;
   adapter?: Adapter;
 }
 
+/** The config as the commands read it. */
 export interface Loaded {
+  /** The config's path as the user would type it, for messages. */
   path: string;
   blocks: readonly BlockSchema[];
   files: readonly FileRule[];
+  /** `Config.adapter`: what reads the fences, and the files of a rule that names no adapter. */
   adapter?: Adapter;
 }
 
@@ -167,6 +171,7 @@ function addLines(blocks: readonly Block[], source: string): void {
   }
 }
 
+/** Every element under the nodes that an adapter read as a block, by the block it returned for it. */
 function blockNodes(nodes: readonly Node[], found = new Map<Block, Node>()): Map<Block, Node> {
   for (const node of nodes) {
     const block = blockOf(node);
@@ -176,6 +181,7 @@ function blockNodes(nodes: readonly Node[], found = new Map<Block, Node>()): Map
   return found;
 }
 
+/** `markshape/comark` needs the `comark` package, an optional peer that only fences call for. */
 async function fenceAdapter(): Promise<Adapter> {
   try {
     return (await import("./comark.ts")).comark();
@@ -194,6 +200,7 @@ export async function check(
   config: Loaded,
   files: readonly string[],
   cwd: string,
+  // Vite Doctor records what a rule reads, so its extension reads through Doctor's file system.
   read: (file: string) => string = (file) => readFileSync(file, "utf8"),
 ): Promise<Report> {
   const report: Report = { schema: REPORT_SCHEMA, files: files.length, blocks: 0, issues: [] };
@@ -208,6 +215,7 @@ export async function check(
       report.blocks++;
       issues.push(...safeParse(schema, block).issues);
     };
+    // The fences of the file, once a whole-file read by the adapter of `blocks` has given them.
     let inside: Block[] | undefined;
     for (const { glob, schema, adapter = config.adapter } of config.files) {
       if (!matchesGlob(file, glob)) continue;
