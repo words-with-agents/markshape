@@ -106,6 +106,7 @@ function note(nodes: readonly Node[], start = 0): void {
 const PARSER = { autoUnwrap: false, headingIds: false };
 const CLOSER_LINE = /^\s*:{2,}\s*$/;
 const COMPONENT_HINT = /:\s*[A-Za-z]/;
+const FENCE_OPENER = /^(:{2,})[A-Za-z][\w-]*(?:\{[^\n]*\})?[ \t]*\n/;
 const EMPTY_RENDER_DATA = { frontmatter: {}, meta: {}, data: {}, props: {} };
 
 interface CachedTopNode {
@@ -166,8 +167,9 @@ export function comark(): ComarkAdapter {
       const schemas = page ? [page, ...(options?.blocks ?? [])] : options?.blocks;
       // A finished file is read as written. Only a block a model is still writing gets Comark's
       // auto-close, which also ends the half-typed bold or link at its tail.
+      const root = partial && !page ? await openRoot(source, parseWhole()) : undefined;
       const document = partial
-        ? await parseStreamed()(source, { streaming: true })
+        ? await parseStreamed()(root ? source.slice(root.from) : source, { streaming: true })
         : await parseWhole()(source);
       const reusable = partial ? (reusableByDoc.get(document) ?? 0) : 0;
       const { nodes } = document;
@@ -176,7 +178,7 @@ export function comark(): ComarkAdapter {
       if (partial) {
         const closing = closers(autoCloseMarkdown(source)) - closers(source);
         // Never cache the trailing node when fences are still open so `markOpen` never mutates a cached block.
-        const cacheLimit = closing > 0 ? Math.max(0, nodes.length - 1) : nodes.length;
+        const cacheLimit = closing > (root ? 1 : 0) ? Math.max(0, nodes.length - 1) : nodes.length;
         const reuseLimit = Math.min(reusable, cacheLimit);
         const nextCache: (CachedTopNode | undefined)[] = [];
         for (let i = 0; i < nodes.length; i++) {
@@ -217,7 +219,13 @@ export function comark(): ComarkAdapter {
           }
         }
         streamCache = nextCache;
-        if (closing > 0) markOpen(nodes, closing);
+        if (root) {
+          root.node.push(...nodes);
+          const block = componentBlock(root.node, mergedData, file);
+          registerBlock(root.node, block);
+          blocks.unshift(block);
+        }
+        if (closing > 0) markOpen(root ? [root.node] : nodes, closing);
       } else {
         register(nodes, mergedData, file, blocks);
       }
@@ -254,6 +262,30 @@ export function comark(): ComarkAdapter {
       return block;
     },
   };
+}
+
+// A source that is one fence still open from its first line: the lines after the opener are a
+// document of their own, so Comark's streaming parser reuses the blocks it finished there and reads
+// only the tail again. A line that could close the fence, a slot or YAML props end that.
+async function openRoot(
+  source: string,
+  parse: ComarkParseFn,
+): Promise<{ node: Element; from: number } | undefined> {
+  const opener = FENCE_OPENER.exec(source);
+  if (!opener) return undefined;
+  const from = opener[0].length;
+  const colons = opener[1]!.length;
+  const ends = new RegExp(`^[ \\t]*(?::{2,${colons}}(?!:)|#[A-Za-z])`, "m");
+  if (source[from] === "-" || ends.test(source.slice(from))) return undefined;
+  const { nodes } = await parse(`${opener[0]}${opener[1]}\n`);
+  const [node, ...rest] = nodes;
+  return node !== undefined &&
+    rest.length === 0 &&
+    isElement(node) &&
+    isComponent(node) &&
+    node.length === 2
+    ? { node, from }
+    : undefined;
 }
 
 // Every component element gets its block, read against `data`. A highlighted code block, raw HTML
