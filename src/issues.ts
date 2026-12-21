@@ -40,7 +40,6 @@ const NODE_NAMES = {
   quote: "quote",
   rule: "rule",
   html: "HTML",
-  block: "block",
 } satisfies Record<string, string>;
 
 const lineAt = (node: Node | undefined): number | undefined =>
@@ -86,11 +85,8 @@ export function issue(
 
 export function labelOf(children: readonly Node[], title: unknown): string | undefined {
   const heading = children.find((node) => typeOf(node) === "heading");
-  return heading
-    ? plainText(childrenOf(heading)).trim()
-    : typeof title === "string"
-      ? title
-      : undefined;
+  if (heading) return plainText(childrenOf(heading)).trim();
+  return typeof title === "string" ? title : undefined;
 }
 
 export function quoted(value: unknown): string {
@@ -107,17 +103,15 @@ export function quoted(value: unknown): string {
 export function kindOf(value: unknown): string | undefined {
   try {
     if (Array.isArray(value)) return "a list";
-    if (!isRecord(value)) return undefined;
-    try {
-      Date.prototype.getTime.call(value);
-      return undefined;
-    } catch {
-      // `getTime` throws on anything but a date, from this realm or another, as YAML's may be.
-      return "an object";
-    }
   } catch {
-    // A revoked proxy: `quoted` names it.
     return undefined;
+  }
+  if (!isRecord(value)) return undefined;
+  try {
+    Date.prototype.getTime.call(value);
+  } catch {
+    // `getTime` throws on anything but a date, from this realm or another, as YAML's may be.
+    return "an object";
   }
 }
 
@@ -176,8 +170,8 @@ export function nodePart(node: Node): NonNullable<Issue["node"]> {
 /** `the paragraph "Download the map before…"`, short enough to find in the file. */
 export function describeNode(node: Node): string {
   const type = typeOf(node);
-  const name = own(NODE_NAMES, type) ?? "text";
   if (type === "block") return `the ${blockName(node) ?? ""} block`;
+  const name = own(NODE_NAMES, type) ?? "text";
   if (type !== "heading" && type !== "paragraph") return `the ${name}`;
   const text = plainText(childrenOf(node)).trim();
   return `the ${name} ${quoted(text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text)}`;

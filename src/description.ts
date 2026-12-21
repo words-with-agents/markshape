@@ -16,7 +16,7 @@ import type {
   Prop,
   Shape,
 } from "./model.ts";
-import { isRequired, isStandardSchema, jsonSchemaOf, type StandardSchemaV1 } from "./standard.ts";
+import { isRequired, isStandardSchema, jsonSchemaOf } from "./standard.ts";
 
 /** The version of the description. 0 is a draft: it may change in any release. */
 export const DESCRIPTION_VERSION = 0;
@@ -215,24 +215,18 @@ function actionsOf(actions: readonly Action<never>[], walk: Walk): ActionDescrip
 }
 
 const ACTION_BUILDERS = {
-  minLength: ({ value = 0 }) => cast(atoms.minLength(value)),
-  maxLength: ({ value = 0 }) => cast(atoms.maxLength(value)),
-  maxWords: ({ value = 0 }) => cast(atoms.maxWords(value)),
-  minValue: ({ value = 0 }) => cast(atoms.minValue(value)),
-  maxValue: ({ value = 0 }) => cast(atoms.maxValue(value)),
-  integer: () => cast(atoms.integer()),
-  url: () => cast(atoms.url()),
+  minLength: ({ value = 0 }) => atoms.minLength(value),
+  maxLength: ({ value = 0 }) => atoms.maxLength(value),
+  maxWords: ({ value = 0 }) => atoms.maxWords(value),
+  minValue: ({ value = 0 }) => atoms.minValue(value),
+  maxValue: ({ value = 0 }) => atoms.maxValue(value),
+  integer: atoms.integer,
+  url: atoms.url,
   regex: ({ source = "", flags = "", fix, id }) =>
-    cast(
-      atoms.regex(
-        new RegExp(source, flags),
-        fix ?? `Match /${source}/.`,
-        id === undefined ? undefined : { id },
-      ),
-    ),
-  missing: ({ fix = "", id }) => cast(atoms.missing(fix, id === undefined ? undefined : { id })),
-  meta: ({ meta: labels = {} }) => cast(atoms.meta(labels)),
-} satisfies Record<string, (a: ActionDescription) => Action<never>>;
+    atoms.regex(new RegExp(source, flags), fix ?? `Match /${source}/.`, { id }),
+  missing: ({ fix = "", id }) => atoms.missing(fix, { id }),
+  meta: ({ meta: labels = {} }) => atoms.meta(labels),
+} satisfies Record<string, (a: ActionDescription) => unknown>;
 
 const ATOM_BUILDERS = {
   string: atoms.string,
@@ -243,37 +237,28 @@ const ATOM_BUILDERS = {
   link: atoms.link,
   quote: atoms.quote,
   picklist: (d) => atoms.picklist(d.options ?? []),
-  flag: (d, from) => atoms.flag(cast(d.of && !Array.isArray(d.of) && from(d.of))),
-  bound: (d, from) =>
-    d.of && !Array.isArray(d.of) ? atoms.bound(cast(from(d.of))) : atoms.bound(),
-  entry: (d, from) =>
-    atoms.entry(
-      mapValues(d.shape ?? {}, (v) => cast(from(v))),
-      { separator: d.separator },
-    ),
-  heading: (d, from) => atoms.heading(d.part && cast(from(d.part)), { depth: d.depth }),
-  paragraph: (d, from) => atoms.paragraph(d.part && cast(from(d.part))),
+  flag: (d, from) => atoms.flag(d.of && !Array.isArray(d.of) ? from(d.of) : cast(undefined)),
+  bound: (d, from) => atoms.bound(d.of && !Array.isArray(d.of) ? from(d.of) : undefined),
+  entry: (d, from) => atoms.entry(mapValues(d.shape ?? {}, from), { separator: d.separator }),
+  heading: (d, from) => atoms.heading(d.part && from(d.part), { depth: d.depth }),
+  paragraph: (d, from) => atoms.paragraph(d.part && from(d.part)),
   code: (d) => atoms.code({ lang: d.lang }),
   block: (d, _, resolve) => resolve(d.name ?? ""),
-  list: (d, from, resolve) => {
-    const opts = { ordered: d.ordered };
-    if (d.part?.ref !== undefined) return atoms.list(d.part.ref, opts);
-    if (d.part?.type === "block") return atoms.list(resolve(d.part.name ?? ""), opts);
-    return atoms.list(d.part && cast(from(d.part)), opts);
-  },
+  list: (d, from) =>
+    d.part?.ref !== undefined
+      ? atoms.list(d.part.ref, { ordered: d.ordered })
+      : atoms.list(d.part && from(d.part), { ordered: d.ordered }),
   table: (d, from) => {
-    const cols = mapValues(d.columns ?? {}, (v) => cast(from(v)));
-    return d.rest ? atoms.table(cols, { rest: cast(from(d.rest)) }) : atoms.table(cols);
+    const cols = mapValues(d.columns ?? {}, from);
+    return d.rest ? atoms.table(cols, { rest: from(d.rest) }) : atoms.table(cols);
   },
-  array: (d, from, resolve) => {
-    if (d.ref !== undefined) return atoms.array(d.ref);
-    if (Array.isArray(d.of)) return atoms.array(d.of.map((one) => resolve(one.name ?? "")));
-    if (d.of?.type === "block") return atoms.array(resolve(d.of.name ?? ""));
-    return atoms.array(cast(d.of && from(d.of)));
-  },
+  array: (d, from) =>
+    d.ref !== undefined
+      ? atoms.array(d.ref)
+      : atoms.array(Array.isArray(d.of) ? d.of.map(from) : d.of ? from(d.of) : cast(undefined)),
 } satisfies Record<
   string,
-  (d: AtomDescription, from: (one: AtomDescription) => Built, resolve: Resolve) => Built
+  (d: AtomDescription, from: (one: AtomDescription) => never, resolve: Resolve) => Built
 >;
 
 /**
@@ -305,7 +290,7 @@ export function fromDescription(description: BlockDescription): BlockSchema {
                 )
               : shapeFrom(body, resolve),
           );
-    const final = actions.length === 0 ? schema : atoms.pipe(schema, ...actions.map(cast));
+    const final = actions.length === 0 ? schema : atoms.pipe(schema, ...actions);
     built.set(name, final);
     return final;
   };
@@ -315,8 +300,8 @@ export function fromDescription(description: BlockDescription): BlockSchema {
 function propsFrom(shape: ShapeDescription, resolve: Resolve): Record<string, Prop> {
   return mapValues(shape.props ?? {}, (prop): Prop => {
     if (prop.type !== "standard") return cast(atomFrom(prop, resolve));
-    const jsonSchema = prop.jsonSchema ?? {};
-    const validator: StandardSchemaV1 = {
+    const schema = () => prop.jsonSchema ?? {};
+    return {
       "~standard": {
         version: 1,
         vendor: "markshape",
@@ -324,10 +309,9 @@ function propsFrom(shape: ShapeDescription, resolve: Resolve): Record<string, Pr
           v === undefined && prop.required === true
             ? { issues: [{ message: "A value is required." }] }
             : { value: v },
-        jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
+        jsonSchema: { input: schema, output: schema },
       },
     };
-    return validator;
   });
 }
 
@@ -341,20 +325,19 @@ function shapeFrom(shape: ShapeDescription, resolve: Resolve): Shape {
   };
 }
 
-function actionsFrom(actions: readonly ActionDescription[] | undefined): Action<never>[] {
+function actionsFrom(actions: readonly ActionDescription[] | undefined): never[] {
   return (actions ?? []).flatMap((a) => {
     // A `check` has no function here, and an unknown action is ignored, as the draft says.
     const build = own(ACTION_BUILDERS, a.type);
-    return build ? [build(a)] : [];
+    return build ? [cast(build(a))] : [];
   });
 }
 
 function atomFrom(d: AtomDescription, resolve: Resolve): Built {
-  const from = (one: AtomDescription): Built => atomFrom(one, resolve);
+  const from = (one: AtomDescription): never => cast(atomFrom(one, resolve));
   const build = own(ATOM_BUILDERS, d.type);
-  let out: Built = build ? build(d, from, resolve) : atoms.richText({ blocks: d.blocks });
+  const base = build ? build(d, from, resolve) : atoms.richText({ blocks: d.blocks });
   const actions = actionsFrom(d.pipe);
-  if (actions.length > 0) out = atoms.pipe(out, ...actions.map(cast));
-  if (d.optional !== true) return out;
-  return d.fallback === undefined ? atoms.optional(out) : atoms.optional(out, d.fallback);
+  const out = actions.length > 0 ? atoms.pipe(base, ...actions) : base;
+  return d.optional === true ? atoms.optional(out, d.fallback) : out;
 }
