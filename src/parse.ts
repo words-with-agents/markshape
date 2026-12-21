@@ -635,16 +635,13 @@ function runPipe(
   emit: Emit,
   raw?: string,
 ): boolean {
-  const actions: readonly ActionView[] | undefined = atom.pipe;
-  if (!actions || actions.length === 0) return true;
   let passed = true;
-  for (const action of actions) {
+  for (const action of atom.pipe ?? []) {
     if (!act(atom, action, value, place, emit, raw)) passed = false;
   }
   return passed;
 }
 
-/** One action on one value. False when it raised an issue. */
 function act(
   owner: AtomView | BlockSchema,
   action: ActionView,
@@ -663,9 +660,7 @@ function act(
   try {
     problems = checkCustom(action, value, raw);
   } catch (error) {
-    // Reading a key with an issue ends the check, its fix and its path alike: that key is reported.
     if (error === UNREAD) return true;
-    // `safeParse` never throws, so an error of the check's own is an issue that names the check.
     emit(
       "check",
       place,
@@ -676,7 +671,7 @@ function act(
     );
     return false;
   }
-  if (!problems || problems.length === 0) return true;
+  if (!problems?.length) return true;
   const base = resolvePlace(place);
   for (const [code, problem, fix, received, path, rule] of problems) {
     const where: Place = path
@@ -687,20 +682,16 @@ function act(
   return false;
 }
 
-// What the output of a block throws when a check reads a key that did not parse.
 const UNREAD = new Error("A block check read a key that has an issue.");
-// The keys of each output that have an issue, and the issues that came from inside a nested block.
 const refused = new WeakMap<object, ReadonlySet<unknown>>();
 const nestedRefused = new WeakSet<object>();
 const deep = new WeakSet<Issue>();
 
-/** The value a check reads: a key that has an issue throws, in the block and in each nested one. */
 function guard(value: unknown): unknown {
   if (typeof value !== "object" || value === null) return value;
   const failed = refused.get(value);
-  const hasNested = nestedRefused.has(value);
   const nested =
-    hasNested ||
+    nestedRefused.has(value) ||
     (Array.isArray(value) &&
       value.some((item) => isRecord(item) && (refused.has(item) || nestedRefused.has(item))));
   if (!failed && !nested) return value;
@@ -712,63 +703,50 @@ function guard(value: unknown): unknown {
   });
 }
 
-/**
- * The checks of a whole block. Each one runs unless it reads a prop or a fragment that has an
- * issue: that key is already reported, and a check of the other keys still has something to say.
- */
 function runChecks(
   schema: BlockSchema,
   shape: Shape,
   output: Record<string, unknown>,
   emit: Emit,
 ): void {
-  const own: readonly ActionView[] | undefined = shape === schema ? undefined : shape.pipe;
-  const blockPipe: readonly ActionView[] | undefined = schema.pipe;
-  if ((!own || own.length === 0) && (!blockPipe || blockPipe.length === 0)) return;
-  // The checks of the shape a variant read, then the block's. A path is told by that shape's fragments.
+  const actions = [...(shape === schema ? [] : (shape.pipe ?? [])), ...(schema.pipe ?? [])];
+  if (actions.length === 0) return;
   const owner: BlockSchema =
     shape === schema ? schema : { ...schema, fragments: shape.fragments ?? {} };
   const guarded = guard(output);
-  if (own) {
-    for (const action of own) act(owner, action, guarded, ROOT, emit);
-  }
-  if (blockPipe) {
-    for (const action of blockPipe) act(owner, action, guarded, ROOT, emit);
-  }
+  for (const action of actions) act(owner, action, guarded, ROOT, emit);
 }
 
-/**
- * A path under a place in the words the readers use for it: `stats item 2`, `data row 3, before`,
- * `route 2, label`. On a block the first key names the fragment that says what a number counts.
- */
 function below(
   owner: AtomView | BlockSchema,
   start: string,
   path: readonly (string | number)[],
 ): string {
   const [first] = path;
-  let atom: AtomView | undefined;
-  if (!("fragments" in owner)) atom = owner;
-  else if (typeof first === "string" && Object.hasOwn(owner.fragments, first)) {
-    const named = owner.fragments[first];
-    atom = named && view(named);
-  }
+  let atom: AtomView | undefined = !("fragments" in owner)
+    ? owner
+    : typeof first === "string" && Object.hasOwn(owner.fragments, first)
+      ? owner.fragments[first] && view(owner.fragments[first])
+      : undefined;
   let words = start;
   for (const key of path) {
-    if (typeof key === "string") words = words === "" ? key : `${words}, ${key}`;
-    else if (atom && nameOf(atom) !== "") words = `${nameOf(atom)} ${key + 1}`;
-    else {
-      const counted = atom?.type === "list" || atom?.type === "array";
-      const unit = counted ? "item " : atom?.type === "table" ? "row " : "";
-      words = `${words} ${unit}${key + 1}`.trim();
+    if (typeof key === "string") {
+      words = words ? `${words}, ${key}` : key;
+    } else {
+      const unit =
+        atom?.type === "list" || atom?.type === "array"
+          ? "item "
+          : atom?.type === "table"
+            ? "row "
+            : "";
+      words =
+        atom && nameOf(atom) ? `${nameOf(atom)} ${key + 1}` : `${words} ${unit}${key + 1}`.trim();
+      atom = undefined;
     }
-    // Only the first number counts items, rows or nested blocks; what is under it has no name here.
-    if (typeof key === "number") atom = undefined;
   }
   return words;
 }
 
-/** The fix an action carries: a sentence, or one built from the value that failed. */
 function fixOf(action: ActionView, value: unknown): string {
   // SAFETY: `regex` and `check` type a fix function for the value of their atom.
   return typeof action.fix === "function" ? action.fix(value as never) : (action.fix ?? "");
@@ -788,22 +766,19 @@ function checkCustom(
   value: unknown,
   raw: string | undefined,
 ): Problem[] | undefined {
-  // SAFETY: `pipe` types the check, the fix and the path of a `check` for the value of its atom.
+  // SAFETY: `pipe` binds the check to the schema that produced this value.
   const result = action.check?.(value as never, {
     ...(raw !== undefined && { raw }),
     ...(reading !== undefined && { file: reading }),
   });
-  if (result === true || result === undefined) return undefined;
   const found = result === false ? [{}] : Array.isArray(result) ? result : undefined;
-  if (!found || found.length === 0) return undefined;
-  // SAFETY: as above, `pipe` types the path function for the value of its atom.
+  if (!found?.length) return undefined;
+  // SAFETY: `pipe` types the path callback for the same value as the check.
   const path = typeof action.path === "function" ? action.path(value as never) : action.path;
   return found.map((one: CheckIssue): Problem => [
     "check",
     "",
     one.fix ?? fixOf(action, value),
-    // What a check on a prop or on text was given is what was refused. A list or a whole output
-    // is no value anyone wrote, so its check names one itself.
     one.received ?? (typeof value === "object" ? undefined : value),
     one.path ?? path,
     one.id,
@@ -812,70 +787,63 @@ function checkCustom(
 
 function limitOf(action: ActionView, value: unknown): Problem | undefined {
   const limit = action.value ?? 0;
-  if (action.type === "minLength" || action.type === "maxLength") {
-    // `pipe` types these two for a string or a list, and nothing else has a length to check.
-    if (typeof value !== "string" && !Array.isArray(value)) return undefined;
-    const size = value.length;
-    if (action.type === "minLength") {
-      if (size >= limit) return undefined;
+  switch (action.type) {
+    case "minLength":
+    case "maxLength": {
+      if (typeof value !== "string" && !Array.isArray(value)) return undefined;
+      const size = value.length;
+      const minimum = action.type === "minLength";
+      if (minimum ? size >= limit : size <= limit) return undefined;
       const has = `it has ${plural(size, typeof value === "string" ? "character" : "item")}`;
-      return ["too-short", `${has} and needs at least ${limit}.`, `Add ${limit - size} more.`];
+      return minimum
+        ? ["too-short", `${has} and needs at least ${limit}.`, `Add ${limit - size} more.`]
+        : ["too-long", `${has} and the limit is ${limit}.`, `Remove ${size - limit}.`];
     }
-    if (size <= limit) return undefined;
-    const has = `it has ${plural(size, typeof value === "string" ? "character" : "item")}`;
-    return ["too-long", `${has} and the limit is ${limit}.`, `Remove ${size - limit}.`];
+    case "maxWords": {
+      const words = countWords(typeof value === "string" ? value : plainText(soundNodes(value)));
+      return words > limit
+        ? [
+            "too-many-words",
+            `it has ${plural(words, "word")} and the limit is ${limit}.`,
+            `Cut ${words - limit}.`,
+          ]
+        : undefined;
+    }
+    case "regex":
+      // `search` ignores `lastIndex`, so regexes with `g` behave consistently.
+      return action.regex && String(value).search(action.regex) < 0
+        ? ["regex", `${quoted(value)} does not match.`, fixOf(action, value), value]
+        : undefined;
+    case "url":
+      return isSafeUrl(String(value))
+        ? undefined
+        : [
+            "url",
+            `${quoted(value)} is not a link a page can use.`,
+            "Write an http, https or mailto URL, or a path.",
+            value,
+          ];
+    case "integer":
+      return typeof value === "number" && !Number.isInteger(value)
+        ? ["not-integer", `${value} is not a whole number.`, "Write it without a fraction.", value]
+        : undefined;
+    case "minValue":
+      return typeof value === "number" && value < limit
+        ? ["too-small", `${value} is below ${limit}.`, `Write ${limit} or more.`, value]
+        : undefined;
+    case "maxValue":
+      return typeof value === "number" && value > limit
+        ? ["too-large", `${value} is above ${limit}.`, `Write ${limit} or less.`, value]
+        : undefined;
+    default:
+      return undefined;
   }
-  if (action.type === "maxWords") {
-    const words = countWords(typeof value === "string" ? value : plainText(soundNodes(value)));
-    return words > limit
-      ? [
-          "too-many-words",
-          `it has ${plural(words, "word")} and the limit is ${limit}.`,
-          `Cut ${words - limit}.`,
-        ]
-      : undefined;
-  }
-  if (action.type === "regex") {
-    // `search` ignores a regex's `lastIndex`, so one with the `g` flag gives the same answer twice.
-    return action.regex && String(value).search(action.regex) < 0
-      ? ["regex", `${quoted(value)} does not match.`, fixOf(action, value), value]
-      : undefined;
-  }
-  if (action.type === "url") {
-    return isSafeUrl(String(value))
-      ? undefined
-      : [
-          "url",
-          `${quoted(value)} is not a link a page can use.`,
-          "Write an http, https or mailto URL, or a path.",
-          value,
-        ];
-  }
-  if (typeof value !== "number") return undefined;
-  if (action.type === "integer" && !Number.isInteger(value)) {
-    return [
-      "not-integer",
-      `${value} is not a whole number.`,
-      "Write it without a fraction.",
-      value,
-    ];
-  }
-  if (action.type === "minValue" && value < limit) {
-    return ["too-small", `${value} is below ${limit}.`, `Write ${limit} or more.`, value];
-  }
-  if (action.type === "maxValue" && value > limit) {
-    return ["too-large", `${value} is above ${limit}.`, `Write ${limit} or less.`, value];
-  }
-  return undefined;
 }
 
 function isSafeUrl(value: string): boolean {
-  // A browser drops tabs and line breaks inside a scheme, so `java\tscript:` is refused with them.
   if (value === "" || HAS_SPACE.test(value) || value.startsWith("//")) return false;
-  const scheme = URL_SCHEME.exec(value)?.[1];
-  if (scheme === undefined) return true;
-  const lower = scheme.toLowerCase();
-  return lower === "http" || lower === "https" || lower === "mailto";
+  const scheme = URL_SCHEME.exec(value)?.[1]?.toLowerCase();
+  return scheme === undefined || scheme === "http" || scheme === "https" || scheme === "mailto";
 }
 
 function sole(nodes: readonly Node[], type: NodeType): Element | undefined {

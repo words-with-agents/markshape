@@ -1,5 +1,4 @@
 // The command line behind `src/cli.ts`, loaded only when the run needs more than `--version`.
-import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createOut, readerFlags, type Renderer } from "readerly";
 import { cannotRun, check, findFiles, loadConfig, type Loaded } from "./check.ts";
@@ -30,16 +29,6 @@ const json: Renderer = {
   }),
 };
 
-function version(): string {
-  const pkg: unknown = JSON.parse(
-    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-  );
-  if (typeof pkg !== "object" || pkg === null || !("version" in pkg)) {
-    throw new Error("package.json has no version.");
-  }
-  return String(pkg.version);
-}
-
 function instructions(config: Loaded, names: readonly string[]): string {
   const all = [
     ...config.blocks.map((schema) => ({ schema, adapter: undefined })),
@@ -65,7 +54,7 @@ function instructions(config: Loaded, names: readonly string[]): string {
   }
 }
 
-export async function main(argv: readonly string[]): Promise<number> {
+export async function main(argv: readonly string[], version: string): Promise<number> {
   const { rest } = readerFlags(argv);
   let parsed:
     | ReturnType<
@@ -86,7 +75,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const out = createOut<object>({
     tool: "markshape",
     ...(command !== undefined && { command }),
-    version: version(),
+    version,
     schema: command === "prompt" ? PROMPT_SCHEMA : REPORT_SCHEMA,
     argv,
     renderers: { json },

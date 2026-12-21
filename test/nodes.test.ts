@@ -76,6 +76,9 @@ test("tree utilities read children, lines, slots, alerts, and checkboxes", () =>
     ["p", {}, "hi", ["strong", {}, "!"]],
     ["hr", {}],
   ]);
+  const raw: Element = ["div", { $: { html: 1, block: 1 } }, "raw"];
+  expect(blockChildren(["\n", raw, " "])).toEqual([raw]);
+  expect(inlineOf(["li", {}, ["p", {}, "one"], ["p", {}, "two"]])).toEqual(["one"]);
   expect(tidyInline(["  a", "b", "  "])).toEqual(["ab"]);
   expect(
     plainText(["A", ["br", {}], ["img", { alt: "B" }], [null, { $: { html: 1 } }, "<br>C"]]),
@@ -99,6 +102,7 @@ test("soundNodes, componentOf, blockOf, and codeOf handle valid and malformed no
   const registered = { name: "card", props: { title: "Reg" }, children: [] };
   registerBlock(comp, registered);
   expect(blockOf(comp)).toBe(registered);
+  expect(componentOf(comp)).toBe(registered);
 
   expect(
     codeOf([

@@ -65,3 +65,11 @@ test("writes fixed columns with distinct keys that differ only in case", () => {
     /\|\s*first\s*\|\s*second\s*\|/,
   );
 });
+
+test("writes an empty table row for each gap in a sparse array", () => {
+  const Guide = m.block("guide", { fragments: { rows: m.table({ id: m.text() }) } });
+  const rows: { id: string }[] = [];
+  rows.length = 1;
+
+  expect(m.write(Guide, { rows })).toBe("::guide\n| id |\n| --- |\n|  |\n::");
+});
