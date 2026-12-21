@@ -608,7 +608,9 @@ function act(
   try {
     problems = checkCustom(action, value, raw);
   } catch (error) {
+    // Reading a key with an issue ends the check, its fix and its path alike: that key is reported.
     if (error === UNREAD) return true;
+    // `safeParse` never throws, so an error of the check's own is an issue that names the check.
     emit(
       "check",
       place,
@@ -629,7 +631,9 @@ function act(
   return false;
 }
 
+// What the output of a block throws when a check reads a key that did not parse.
 const UNREAD = new Error("A block check read a key that has an issue.");
+// The keys of each output that have an issue, and the issues that came from inside a nested block.
 const refused = new WeakMap<object, ReadonlySet<unknown>>();
 const deep = new WeakSet<Issue>();
 
@@ -651,6 +655,7 @@ function runChecks(
   output: Record<string, unknown>,
   emit: Emit,
 ): void {
+  // The checks of the shape a variant read, then the block's. A path is told by that shape's fragments.
   const actions = [...(shape === schema ? [] : (shape.pipe ?? [])), ...(schema.pipe ?? [])];
   if (!actions.length) return;
   const guarded = guard(output);
@@ -682,6 +687,7 @@ function below(owner: AtomView | Shape, start: string, path: readonly (string | 
             : "";
       words =
         atom && nameOf(atom) ? `${nameOf(atom)} ${key + 1}` : `${words} ${unit}${key + 1}`.trim();
+      // Only the first number counts items, rows or nested blocks; what is under it has no name here.
       atom = undefined;
     }
   }
@@ -720,6 +726,8 @@ function checkCustom(
     "check",
     "",
     one.fix ?? fixOf(action, value),
+    // What a check on a prop or on text was given is what was refused. A list or a whole output
+    // is no value anyone wrote, so its check names one itself.
     one.received ?? (typeof value === "object" ? undefined : value),
     one.path ?? path,
     one.id,
@@ -731,6 +739,7 @@ function limitOf(action: ActionView, value: unknown): Problem | undefined {
   switch (action.type) {
     case "minLength":
     case "maxLength": {
+      // `pipe` types these two for a string or a list, and nothing else has a length to check.
       if (typeof value !== "string" && !Array.isArray(value)) return undefined;
       const size = value.length;
       const minimum = action.type === "minLength";
@@ -782,6 +791,7 @@ function limitOf(action: ActionView, value: unknown): Problem | undefined {
 }
 
 function isSafeUrl(value: string): boolean {
+  // A browser drops tabs and line breaks inside a scheme, so `java\tscript:` is refused with them.
   if (value === "" || HAS_SPACE.test(value) || value.startsWith("//")) return false;
   const scheme = URL_SCHEME.exec(value)?.[1]?.toLowerCase();
   return scheme === undefined || scheme === "http" || scheme === "https" || scheme === "mailto";
@@ -1261,6 +1271,7 @@ function claim(
   { output, partial, pending, issues, emit }: ReadState,
 ): void {
   const allowed = rest?.blocks;
+  // A rest takes inline nodes as they are; the other fragments read them as one paragraph.
   let children = rest ? given : blockChildren(given);
   let owners: Owners | undefined;
   if (sections?.length) {
@@ -1272,6 +1283,7 @@ function claim(
   // Two rounds, so a fragment whose options fit claims its node before one that would only report it.
   const claimed = new Map<string, Node[]>();
   const taken = new Set<number>();
+  // Per fragment, the index of the first and of the last node it claimed.
   const spans = new Map<Field, { first: number; last: number }>();
   for (const exact of [true, false]) {
     if (!exact && taken.size === children.length) break;
@@ -1290,6 +1302,7 @@ function claim(
           else high = Math.min(high, span.first);
         }
       }
+      // Every nested block of the name, so the limits of its `pipe` count them all.
       const all: Node[] = [];
       for (let i = low; i < high; i++) {
         if (taken.has(i)) continue;
@@ -1417,6 +1430,7 @@ function claim(
       issues.length = start;
       pending.push(name);
     }
+    // A nested block that did not read leaves no value, and a key set to `undefined` is not a valid one.
     if (read && read.value !== undefined && (passed || held || !read.whole)) {
       output[name] = read.value;
     }
@@ -1459,6 +1473,7 @@ function plan(shape: Fragments, sections?: readonly string[], slot?: string) {
   for (const field of order) {
     field.sided = order.some((other) => other !== field && field.kind === other.kind);
   }
+  // Paragraphs claim after the rest of their group: of all the kinds, theirs marks a side the least.
   const priority = ({ sided, by }: (typeof order)[number]) =>
     (sided ? 2 : 0) + (by.type === "paragraph" ? 1 : 0);
   order.sort((a, b) => priority(a) - priority(b));

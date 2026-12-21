@@ -23,13 +23,16 @@ Options:
 const PROMPT_SCHEMA = "markshape/prompt@1";
 const options = { config: { type: "string" }, help: { type: "boolean", short: "h" } } as const;
 
+/** `--json` prints markshape's own document, or readerly's failure document. */
 const json: Renderer = {
   render: ({ failure: failed, result, schema }) => ({
     stdout: `${JSON.stringify(failed ? { schema, status: failed.status, error: failed.error } : result, null, 2)}\n`,
   }),
 };
 
+/** The instructions for the named schemas, or for every schema of the config. */
 function instructions(config: Loaded, names: readonly string[]): string {
+  // A fence is written with its colons; a whole file or a section is plain Markdown.
   const all = [
     ...config.blocks.map((schema) => ({ schema, adapter: undefined })),
     ...config.files.map(({ schema }) => ({ schema, adapter: markdown({ name: schema.name }) })),
@@ -49,11 +52,13 @@ function instructions(config: Loaded, names: readonly string[]): string {
       .map(({ schema, adapter }) => prompt([schema], adapter && { adapter }))
       .join("\n\n");
   } catch (error) {
+    // `prompt` refuses an example that does not parse, and its message names the schema.
     if (!(error instanceof TypeError)) throw error;
     throw cannotRun("config", error.message, `Fix that example in ${config.path}.`);
   }
 }
 
+/** Runs one invocation and returns its exit code: 0 no issue, 1 issues, 2 cannot run. */
 export async function main(argv: readonly string[], version: string): Promise<number> {
   const { rest } = readerFlags(argv);
   let parsed:

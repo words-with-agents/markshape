@@ -15,16 +15,20 @@ const CONFIG_FILE = "markshape.config.ts";
 const OPENER = /^\s*:{2,}([\w.-]+)/;
 const CODE_FENCE = /^\s*(`{3,}|~{3,})/;
 
+/** A whole-file schema of `config.files`, with the glob that picks its files. */
 interface FileRule {
   glob: string;
   schema: BlockSchema;
   adapter?: Adapter;
 }
 
+/** The config as the commands read it. */
 export interface Loaded {
+  /** The config's path as the user would type it, for messages. */
   path: string;
   blocks: readonly BlockSchema[];
   files: readonly FileRule[];
+  /** `Config.adapter`: what reads the fences, and the files of a rule that names no adapter. */
   adapter?: Adapter;
 }
 
@@ -119,17 +123,14 @@ export function readConfig(config: unknown, path: string): Loaded {
 /** The files the globs match, as paths from `cwd` with forward slashes, sorted. */
 export function findFiles(cwd: string, globs: readonly string[]): string[] {
   const found = new Set<string>();
-  for (const glob of globs) {
-    const entries = globSync(glob, {
-      cwd,
-      withFileTypes: true,
-      // `**/*.md` would otherwise read the README of every installed package.
-      exclude: (entry) => entry.name === "node_modules" || entry.name === ".git",
-    });
-    for (const entry of entries) {
-      if (entry.isFile())
-        found.add(relative(cwd, join(entry.parentPath, entry.name)).split(sep).join("/"));
-    }
+  for (const entry of globSync(globs, {
+    cwd,
+    withFileTypes: true,
+    // `**/*.md` would otherwise read the README of every installed package.
+    exclude: (entry) => entry.name === "node_modules" || entry.name === ".git",
+  })) {
+    if (entry.isFile())
+      found.add(relative(cwd, join(entry.parentPath, entry.name)).split(sep).join("/"));
   }
   if (found.size === 0) {
     throw cannotRun(
@@ -152,14 +153,12 @@ function addLines(blocks: readonly Block[], source: string): void {
     const fence = CODE_FENCE.exec(line)?.[1];
     if (code !== undefined) {
       if (fence?.startsWith(code)) code = undefined;
-      continue;
-    }
-    if (fence !== undefined) {
+    } else if (fence !== undefined) {
       code = fence;
-      continue;
+    } else {
+      const name = OPENER.exec(line)?.[1];
+      if (name !== undefined) lines.set(name, [...(lines.get(name) ?? []), index + 1]);
     }
-    const name = OPENER.exec(line)?.[1];
-    if (name !== undefined) lines.set(name, [...(lines.get(name) ?? []), index + 1]);
   }
   for (const [name, found] of lines) {
     const named = blocks.filter((block) => block.name === name);
@@ -167,6 +166,7 @@ function addLines(blocks: readonly Block[], source: string): void {
   }
 }
 
+/** Blocks already parsed as nested fragments of the page. */
 function nestedBlocks(nodes: readonly Node[], found = new Set<Block>()): Set<Block> {
   for (const node of nodes) {
     const block = blockOf(node);
@@ -176,6 +176,7 @@ function nestedBlocks(nodes: readonly Node[], found = new Set<Block>()): Set<Blo
   return found;
 }
 
+/** `markshape/comark` needs the `comark` package, an optional peer that only fences call for. */
 async function fenceAdapter(): Promise<Adapter> {
   try {
     return (await import("./comark.ts")).comark();
@@ -194,6 +195,7 @@ export async function check(
   config: Loaded,
   files: readonly string[],
   cwd: string,
+  // Vite Doctor records what a rule reads, so its extension reads through Doctor's file system.
   read: (file: string) => string = (file) => readFileSync(file, "utf8"),
 ): Promise<Report> {
   const report: Report = { schema: REPORT_SCHEMA, files: files.length, blocks: 0, issues: [] };
@@ -208,6 +210,7 @@ export async function check(
       report.blocks++;
       issues.push(...safeParse(schema, block).issues);
     };
+    // The fences of the file, once a whole-file read by the adapter of `blocks` has given them.
     let inside: Block[] | undefined;
     for (const { glob, schema, adapter = config.adapter } of config.files) {
       if (!matchesGlob(file, glob)) continue;

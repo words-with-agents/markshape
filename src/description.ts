@@ -1,4 +1,7 @@
 // `toDescription` and `fromDescription`: a block schema as plain JSON, and back.
+// The description is a draft (`spec/block-description.md`): it holds the schema's own data, so a
+// tool that is not written in TypeScript can read, show and edit a block. A function is not data,
+// so a `check` is named and `partial` says so.
 import * as atoms from "./atoms.ts";
 import { own } from "./attrs.ts";
 import { block, frontmatter, variant } from "./block.ts";
@@ -15,14 +18,17 @@ import type {
 } from "./model.ts";
 import { isRequired, isStandardSchema, jsonSchemaOf } from "./standard.ts";
 
+/** The version of the description. 0 is a draft: it may change in any release. */
 export const DESCRIPTION_VERSION = 0;
 
+/** An atom as data: its `type`, its options, and `optional`, `fallback` and `pipe` when it has them. */
 export interface AtomDescription {
   type: string;
   optional?: true;
   fallback?: unknown;
   pipe?: ActionDescription[];
   name?: string;
+  /** The name of an enclosing block, for a block that holds itself. */
   ref?: string;
   options?: string[];
   separator?: string;
@@ -40,6 +46,7 @@ export interface AtomDescription {
   [option: string]: unknown;
 }
 
+/** A step of a pipe as data. A `check` has an `id` and a `fix` and no function. */
 export interface ActionDescription {
   type: string;
   value?: number;
@@ -51,6 +58,7 @@ export interface ActionDescription {
   [option: string]: unknown;
 }
 
+/** One shape of a block: what `block` takes, as data. */
 export interface ShapeDescription {
   title?: string;
   description?: string;
@@ -63,15 +71,20 @@ export interface ShapeDescription {
   pipe?: ActionDescription[];
 }
 
+/** A block, or a nested one: the shape, or `variant` with the shapes it picks from. */
 export interface BlockBody extends ShapeDescription {
   name: string;
+  /** `frontmatter` for a schema that reads the props and ignores the Markdown. */
   type?: "frontmatter";
   variant?: { key: string; shapes: ShapeDescription[] };
 }
 
 export interface BlockDescription extends BlockBody {
+  /** The version. 0 is a draft. */
   markshape: 0;
+  /** Every nested block named below, once, by name. */
   blocks?: Record<string, BlockBody>;
+  /** Something could not be described as data, so a check run from this document is weaker. */
   partial?: true;
 }
 
@@ -131,6 +144,7 @@ function shapeOf(shape: Shape, walk: Walk): ShapeDescription {
     ...shapeMeta(shape),
     props: mapValues(shape.props ?? {}, (prop) => {
       if (!isStandardSchema(prop)) return atomOf(prop, walk);
+      // Only the validator's own library can say what it takes.
       walk.partial = true;
       const jsonSchema = jsonSchemaOf(prop, "input");
       return { type: "standard", required: isRequired(prop), ...(jsonSchema && { jsonSchema }) };
@@ -140,6 +154,7 @@ function shapeOf(shape: Shape, walk: Walk): ShapeDescription {
   };
 }
 
+/** A nested block is described once, under its name, and the atoms that claim it point to it. */
 function refOf(schema: BlockSchema, walk: Walk): { type: "block"; name: string } {
   if (!Object.hasOwn(walk.blocks, schema.name)) {
     // A placeholder first, so a block that names itself ends the walk.
@@ -157,6 +172,7 @@ function atomOf(value: Built, walk: Walk): AtomDescription {
   const of = a.schemas ? a.schemas.map((s) => refOf(s, walk)) : child && atomOf(child, walk);
   return {
     type,
+    // An optional nested block is the fragment of that block with `optional` set.
     ...(type === "block" && a.schema && { name: refOf(a.schema, walk).name }),
     ...(of && { of }),
     ...(a.part && { part: atomOf(a.part, walk) }),
@@ -177,6 +193,8 @@ function actionsOf(actions: readonly Action<never>[], walk: Walk): ActionDescrip
   return actions.map(
     ({ type, value, regex: pattern, fix, id, meta: labels }: ActionView): ActionDescription => {
       if (type === "meta") return { type, meta: labels };
+      // A function is not data: a `check` is named by its `id` and its `fix`, and a `fix` that is a
+      // function is left out.
       if (type === "check" || typeof fix === "function") walk.partial = true;
       return {
         type,
@@ -236,6 +254,11 @@ const ATOM_BUILDERS = {
   (d: AtomDescription, from: (one: AtomDescription) => never, resolve: Resolve) => Built
 >;
 
+/**
+ * The schema of a description. It reads Markdown as the original does, except that a `check` is not
+ * data and is not rebuilt, and a prop that a validator of another library read takes any value, and
+ * is required when it was. An unknown atom type reads as `richText()`, as the draft says.
+ */
 export function fromDescription(description: BlockDescription): BlockSchema {
   const built = new Map<string, BlockSchema>();
   const resolve: Resolve = (name) => {
@@ -297,6 +320,7 @@ function shapeFrom(shape: ShapeDescription, resolve: Resolve): Shape {
 
 function actionsFrom(actions: readonly ActionDescription[] | undefined): never[] {
   return (actions ?? []).flatMap((a) => {
+    // A `check` has no function here, and an unknown action is ignored, as the draft says.
     const build = own(ACTION_BUILDERS, a.type);
     return build ? [cast(build(a))] : [];
   });

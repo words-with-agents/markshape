@@ -9,13 +9,20 @@ import { isStandardSchema, jsonSchemaOf } from "./standard.ts";
 import type { Nodes as NodeList, RichText } from "./types.ts";
 
 export type { Node, RichText } from "./types.ts";
+/** A list of nodes, as in `markshape`. The component of the same name renders one. */
 export type Nodes = NodeList;
 
+/** The props of the component that renders a block: its output, without the key a `richText()` fragment filled, which is the default slot. */
 export type Props<T> = ComponentProps<T>;
 
+// A block with variants has one output per shape, so a key is looked up in each.
 type Keys<T> = T extends unknown ? keyof T : never;
 type Value<T, K> = T extends unknown ? (K extends keyof T ? T[K] : undefined) : never;
 
+/**
+ * What `propsOf` returns, as `defineProps` reads it. A prop with a default is `required` here: the
+ * output type does not tell the two apart, and the component always gets a value for both.
+ */
 export type PropOptions<T> = {
   [
     K in Keys<T> as [NonNullable<Value<T, K>>] extends [RichText] ? never : K
@@ -45,28 +52,40 @@ const JSON_TYPES = {
   object: Object,
 } satisfies Record<string, PropType<unknown>>;
 
+/** The constructor Vue checks a value against in development. */
 function runtimeType(atom: AtomView): PropType<unknown> | null {
+  // A bound prop is what its schema reads, and any value without one.
   if (atom.type === "bound") return atom.of ? runtimeType(view(atom.of)) : null;
   if (atom.part && (atom.type === "heading" || atom.type === "paragraph"))
     return runtimeType(view(atom.part));
   // SAFETY: Vue takes a list of constructors, and a flag is `true` or what its schema reads.
   if (atom.type === "flag")
     return [Boolean, atom.of ? runtimeType(view(atom.of)) : String] as PropType<unknown>;
+  // With free columns a table is `{ headers, rows }`.
   if (atom.type === "table") return atom.rest ? Object : Array;
+  // An entry, a code block, an image and a link fall back to Object.
   return own(ATOM_TYPES, atom.type) ?? Object;
 }
 
+/**
+ * The props of a block for `defineProps(propsOf(TrailCard))`, which is how a single-file component
+ * gets them from the schema: its compiler cannot read `defineProps<Trail>()`, since it resolves no
+ * inferred type. Every prop and fragment is a prop, with the fallback of an optional one as its
+ * default. The key a `richText()` fragment fills is left out, because that content is the default slot.
+ */
 export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutput<S>> {
   const shapes = shapesOf(schema);
   const options: Record<string, object> = {};
   for (const shape of shapes) {
     const fragments = shape.fragments ?? {};
     for (const [name, prop] of Object.entries({ ...shape.props, ...fragments })) {
+      // A validator from another library says what Vue can check only through its JSON Schema.
       if (isStandardSchema(prop)) {
         const type = jsonSchemaOf(prop, "output")?.type;
         options[name] = {
           type: typeof type === "string" ? (own(JSON_TYPES, type) ?? null) : null,
         };
+        // Rich text is the slot as a fragment, and a list of nodes as a prop.
       } else if (prop.type !== "richText" || !Object.hasOwn(fragments, name)) {
         const atom = view(prop);
         const { fallback, optional } = atom;
@@ -88,6 +107,7 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
 
 export interface NodesProps {
   of: NodeList;
+  /** The component of each block that can sit inside the nodes, by block name. */
   components?: Record<string, Component>;
 }
 
@@ -98,6 +118,7 @@ function render(drawn: Drawn[], components: Record<string, Component>): VNodeChi
       return h(one.tag, one.attrs, one.children && render(one.children, components));
     const component = own(components, one.block);
     const children = (): VNodeChild[] => render(one.children, components);
+    // A block nobody registered a component for still shows its content.
     return component ? h(component, one.props, { default: children }) : children();
   });
 }

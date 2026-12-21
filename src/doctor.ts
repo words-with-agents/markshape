@@ -14,8 +14,11 @@ import { titles } from "./vocabulary.ts";
 import type { IssueCode } from "./types.ts";
 
 export interface DoctorOptions {
+  /** The schemas, or the path of the config to load. Default `markshape.config.ts` in the project root. */
   config?: Config | string;
+  /** Markdown to check, relative to the project root. Default `**\/*.md`. */
   include?: string;
+  /** Globs to skip. Default `node_modules` and `dist`. */
   exclude?: readonly string[];
 }
 
@@ -33,6 +36,10 @@ const diagnostics = defineDoctorDiagnostics(rules, {
   },
 });
 
+/**
+ * A Doctor Extension that checks the project's Markdown against its markshape schemas. Register it
+ * in `doctor.config.ts` and run `vite-doctor . --config doctor.config.ts`.
+ */
 export default function markshape(options: DoctorOptions = {}) {
   const { config, include = "**/*.md", exclude = ["**/node_modules/**", "**/dist/**"] } = options;
 
@@ -90,6 +97,7 @@ export default function markshape(options: DoctorOptions = {}) {
                     diagnostics.diagnostics[code]!({
                       why,
                       fix: found.fix ?? "",
+                      // From the project root, as the command line prints a file.
                       sources: [range ? `${found.file}:${range.line}:${range.column}` : found.file],
                     }),
                     {
@@ -110,6 +118,7 @@ export default function markshape(options: DoctorOptions = {}) {
   });
 }
 
+/** An issue has a line and no column, so the range starts at the first character written on it. */
 function rangeOf(ctx: RuleContext, file: string, line: number) {
   const lines = (ctx.fs.readText(file) ?? "").split("\n");
   const before = lines.slice(0, line - 1).reduce((sum, text) => sum + text.length + 1, 0);

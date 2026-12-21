@@ -249,3 +249,18 @@ test("a fragment keeps its side of the fragments declared around it", () => {
     note: "Weigh it.",
   });
 });
+
+test("richText prop parses text, empty string, or nodes, rejects other values, and prompts as one line of Markdown", () => {
+  const Banner = m.block("banner", { props: { lead: m.richText() }, fragments: {} });
+  expect(m.safeParse(Banner, { name: "banner", props: { lead: "" }, children: [] }).output).toEqual(
+    { lead: [] },
+  );
+  const inline: m.Nodes = [strong("New")];
+  expect(
+    m.safeParse(Banner, { name: "banner", props: { lead: inline }, children: [] }).output,
+  ).toEqual({ lead: inline });
+  expect(
+    m.safeParse(Banner, { name: "banner", props: { lead: 42 }, children: [] }).issues[0]?.code,
+  ).toBe("prop-invalid");
+  expect(m.prompt([Banner])).toContain("`lead` (one line of Markdown)");
+});

@@ -32,6 +32,7 @@ export function draw(nodes: Nodes): Drawn[] {
       return [node.trimStart()];
     }
     if (typeof node === "string") return [node];
+    // A comment is not shown, unless it is raw HTML that Markdown could not read.
     if (node[0] === null) return node[1].$?.html ? [node[2]] : [];
     // `html` is written by whoever wrote the Markdown, an agent included, so it is shown and never run.
     if (typeOf(node) === "html") return [rawHtml(node)];
@@ -77,6 +78,7 @@ function drawElement(element: Element): Drawn {
       };
     }
     case "block": {
+      // A task item's checkbox is read-only.
       if (tag === "input") {
         return {
           tag: "input",
