@@ -89,10 +89,7 @@ export function writtenProps(shape: Shape, data: unknown, parsed?: Record<string
       else if (Array.isArray(value)) props[name] = stringify(tidyInline(soundNodes(value)));
     }
     // The data holds the value and no path, so the prop is bound to its own name in the reader's data.
-    if (atom?.type === "bound") {
-      bound ??= {};
-      bound[name] = name;
-    }
+    if (atom?.type === "bound") (bound ??= {})[name] = name;
   }
   return { props, ...(bound && { bound }) };
 }
@@ -119,7 +116,7 @@ function tableNode(atom: AtomView, value: unknown): Node {
     return column ? { key: column[0], part: view(column[1]) } : { key: header };
   });
   const head: Node = ["tr", {}, ...headers.map((header): Node => ["th", {}, header])];
-  const rows = items(free ? propOf(value, "rows") : value).map((row): Node => {
+  const rows = Array.from(items(free ? propOf(value, "rows") : value), (row): Node => {
     const rest = free && propOf(row, "rest");
     const cells = fields.map(({ key, part }): Node => {
       const cell = propOf(part ? row : rest, key);
