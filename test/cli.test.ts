@@ -39,6 +39,12 @@ describe("markshape CLI", () => {
     expect(json.status).toBe(1);
     expect((JSON.parse(json.stdout) as Report).schema).toBe(REPORT_SCHEMA);
     expect(run(fixtures, "--version").stdout).toMatch(/^\d+\.\d+\.\d+\S*\n$/);
+    for (const flag of ["--help", "-h"]) {
+      const help = run(fixtures, flag);
+      expect(help.status).toBe(0);
+      expect(help.stdout).toContain("Usage:\n  markshape [...globs]");
+    }
+    expect(run(fixtures, "--help", "--unknown").status).toBe(2);
   });
 
   test("pairs fence opener lines and reads Comark pages once", () => {

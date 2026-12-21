@@ -44,21 +44,23 @@ const SIMPLE_TAGS = {
   break: "br",
 } satisfies Record<string, string>;
 
-// mdast-util-gfm post-transforms link escaped URLs; keep only syntax-level autolinks.
-const mdastExtensions = gfmFromMarkdown().map((ext) => ({ ...ext, transforms: [] }));
+type ParseOptions = Parameters<typeof fromMarkdown>[1];
+let parseOptions: ParseOptions | undefined;
 
-// Match Comark: drop `www.` autolinks and require double-tilde strikethrough.
-const gfmExt = (() => {
-  const ext = gfm({ singleTilde: false });
-  const text = ext.text ?? {};
-  for (const code of [87, 119]) {
-    text[code] = [text[code] ?? []].flat().filter((c) => c.name !== "wwwAutolink");
+const parseMdast = (source: string) => {
+  if (!parseOptions) {
+    // mdast-util-gfm post-transforms link escaped URLs; keep only syntax-level autolinks.
+    const mdastExtensions = gfmFromMarkdown().map((ext) => ({ ...ext, transforms: [] }));
+    // Match Comark: drop `www.` autolinks and require double-tilde strikethrough.
+    const gfmExt = gfm({ singleTilde: false });
+    const text = gfmExt.text ?? {};
+    for (const code of [87, 119]) {
+      text[code] = [text[code] ?? []].flat().filter((c) => c.name !== "wwwAutolink");
+    }
+    parseOptions = { extensions: [gfmExt], mdastExtensions };
   }
-  return ext;
-})();
-
-const parseMdast = (source: string) =>
-  fromMarkdown(source, { extensions: [gfmExt], mdastExtensions });
+  return fromMarkdown(source, parseOptions);
+};
 
 /** Reads a Markdown file as one block, with its front matter as props. */
 export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {

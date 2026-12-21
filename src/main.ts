@@ -1,24 +1,9 @@
-// The command line behind `src/cli.ts`, loaded only when the run needs more than `--version`.
+// The command line behind `src/cli.ts`, loaded only when the run needs more than `--version` or `--help`.
 import { parseArgs } from "node:util";
 import { createOut, readerFlags, type Renderer } from "readerly";
 import { cannotRun, check, findFiles, loadConfig, type Loaded } from "./check.ts";
 import { plural } from "./issues.ts";
-import { markdown } from "./markdown.ts";
-import { prompt } from "./prompt.ts";
 import { REPORT_SCHEMA } from "./schema.ts";
-
-const usage = `markshape: checks Markdown against the schemas in markshape.config.ts, and prints the instructions an agent reads before it writes a block.
-
-Usage:
-  markshape [...globs]         check the Comark fences and whole files the globs match
-                               (default "**/*.md"); exits 1 when it finds an issue
-  markshape prompt [...names]  print the instructions for those schemas, or for every one
-
-Options:
-  --config <path>  the config to load (default markshape.config.ts in this folder)
-  --json           print the markshape/report@1 document
-  --version        print the version
-`;
 
 const PROMPT_SCHEMA = "markshape/prompt@1";
 const options = { config: { type: "string" }, help: { type: "boolean", short: "h" } } as const;
@@ -31,11 +16,11 @@ const json: Renderer = {
 };
 
 /** The instructions for the named schemas, or for every schema of the config. */
-function instructions(config: Loaded, names: readonly string[]): string {
+async function instructions(config: Loaded, names: readonly string[]): Promise<string> {
   // A fence is written with its colons; a whole file or a section is plain Markdown.
   const all = [
-    ...config.blocks.map((schema) => ({ schema, adapter: undefined })),
-    ...config.files.map(({ schema }) => ({ schema, adapter: markdown({ name: schema.name }) })),
+    ...config.blocks.map((schema) => ({ schema, wholeFile: false })),
+    ...config.files.map(({ schema }) => ({ schema, wholeFile: true })),
   ];
   const known = [...new Set(all.map(({ schema }) => schema.name))];
   const unknown = names.filter((name) => !known.includes(name));
@@ -46,10 +31,21 @@ function instructions(config: Loaded, names: readonly string[]): string {
       `Pass one of: ${known.join(", ")}.`,
     );
   }
+  const selected = all.filter(({ schema }) => names.length === 0 || names.includes(schema.name));
+  const [{ prompt }, markdown] = await Promise.all([
+    import("./prompt.ts"),
+    selected.some((entry) => entry.wholeFile)
+      ? import("./markdown.ts").then((mod) => mod.markdown)
+      : Promise.resolve(undefined),
+  ]);
   try {
-    return all
-      .filter(({ schema }) => names.length === 0 || names.includes(schema.name))
-      .map(({ schema, adapter }) => prompt([schema], adapter && { adapter }))
+    return selected
+      .map(({ schema, wholeFile }) =>
+        prompt(
+          [schema],
+          wholeFile && markdown ? { adapter: markdown({ name: schema.name }) } : undefined,
+        ),
+      )
       .join("\n\n");
   } catch (error) {
     // `prompt` refuses an example that does not parse, and its message names the schema.
@@ -59,7 +55,11 @@ function instructions(config: Loaded, names: readonly string[]): string {
 }
 
 /** Runs one invocation and returns its exit code: 0 no issue, 1 issues, 2 cannot run. */
-export async function main(argv: readonly string[], version: string): Promise<number> {
+export async function main(
+  argv: readonly string[],
+  version: string,
+  usage: string,
+): Promise<number> {
   const { rest } = readerFlags(argv);
   let parsed:
     | ReturnType<
@@ -96,7 +96,7 @@ export async function main(argv: readonly string[], version: string): Promise<nu
     const cwd = process.cwd();
     const config = await loadConfig(cwd, parsed.values.config);
     if (command === "prompt") {
-      const text = instructions(config, parsed.positionals.slice(1));
+      const text = await instructions(config, parsed.positionals.slice(1));
       out.set({ schema: PROMPT_SCHEMA, prompt: text });
       out.write(`${text}\n`);
       return out.end();

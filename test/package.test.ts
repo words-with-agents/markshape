@@ -63,6 +63,30 @@ test("the built core loads no package", () => {
   ).toEqual([]);
 });
 
+test("the built cli and doctor entries load parsers lazily", () => {
+  const staticImports = (entry: URL): Set<string> => {
+    const files = new Set<string>();
+    const visit = (file: string): void => {
+      if (files.has(file)) return;
+      files.add(file);
+      for (const [, specifier = ""] of readFileSync(file, "utf8").matchAll(
+        /\bfrom\s+"(\.[^"]+)"/g,
+      )) {
+        visit(resolve(dirname(file), specifier));
+      }
+    };
+    visit(fileURLToPath(entry));
+    return files;
+  };
+  for (const name of ["cli", "main", "check", "doctor"]) {
+    const entry = new URL(`../dist/${name}.mjs`, import.meta.url);
+    expect(existsSync(entry), `dist/${name}.mjs is missing: run \`pnpm build\` first`).toBe(true);
+    expect(
+      [...staticImports(entry)].filter((file) => /\/(comark|markdown)\.mjs$/.test(file)),
+    ).toEqual([]);
+  }
+});
+
 test("the json-render and openui entries load no package of those libraries", () => {
   for (const file of ["json-render", "openui"]) {
     const { packages } = graph(new URL(`../src/${file}.ts`, import.meta.url));
