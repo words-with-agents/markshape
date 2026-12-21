@@ -4,7 +4,6 @@ import { join, matchesGlob, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { failure, FailureError } from "readerly";
 import { isRecord } from "./attrs.ts";
-import { markdown } from "./markdown.ts";
 import type { BlockSchema } from "./model.ts";
 import { blockOf, childrenOf } from "./nodes.ts";
 import { readAsNested, safeParse } from "./parse.ts";
@@ -233,16 +232,19 @@ export async function check(
   read: (file: string) => string = (file) => readFileSync(file, "utf8"),
 ): Promise<Report> {
   const report: Report = { schema: REPORT_SCHEMA, files: files.length, blocks: 0, issues: [] };
-  const defaultFences = config.blocks.length > 0 && config.adapter === undefined;
+  const hasBlocks = config.blocks.length > 0;
+  const defaultFences = hasBlocks && config.adapter === undefined;
   const fenceHint = defaultFences ? comarkFenceHint(config.blocks) : undefined;
-  const fences =
-    config.blocks.length === 0 ? undefined : (config.adapter ?? (await fenceAdapter()));
+  const fenceAdapterName = hasBlocks ? (config.adapter?.name ?? "comark") : undefined;
+  let fences: Adapter | undefined = hasBlocks ? config.adapter : undefined;
   const byName = new Map(config.blocks.map((schema) => [schema.name, schema]));
+  let markdownFactory: typeof import("./markdown.ts").markdown | undefined;
   const markdownAdapters = new Map<string, Adapter>();
-  const markdownFor = (name: string): Adapter => {
+  const markdownFor = async (name: string): Promise<Adapter> => {
     let adapter = markdownAdapters.get(name);
     if (!adapter) {
-      adapter = markdown({ name });
+      markdownFactory ??= (await import("./markdown.ts")).markdown;
+      adapter = markdownFactory({ name });
       markdownAdapters.set(name, adapter);
     }
     return adapter;
@@ -259,7 +261,7 @@ export async function check(
     let inside: Block[] | undefined;
     for (const { glob, schema, adapter = config.adapter } of config.files) {
       if (!matchesGlob(file, glob)) continue;
-      const [page, ...rest] = await (adapter ?? markdownFor(schema.name)).read(source, {
+      const [page, ...rest] = await (adapter ?? (await markdownFor(schema.name))).read(source, {
         file,
         whole: schema,
         blocks: adapter ? config.blocks : [],
@@ -267,13 +269,14 @@ export async function check(
       if (!page) continue;
       if (rest.length > 0) addLines(rest, source);
       parse(schema, page);
-      if (adapter && adapter.name === fences?.name && !inside) {
+      if (adapter && adapter.name === fenceAdapterName && !inside) {
         // A fence the file's schema read as a nested block has its issues there already.
         const nested = nestedBlocks(page.children);
         inside = rest.filter((block) => !nested.has(block));
       }
     }
-    if (fences && !inside && (!fenceHint || fenceHint.test(source))) {
+    if (hasBlocks && !inside && (!fenceHint || fenceHint.test(source))) {
+      fences ??= await fenceAdapter();
       inside = await fences.read(source, { file, blocks: config.blocks });
       if (inside.length > 0) addLines(inside, source);
     }
