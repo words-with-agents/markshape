@@ -6,7 +6,11 @@ import { plural } from "./issues.ts";
 import { REPORT_SCHEMA } from "./schema.ts";
 
 const PROMPT_SCHEMA = "markshape/prompt@1";
-const options = { config: { type: "string" }, help: { type: "boolean", short: "h" } } as const;
+const options = {
+  config: { type: "string" },
+  help: { type: "boolean", short: "h" },
+  version: { type: "boolean" },
+} as const;
 
 /** `--json` prints markshape's own document, or readerly's failure document. */
 const json: Renderer = {
@@ -74,6 +78,11 @@ export async function main(
   }
   if (parsed?.values.help) {
     process.stdout.write(usage);
+    return 0;
+  }
+  // `src/cli.ts` answers a lone `--version`; this one comes with another flag, such as `--json`.
+  if (parsed?.values.version) {
+    process.stdout.write(`${version}\n`);
     return 0;
   }
   const command = parsed?.positionals[0] === "prompt" ? "prompt" : undefined;
