@@ -117,7 +117,7 @@ The [Markdown adapter](/integrations/markdown#a-whole-file) reads front matter a
 | `m.check(fn, fix, options?)` | custom predicate or issue list | `check` | `m.check((xs) => xs.length % 2 === 0, "Write an even count.")` |
 | `m.meta(meta)` | [editor labels](/guide/schemas#labels-for-an-editor) (no check) | none | `m.pipe(m.string(), m.meta({ title: "Link" }))` |
 
-`fix` in `m.regex` and `m.check` can be a string or `(value) => string`. `m.regex`, `m.check` and `m.missing` accept `{ id }` (exposed as [`rule`](/guide/issues#an-issue)); `m.check` also accepts `{ path }` on blocks and may return an array of `{ path?, fix?, received?, id? }` entries to report multiple issues in order.
+`fix` in `m.regex` and `m.check` can be a string or `(value) => string`. `m.regex`, `m.check` and `m.missing` accept `{ id }` (exposed as [`rule`](/guide/issues#an-issue)); `m.check` also accepts `{ path }` on blocks and may return an array of `{ path?, fix?, received?, id? }` entries to report multiple issues in order. An entry without a `fix`, a `path` or an `id` takes the one `m.check` was given, and an empty array passes. Actions run on a value that is there, so an optional atom takes them too.
 
 A check receives `{ raw, file }` as its second argument: `raw` holds the unparsed text of a prop or part (undefined for YAML numbers), and `file` holds the source path when provided:
 

@@ -73,7 +73,7 @@ Files read with the Markdown adapter carry `attrs.$.start` per node (exact item 
 
 ## The JSON report
 
-`--json` prints a `Report` (`REPORT_SCHEMA = "markshape/report@1"` from `markshape/schema`) with `files`, `blocks` and `issues` (or `{ schema, status: "failed", error: { message, fix } }` when unable to run):
+`--json` prints a `Report` (`REPORT_SCHEMA = "markshape/report@1"` from `markshape/schema`) with `files`, `blocks` and `issues` (or `{ schema, status: "failed", error: { message, fix } }` when unable to run). The number in the id changes only when a field changes meaning or goes away:
 
 ```txt
 $ npx markshape --json
@@ -125,7 +125,7 @@ Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: valu
 
 ## Exit codes
 
-Exit `0` = no issues, `1` = issues found, `2` = cannot run (missing/broken config, no files matched, unknown flag or schema name):
+Exit `0` = no issues, `1` = issues found, `2` = cannot run (missing/broken config, no files matched, unknown flag or schema name). Every exit `2` prints a `fix:` line:
 
 ```txt
 $ npx markshape prompt trail-map
