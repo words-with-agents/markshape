@@ -16,217 +16,95 @@ import {
   makeTrailCard,
 } from "./fixtures.ts";
 
-const trailSmall = makeTrailCard("small");
-const trailMedium = makeTrailCard("medium");
-const trailLarge = makeTrailCard("large");
+const sizes = ["small", "medium", "large"] as const;
+type Size = (typeof sizes)[number];
 
-const tabsSmall = makeTabs("small");
-const tabsMedium = makeTabs("medium");
-const tabsLarge = makeTabs("large");
+function makeInputs(make: (size: Size) => m.Block) {
+  return sizes.map((size) => ({ size, block: make(size) }));
+}
 
-const tableSmall = makeMetricsTable("small");
-const tableMedium = makeMetricsTable("medium");
-const tableLarge = makeMetricsTable("large");
+type Case = {
+  title: string;
+  schema: m.BlockSchema;
+  inputs: ReturnType<typeof makeInputs>;
+  labels?: Partial<Record<Size, string>>;
+  partialTitle?: string;
+  partialLabels?: Partial<Record<Size, string>>;
+};
 
-const chartSmall = makeChart("small");
-const chartMedium = makeChart("medium");
-const chartLarge = makeChart("large");
-
-const propVarSmall = makePropVariant("small");
-const propVarMedium = makePropVariant("medium");
-const propVarLarge = makePropVariant("large");
-
-const diffSmall = makeDiff("small");
-const diffMedium = makeDiff("medium");
-const diffLarge = makeDiff("large");
-
-const trailPartialSmall = makePartialBlock(trailSmall);
-const trailPartialMedium = makePartialBlock(trailMedium);
-const trailPartialLarge = makePartialBlock(trailLarge);
-
-const tabsPartialSmall = makePartialBlock(tabsSmall);
-const tabsPartialMedium = makePartialBlock(tabsMedium);
-const tabsPartialLarge = makePartialBlock(tabsLarge);
-
-const tablePartialSmall = makePartialBlock(tableSmall);
-const tablePartialMedium = makePartialBlock(tableMedium);
-const tablePartialLarge = makePartialBlock(tableLarge);
-
-const chartPartialSmall = makePartialBlock(chartSmall);
-const chartPartialMedium = makePartialBlock(chartMedium);
-const chartPartialLarge = makePartialBlock(chartLarge);
-
-const diffPartialSmall = makePartialBlock(diffSmall);
-const diffPartialMedium = makePartialBlock(diffMedium);
-const diffPartialLarge = makePartialBlock(diffLarge);
+const cases: Case[] = [
+  {
+    title: "trail-card",
+    schema: TrailCard,
+    inputs: makeInputs(makeTrailCard),
+    partialTitle: "trail-card (partial)",
+  },
+  {
+    title: "nested children (tabs)",
+    schema: Tabs,
+    inputs: makeInputs(makeTabs),
+    labels: { small: "small (2 routes)", medium: "medium (12 routes)", large: "large (50 routes)" },
+    partialTitle: "nested children (partial)",
+  },
+  {
+    title: "table",
+    schema: MetricsTable,
+    inputs: makeInputs(makeMetricsTable),
+    labels: { small: "small (5 rows)", medium: "medium (50 rows)", large: "large (200 rows)" },
+    partialTitle: "table (partial)",
+    partialLabels: { large: "large (200 rows)" },
+  },
+  {
+    title: "variant (prop)",
+    schema: PropVariant,
+    inputs: makeInputs(makePropVariant),
+  },
+  {
+    title: "variant + pipe(custom) (chart)",
+    schema: Chart,
+    inputs: makeInputs(makeChart),
+    labels: {
+      small: "small (5 rows, 1 mark)",
+      medium: "medium (50 rows, 5 marks)",
+      large: "large (200 rows, 20 marks)",
+    },
+    partialTitle: "variant + custom (chart partial)",
+  },
+  {
+    title: "pipe(block, custom) (diff)",
+    schema: Diff,
+    inputs: makeInputs(makeDiff),
+    labels: { small: "small (5 lines)", medium: "medium (50 lines)", large: "large (250 lines)" },
+    partialTitle: "pipe(block, custom) (diff partial)",
+  },
+];
 
 const OPTS = { time: 300, warmupTime: 80 };
 
 describe("core: safeParse", () => {
-  test("trail-card", async ({ bench }) => {
-    await bench.compare(
-      bench("small", () => {
-        m.safeParse(TrailCard, trailSmall);
-      }),
-      bench("medium", () => {
-        m.safeParse(TrailCard, trailMedium);
-      }),
-      bench("large", () => {
-        m.safeParse(TrailCard, trailLarge);
-      }),
-      OPTS,
-    );
-  });
-
-  test("nested children (tabs)", async ({ bench }) => {
-    await bench.compare(
-      bench("small (2 routes)", () => {
-        m.safeParse(Tabs, tabsSmall);
-      }),
-      bench("medium (12 routes)", () => {
-        m.safeParse(Tabs, tabsMedium);
-      }),
-      bench("large (50 routes)", () => {
-        m.safeParse(Tabs, tabsLarge);
-      }),
-      OPTS,
-    );
-  });
-
-  test("table", async ({ bench }) => {
-    await bench.compare(
-      bench("small (5 rows)", () => {
-        m.safeParse(MetricsTable, tableSmall);
-      }),
-      bench("medium (50 rows)", () => {
-        m.safeParse(MetricsTable, tableMedium);
-      }),
-      bench("large (200 rows)", () => {
-        m.safeParse(MetricsTable, tableLarge);
-      }),
-      OPTS,
-    );
-  });
-
-  test("variant (prop)", async ({ bench }) => {
-    await bench.compare(
-      bench("small", () => {
-        m.safeParse(PropVariant, propVarSmall);
-      }),
-      bench("medium", () => {
-        m.safeParse(PropVariant, propVarMedium);
-      }),
-      bench("large", () => {
-        m.safeParse(PropVariant, propVarLarge);
-      }),
-      OPTS,
-    );
-  });
-
-  test("variant + pipe(custom) (chart)", async ({ bench }) => {
-    await bench.compare(
-      bench("small (5 rows, 1 mark)", () => {
-        m.safeParse(Chart, chartSmall);
-      }),
-      bench("medium (50 rows, 5 marks)", () => {
-        m.safeParse(Chart, chartMedium);
-      }),
-      bench("large (200 rows, 20 marks)", () => {
-        m.safeParse(Chart, chartLarge);
-      }),
-      OPTS,
-    );
-  });
-
-  test("pipe(block, custom) (diff)", async ({ bench }) => {
-    await bench.compare(
-      bench("small (5 lines)", () => {
-        m.safeParse(Diff, diffSmall);
-      }),
-      bench("medium (50 lines)", () => {
-        m.safeParse(Diff, diffMedium);
-      }),
-      bench("large (250 lines)", () => {
-        m.safeParse(Diff, diffLarge);
-      }),
-      OPTS,
-    );
-  });
+  for (const { title, schema, inputs, labels } of cases) {
+    test(title, async ({ bench }) => {
+      const runs = inputs.map(({ size, block }) =>
+        bench(labels?.[size] ?? size, () => {
+          m.safeParse(schema, block);
+        }),
+      );
+      await bench.compare(...runs, OPTS);
+    });
+  }
 });
 
 describe("core: safeParse { partial: true }", () => {
-  test("trail-card (partial)", async ({ bench }) => {
-    await bench.compare(
-      bench("small", () => {
-        m.safeParse(TrailCard, trailPartialSmall, { partial: true });
-      }),
-      bench("medium", () => {
-        m.safeParse(TrailCard, trailPartialMedium, { partial: true });
-      }),
-      bench("large", () => {
-        m.safeParse(TrailCard, trailPartialLarge, { partial: true });
-      }),
-      OPTS,
-    );
-  });
-
-  test("nested children (partial)", async ({ bench }) => {
-    await bench.compare(
-      bench("small", () => {
-        m.safeParse(Tabs, tabsPartialSmall, { partial: true });
-      }),
-      bench("medium", () => {
-        m.safeParse(Tabs, tabsPartialMedium, { partial: true });
-      }),
-      bench("large", () => {
-        m.safeParse(Tabs, tabsPartialLarge, { partial: true });
-      }),
-      OPTS,
-    );
-  });
-
-  test("table (partial)", async ({ bench }) => {
-    await bench.compare(
-      bench("small", () => {
-        m.safeParse(MetricsTable, tablePartialSmall, { partial: true });
-      }),
-      bench("medium", () => {
-        m.safeParse(MetricsTable, tablePartialMedium, { partial: true });
-      }),
-      bench("large (200 rows)", () => {
-        m.safeParse(MetricsTable, tablePartialLarge, { partial: true });
-      }),
-      OPTS,
-    );
-  });
-
-  test("variant + custom (chart partial)", async ({ bench }) => {
-    await bench.compare(
-      bench("small", () => {
-        m.safeParse(Chart, chartPartialSmall, { partial: true });
-      }),
-      bench("medium", () => {
-        m.safeParse(Chart, chartPartialMedium, { partial: true });
-      }),
-      bench("large", () => {
-        m.safeParse(Chart, chartPartialLarge, { partial: true });
-      }),
-      OPTS,
-    );
-  });
-
-  test("pipe(block, custom) (diff partial)", async ({ bench }) => {
-    await bench.compare(
-      bench("small", () => {
-        m.safeParse(Diff, diffPartialSmall, { partial: true });
-      }),
-      bench("medium", () => {
-        m.safeParse(Diff, diffPartialMedium, { partial: true });
-      }),
-      bench("large", () => {
-        m.safeParse(Diff, diffPartialLarge, { partial: true });
-      }),
-      OPTS,
-    );
-  });
+  for (const { partialTitle, schema, inputs, partialLabels } of cases) {
+    if (!partialTitle) continue;
+    const blocks = inputs.map(({ size, block }) => ({ size, block: makePartialBlock(block) }));
+    test(partialTitle, async ({ bench }) => {
+      const runs = blocks.map(({ size, block }) =>
+        bench(partialLabels?.[size] ?? size, () => {
+          m.safeParse(schema, block, { partial: true });
+        }),
+      );
+      await bench.compare(...runs, OPTS);
+    });
+  }
 });
