@@ -221,3 +221,179 @@ test("rejects an undefined section fragment", () => {
     /lists "steps" in sections, which takes the names of fragments that are a block schema/,
   );
 });
+
+const first = (blocks: m.Block[]): m.Block => blocks[0] ?? { name: "", props: {}, children: [] };
+
+test("sections and slots: nested headings, single section, `#key` slots, and invalid declarations", async () => {
+  const Changes = m.block("changes", {
+    fragments: {
+      type: m.heading(m.picklist(["Added", "Fixed"]), { depth: 3 }),
+      items: m.pipe(m.list(m.text()), m.minLength(1)),
+    },
+  });
+  const Version = m.block("version", {
+    sections: ["groups"],
+    fragments: {
+      title: m.heading(m.text(), { depth: 2 }),
+      notes: m.optional(m.paragraph(m.text())),
+      groups: m.array(Changes),
+    },
+  });
+  const Changelog = m.block("changelog", {
+    sections: ["versions"],
+    fragments: {
+      title: m.heading(m.text(), { depth: 1 }),
+      intro: m.paragraph(m.text()),
+      versions: m.pipe(m.array(Version), m.minLength(1)),
+    },
+  });
+  const changelog =
+    "# Changelog\n\nEvery change to the trails.\n\n## 1.1.0\n\nA quiet release.\n\n### Added\n\n- A night route.\n\n### Fixed\n\n- The map link.\n- The climb of Marmot Ridge.\n\n## 1.0.0\n\n### Added\n\n- Three routes.\n";
+  const changes: m.InferInput<typeof Changelog> = {
+    title: "Changelog",
+    intro: "Every change to the trails.",
+    versions: [
+      {
+        title: "1.1.0",
+        notes: "A quiet release.",
+        groups: [
+          { type: "Added", items: ["A night route."] },
+          { type: "Fixed", items: ["The map link.", "The climb of Marmot Ridge."] },
+        ],
+      },
+      { title: "1.0.0", groups: [{ type: "Added", items: ["Three routes."] }] },
+    ],
+  };
+  const plain = markdown({ name: "changelog" });
+  const parsed = m.safeParse(Changelog, first(plain.read(changelog)));
+  expect(parsed).toMatchObject({ success: true, output: changes });
+  expect(m.nodesOf(parsed.output, "versions").map((n) => [typeOf(n), lineOf(n)])).toEqual([
+    ["heading", 5],
+    ["paragraph", 7],
+    ["heading", 9],
+    ["list", 11],
+    ["heading", 13],
+    ["list", 15],
+    ["heading", 18],
+    ["heading", 20],
+    ["list", 22],
+  ]);
+  expect(
+    m.safeParse(Changelog, first(await comark().read(`::changelog\n${changelog}\n::`))),
+  ).toMatchObject({
+    success: true,
+    output: changes,
+  });
+  expect(m.write(Changelog, changes, { adapter: plain })).toBe(changelog);
+  expect(m.write(Changelog, changes)).toBe(`::changelog\n${changelog.slice(0, -1)}\n::`);
+
+  const badRead = m.safeParse(
+    Changelog,
+    first(plain.read(changelog.replace("### Fixed", "### Fixes").replace("- Three routes.", ""))),
+  );
+  expect(badRead.issues.map(({ path, line }) => [path, line])).toEqual([
+    [["versions", 0, "groups", 1, "type"], 13],
+    [["versions", 1, "groups", 0, "items"], 20],
+  ]);
+
+  const Outcome = m.block("outcome", {
+    fragments: {
+      title: m.heading(m.picklist(["Decision"]), { depth: 2 }),
+      choice: m.paragraph(m.text()),
+      more: m.richText(),
+    },
+  });
+  const Record = m.block("record", {
+    sections: ["outcome"],
+    fragments: { title: m.heading(m.text(), { depth: 1 }), outcome: Outcome, body: m.richText() },
+  });
+  const recPlain = markdown({ name: "record" });
+  const recRead = m.safeParse(
+    Record,
+    first(
+      recPlain.read(
+        "# Queue\n\n## Context\n\nJobs are lost.\n\n## Decision\n\nSQLite.\n\n### Consequences\n\nOne file.\n\n## Links\n\nNone.\n",
+      ),
+    ),
+  );
+  expect(recRead.issues).toEqual([]);
+  expect(recRead.output.outcome).toMatchObject({ title: "Decision", choice: "SQLite." });
+  const writtenRec = m.write(Record, recRead.output as m.InferInput<typeof Record>, {
+    adapter: recPlain,
+  });
+  expect(unlined(m.safeParse(Record, first(recPlain.read(writtenRec))).output)).toEqual(
+    unlined(recRead.output),
+  );
+  expect(
+    m.safeParse(Record, first(recPlain.read("# Queue\n\n## Context\n\nJobs are lost.\n"))).issues,
+  ).toMatchObject([{ code: "fragment-missing", path: ["outcome"] }]);
+
+  const Loose = m.block("step", { fragments: { title: m.heading(), body: m.richText() } });
+  expect(() =>
+    m.block("steps", { sections: ["steps"], fragments: { steps: m.array(Loose) } }),
+  ).toThrow(/first heading needs a depth/);
+  expect(() => m.block("steps", { sections: ["steps"], fragments: { steps: m.list() } })).toThrow(
+    /lists "steps" in sections/,
+  );
+  expect(() =>
+    m.block("steps", { sections: ["steps"], fragments: { steps: undefined as never } }),
+  ).toThrow(
+    /lists "steps" in sections, which takes the names of fragments that are a block schema/,
+  );
+  expect(() => m.block("hero", { slots: ["title"], fragments: { body: m.richText() } })).toThrow(
+    /lists "title" in slots/,
+  );
+
+  const Button = m.block("u-button", {
+    props: { to: m.string() },
+    fragments: { label: m.paragraph(m.text()) },
+  });
+  const Hero = m.block("page-hero", {
+    slots: ["title", "description", "links"],
+    fragments: {
+      eyebrow: m.optional(m.paragraph(m.text())),
+      title: m.paragraph(m.text()),
+      description: m.richText(),
+      links: m.array(Button),
+    },
+  });
+  const titleSlot =
+    "#title\nWrite docs in Markdown.\n\n#description\nShip **fast**.\n\nStay small.";
+  const linksSlot =
+    '#links\n:::u-button{to="/start"}\nGet started\n:::\n\n:::u-button{to="/why"}\nWhy\n:::';
+  const hero = `::page-hero\nNew\n\n${titleSlot}\n\n${linksSlot}\n::`;
+  const heroRead = m.safeParse(Hero, first(await comark().read(hero)));
+  expect(heroRead).toMatchObject({
+    success: true,
+    output: {
+      eyebrow: "New",
+      title: "Write docs in Markdown.",
+      links: [
+        { to: "/start", label: "Get started" },
+        { to: "/why", label: "Why" },
+      ],
+    },
+  });
+  expect(m.write(Hero, heroRead.output as m.InferInput<typeof Hero>)).toBe(hero);
+  expect(
+    m.safeParse(
+      Hero,
+      first(await comark().read(`::page-hero\nNew\n\n${linksSlot}\n\n${titleSlot}\n::`)),
+    ).output,
+  ).toEqual(heroRead.output);
+  expect(
+    m
+      .safeParse(
+        Hero,
+        first(
+          await comark().read(
+            "::page-hero\n#title\nWrite docs.\n\nTwice.\n\n#descripton\nShip.\n::",
+          ),
+        ),
+      )
+      .issues.map(({ code, path }) => [code, path]),
+  ).toEqual([
+    ["content-unexpected", []],
+    ["content-unexpected", ["title"]],
+  ]);
+});

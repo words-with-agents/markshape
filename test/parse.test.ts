@@ -178,3 +178,74 @@ test("empty text nodes do not satisfy a rich text content check", () => {
   expect(result.success).toBe(false);
   expect(m.nodesOf(result.output, "body")).toEqual([]);
 });
+
+const parseChildren = <S extends m.BlockSchema>(schema: S, ...children: m.Node[]) =>
+  m.safeParse(schema, { name: schema.name, props: {}, children });
+
+test("a fragment keeps its side of the fragments declared around it", () => {
+  const fragments = {
+    eyebrow: m.optional(m.paragraph(m.text())),
+    title: m.heading(),
+    description: m.optional(m.paragraph(m.text())),
+  };
+  const Intro = m.block("intro", { fragments });
+  const title = heading("Gear list");
+
+  expect(
+    parseChildren(Intro, paragraph("Before you go"), title, paragraph("Pack light.")).output,
+  ).toEqual({ eyebrow: "Before you go", title: "Gear list", description: "Pack light." });
+  expect(parseChildren(Intro, paragraph("Before you go"), title).output).toEqual({
+    eyebrow: "Before you go",
+    title: "Gear list",
+  });
+  // The paragraph under the heading is never the eyebrow, though the eyebrow is declared first.
+  expect(parseChildren(Intro, title, paragraph("Pack light.")).output).toEqual({
+    title: "Gear list",
+    description: "Pack light.",
+  });
+
+  // Each side has one fragment, so a second paragraph there is nobody's.
+  const Story = m.block("story", { fragments: { ...fragments, body: m.richText() } });
+  const more = paragraph("Check the forecast.");
+  const last = paragraph("Tell someone your route.");
+  expect(
+    parseChildren(Story, paragraph("Before you go"), more, title, paragraph("Pack light."), last)
+      .output,
+  ).toEqual({
+    eyebrow: "Before you go",
+    title: "Gear list",
+    description: "Pack light.",
+    body: [more, last],
+  });
+  expect(
+    parseChildren(Intro, title, paragraph("Pack light."), last).issues.map(
+      (issue) => issue.message,
+    ),
+  ).toEqual([
+    'intro "Gear list": the paragraph "Tell someone your route." fits no fragment. Remove it.',
+  ]);
+
+  // A fragment that claimed no node holds no side: the two paragraphs are first and second again.
+  const Loose = m.block("loose", {
+    fragments: { ...fragments, title: m.optional(m.heading()) },
+  });
+  expect(parseChildren(Loose, paragraph("Pack light.")).output).toEqual({ eyebrow: "Pack light." });
+  expect(parseChildren(Loose, paragraph("Before you go"), paragraph("Pack light.")).output).toEqual(
+    { eyebrow: "Before you go", description: "Pack light." },
+  );
+
+  // The nested blocks hold a side as the heading does, at their first and their last node.
+  const Tip = m.block("tip", { fragments: { text: m.paragraph(m.text()) } });
+  const Tips = m.block("tips", {
+    fragments: { ...fragments, tips: m.array(Tip), note: m.optional(m.paragraph(m.text())) },
+  });
+  const tip = (value: string): m.Node => ["tip", {}, paragraph(value)];
+  expect(
+    parseChildren(Tips, title, tip("Wool socks."), tip("A spare lamp."), paragraph("Weigh it."))
+      .output,
+  ).toEqual({
+    title: "Gear list",
+    tips: [{ text: "Wool socks." }, { text: "A spare lamp." }],
+    note: "Weigh it.",
+  });
+});

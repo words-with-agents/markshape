@@ -114,15 +114,6 @@ test("nests fences with deeper colons, writes inline components, and keeps backs
   expect(stringify(inline)).toBe('Now :badge[open]{color="green"}.');
   expect(await throughComark(inline)).toEqual(inline);
 
-  const pipedCell: Node[] = [
-    [
-      "table",
-      {},
-      ["thead", {}, row(cell("A", undefined, "th"))],
-      ["tbody", {}, row(["td", {}, ["a", { href: "/a|b" }, "x|y"]])],
-    ],
-  ];
-  expect(throughMarkdown(pipedCell)).toEqual(pipedCell);
   expect(
     stringifyPlain([
       ["h2", { id: "setup" }, "Setup"],
@@ -161,4 +152,25 @@ test.each([
 test("code fences handle many separate backtick runs", () => {
   const value = "`x".repeat(200_000) + "```";
   expect(stringify([["pre", {}, ["code", {}, value]]])).toBe(["````", value, "````"].join("\n"));
+});
+
+test("bars in links and images stay in their table cell", async () => {
+  const table = String.raw`| Item | Count |
+| --- | --- |
+| [a\|b](/a\|b "x\|y") | 16 |
+| ![a\|b](/b\|c "x\|y") | 17 |
+| [path](/d\\\|e "x\\\|y") | 18 |
+| [stuff]{key="x\|y"} | 19 |`;
+
+  const [doc] = file.read(table);
+  const [card] = await fences.read(`::card\n${table}\n::`);
+  expect(file.read(file.write(doc!))[0]?.children).toEqual(doc?.children);
+  expect((await fences.read(fences.write(card!)))[0]?.children).toEqual(card?.children);
+});
+
+test("Comark keeps a backslash before a bar in code and image text", async () => {
+  const [card] = await fences.read(
+    "::card\n| Item | Count |\n| --- | --- |\n| `a\\\\|b` | 16 |\n| ![a\\\\|b](/foo) | 17 |\n::",
+  );
+  expect((await fences.read(fences.write(card!)))[0]?.children).toEqual(card?.children);
 });
