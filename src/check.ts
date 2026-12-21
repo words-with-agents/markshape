@@ -119,17 +119,14 @@ export function readConfig(config: unknown, path: string): Loaded {
 /** The files the globs match, as paths from `cwd` with forward slashes, sorted. */
 export function findFiles(cwd: string, globs: readonly string[]): string[] {
   const found = new Set<string>();
-  for (const glob of globs) {
-    const entries = globSync(glob, {
-      cwd,
-      withFileTypes: true,
-      // `**/*.md` would otherwise read the README of every installed package.
-      exclude: (entry) => entry.name === "node_modules" || entry.name === ".git",
-    });
-    for (const entry of entries) {
-      if (entry.isFile())
-        found.add(relative(cwd, join(entry.parentPath, entry.name)).split(sep).join("/"));
-    }
+  for (const entry of globSync(globs, {
+    cwd,
+    withFileTypes: true,
+    // `**/*.md` would otherwise read the README of every installed package.
+    exclude: (entry) => entry.name === "node_modules" || entry.name === ".git",
+  })) {
+    if (entry.isFile())
+      found.add(relative(cwd, join(entry.parentPath, entry.name)).split(sep).join("/"));
   }
   if (found.size === 0) {
     throw cannotRun(
@@ -152,14 +149,12 @@ function addLines(blocks: readonly Block[], source: string): void {
     const fence = CODE_FENCE.exec(line)?.[1];
     if (code !== undefined) {
       if (fence?.startsWith(code)) code = undefined;
-      continue;
-    }
-    if (fence !== undefined) {
+    } else if (fence !== undefined) {
       code = fence;
-      continue;
+    } else {
+      const name = OPENER.exec(line)?.[1];
+      if (name !== undefined) lines.set(name, [...(lines.get(name) ?? []), index + 1]);
     }
-    const name = OPENER.exec(line)?.[1];
-    if (name !== undefined) lines.set(name, [...(lines.get(name) ?? []), index + 1]);
   }
   for (const [name, found] of lines) {
     const named = blocks.filter((block) => block.name === name);
