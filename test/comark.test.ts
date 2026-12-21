@@ -104,6 +104,17 @@ test("streaming partial reads mark open fences and match fresh parses across inc
   }
 });
 
+test("streaming partial reads parse only the tail of a long open block", async () => {
+  const full = `::trail-card{variant="outline"}\n${Array.from({ length: 12 }, (_, i) => `Waypoint **${i}**.`).join("\n\n")}`;
+  const inc = comark();
+  const [before] = await inc.read(full.slice(0, -20), { partial: true });
+  const [after] = await inc.read(full, { partial: true });
+  expect(after?.children).toHaveLength(12);
+  // Comark hands a node back only when it did not parse its lines again.
+  const kept = after?.children.filter((node, i) => node === before?.children[i]);
+  expect(kept?.length).toBeGreaterThanOrEqual(9);
+});
+
 test("streaming partial reads refresh cached prefix blocks when data or file changes", async () => {
   const doc = '::trail-card{:title="frontmatter.title" :stars="4"}\nFirst.\n::\n\nNext.\n\nLast';
   const inc = comark();
