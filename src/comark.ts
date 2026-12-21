@@ -62,39 +62,101 @@ export type Data = Record<string, unknown>;
 
 // Note component attributes before Comark's security plugin removes unsafe values.
 // Attributes are stored under the `$` key Comark keeps for its own notes; a user plugin runs first.
-const noteBindings = /* @__PURE__ */ defineComarkPlugin(() => ({
-  name: "markshape-bindings",
-  post(state) {
-    // A streaming parse hands back the nodes it read before, which hold their notes already.
-    note(state.tree.nodes.slice(state.reusableNodes?.length ?? 0));
-  },
-}));
+const createNoteBindings = (reusableByDoc?: WeakMap<object, number>) =>
+  defineComarkPlugin(() => ({
+    name: "markshape-bindings",
+    post(state) {
+      // A streaming parse hands back the nodes it read before, which hold their notes already.
+      const reusable = state.reusableNodes?.length ?? 0;
+      reusableByDoc?.set(state.tree, reusable);
+      note(state.tree.nodes, reusable);
+    },
+  }))();
 
-function note(children: readonly Node[]): void {
-  for (const child of children) {
-    if (!isElement(child)) continue;
-    const [, attrs, ...inner] = child;
-    if (isComponent(child)) {
-      const written = Object.entries(attrs).filter(([key]) => key !== "$");
-      if (written.length > 0) (attrs.$ ??= {}).written = Object.fromEntries(written);
+function childAt(element: Element, index: number): Node {
+  // SAFETY: Element is `[tag, attrs, ...children]`, so every index >= 2 within `element.length` is a `Node`.
+  return element[index] as Node;
+}
+
+function sliceChildren(element: Element): Node[] {
+  // SAFETY: Element is `[tag, attrs, ...children]`, so slicing from index 2 yields only `Node` entries.
+  return element.slice(2) as Node[];
+}
+
+function noteNode(child: Node): void {
+  if (!isElement(child)) return;
+  const attrs = child[1];
+  if (isComponent(child)) {
+    let written: Record<string, unknown> | undefined;
+    for (const [key, value] of Object.entries(attrs)) {
+      if (key === "$") continue;
+      (written ??= {})[key] = value;
     }
-    note(inner);
+    if (written) (attrs.$ ??= {}).written = written;
   }
+  for (let i = 2; i < child.length; i++) noteNode(childAt(child, i));
+}
+
+function note(nodes: readonly Node[], start = 0): void {
+  for (let i = start; i < nodes.length; i++) noteNode(nodes[i]!);
 }
 
 // `autoUnwrap` would drop the paragraph around a block's only line, and a block inside that line
 // could then not be told from a nested one. `headingIds` would add an `id` nobody wrote.
-const PARSER = { autoUnwrap: false, headingIds: false, plugins: [/* @__PURE__ */ noteBindings()] };
+const PARSER = { autoUnwrap: false, headingIds: false };
 const CLOSER_LINE = /^\s*:{2,}\s*$/;
 const COMPONENT_HINT = /:\s*[A-Za-z]/;
+const EMPTY_RENDER_DATA = { frontmatter: {}, meta: {}, data: {}, props: {} };
+
+interface CachedTopNode {
+  node: Node;
+  file: string | undefined;
+  pairs: readonly (readonly [Element, Block])[];
+  deps: readonly (readonly [string, unknown])[];
+}
+
+// Keep the element identities used by blockOf, but give each read its own mutable containers.
+function copyBlock(block: Block): Block {
+  const copy = { ...block, props: { ...block.props }, children: block.children.slice() };
+  if (block.bound) copy.bound = { ...block.bound };
+  if (block.unbound) copy.unbound = { ...block.unbound };
+  if (block.unsafe) copy.unsafe = { ...block.unsafe };
+  if (block.written) copy.written = block.written.slice();
+  return copy;
+}
+
+// A shallow copy cannot isolate object-valued literals between reads.
+function hasObjectValue(record: Record<string, unknown>): boolean {
+  return Object.values(record).some((value) => value !== null && typeof value === "object");
+}
+
+function readPath(data: Data, path: string): unknown {
+  try {
+    return get(data, path);
+  } catch {
+    // A throwing getter makes the path unreadable.
+    return undefined;
+  }
+}
 
 /** Reads every `::name{attrs}` fence of a Comark source as a block, nested ones included. */
 export function comark(): ComarkAdapter {
   // Made on the first read, so `from` and `write` build no parser.
   let whole: ComarkParseFn | undefined;
   let streamed: ComarkParseFn | undefined;
+  const reusableByDoc = new WeakMap<object, number>();
+  let streamCache: (CachedTopNode | undefined)[] = [];
   const parseWhole = (): ComarkParseFn =>
-    (whole ??= createMarkdownParser({ ...PARSER, autoClose: false }));
+    (whole ??= createMarkdownParser({
+      ...PARSER,
+      autoClose: false,
+      plugins: [createNoteBindings()],
+    }));
+  const parseStreamed = (): ComarkParseFn =>
+    (streamed ??= createSerializedMarkdownParser({
+      ...PARSER,
+      plugins: [createNoteBindings(reusableByDoc)],
+    }));
 
   return {
     name: "comark",
@@ -105,17 +167,60 @@ export function comark(): ComarkAdapter {
       // A finished file is read as written. Only a block a model is still writing gets Comark's
       // auto-close, which also ends the half-typed bold or link at its tail.
       const document = partial
-        ? await (streamed ??= createSerializedMarkdownParser(PARSER))(source, { streaming: true })
+        ? await parseStreamed()(source, { streaming: true })
         : await parseWhole()(source);
+      const reusable = partial ? (reusableByDoc.get(document) ?? 0) : 0;
       const { nodes } = document;
+      const mergedData: Data = { frontmatter: document.frontmatter, meta: document.meta, ...data };
       const blocks: Block[] = [];
-      register(
-        nodes,
-        { frontmatter: document.frontmatter, meta: document.meta, ...data },
-        file,
-        blocks,
-      );
-      if (partial) markOpen(nodes, closers(autoCloseMarkdown(source)) - closers(source));
+      if (partial) {
+        const closing = closers(autoCloseMarkdown(source)) - closers(source);
+        // Never cache the trailing node when fences are still open so `markOpen` never mutates a cached block.
+        const cacheLimit = closing > 0 ? Math.max(0, nodes.length - 1) : nodes.length;
+        const reuseLimit = Math.min(reusable, cacheLimit);
+        const nextCache: (CachedTopNode | undefined)[] = [];
+        for (let i = 0; i < nodes.length; i++) {
+          const node = nodes[i]!;
+          const prev = i < reuseLimit ? streamCache[i] : undefined;
+          if (
+            prev &&
+            prev.node === node &&
+            prev.file === file &&
+            prev.pairs.every(([, b]) => richProps(schemas, b.name).length === 0) &&
+            prev.deps.every(([path, expected]) => Object.is(readPath(mergedData, path), expected))
+          ) {
+            for (const [el, blk] of prev.pairs) {
+              const block = copyBlock(blk);
+              registerBlock(el, block);
+              blocks.push(block);
+            }
+            nextCache[i] = prev;
+            continue;
+          }
+          if (i < cacheLimit) {
+            const pairs: [Element, Block][] = [];
+            const deps: [string, unknown][] = [];
+            registerNode(node, mergedData, file, blocks, pairs, deps);
+            if (
+              pairs.every(
+                ([, b]) =>
+                  richProps(schemas, b.name).length === 0 &&
+                  !hasObjectValue(b.props) &&
+                  (!b.unsafe || !hasObjectValue(b.unsafe)),
+              )
+            ) {
+              for (const pair of pairs) pair[1] = copyBlock(pair[1]);
+              nextCache[i] = { node, file, pairs, deps };
+            }
+          } else {
+            registerNode(node, mergedData, file, blocks);
+          }
+        }
+        streamCache = nextCache;
+        if (closing > 0) markOpen(nodes, closing);
+      } else {
+        register(nodes, mergedData, file, blocks);
+      }
       if (page) {
         blocks.unshift({
           name: page.name,
@@ -143,7 +248,7 @@ export function comark(): ComarkAdapter {
       return stringify([blockNode(block)]);
     },
     from(node, options) {
-      register([node], options?.data ?? {});
+      registerNode(node, options?.data ?? {});
       const block = blockOf(node);
       if (!block) throw new TypeError(`comark().from() takes a component node, not <${node[0]}>.`);
       return block;
@@ -154,25 +259,45 @@ export function comark(): ComarkAdapter {
 // Every component element gets its block, read against `data`. A highlighted code block, raw HTML
 // and a mark hold no component, so the walk stops there.
 function register(nodes: readonly Node[], data: Data, file?: string, blocks?: Block[]): void {
-  for (const node of nodes) {
-    if (!isElement(node) || node[1].$?.html) continue;
-    const kind = typeOf(node);
-    if (kind === "code" || kind === "inlineCode") continue;
-    if (isComponent(node)) {
-      const block = componentBlock(node, data, file);
-      registerBlock(node, block);
-      blocks?.push(block);
-    }
-    register(childrenOf(node), data, file, blocks);
+  for (let i = 0; i < nodes.length; i++) {
+    registerNode(nodes[i]!, data, file, blocks);
+  }
+}
+
+function registerNode(
+  node: Node,
+  data: Data,
+  file?: string,
+  blocks?: Block[],
+  pairs?: [Element, Block][],
+  deps?: [string, unknown][],
+): void {
+  if (!isElement(node) || node[1].$?.html) return;
+  const kind = typeOf(node);
+  if (kind === "code" || kind === "inlineCode") return;
+  if (isComponent(node)) {
+    const block = componentBlock(node, data, file, deps);
+    registerBlock(node, block);
+    blocks?.push(block);
+    pairs?.push([node, block]);
+  }
+  for (let i = 2; i < node.length; i++) {
+    registerNode(childAt(node, i), data, file, blocks, pairs, deps);
   }
 }
 
 // A `span` (`[text]{.class}`) and a task checkbox are no component, nor is an alert.
 function isComponent(node: Element): boolean {
-  return typeOf(node) === "block" && !["blockquote", "span", "input"].includes(node[0]);
+  const tag = node[0];
+  return tag !== "blockquote" && tag !== "span" && tag !== "input" && typeOf(node) === "block";
 }
 
-function componentBlock(node: Element, data: Data, file?: string): Block {
+function componentBlock(
+  node: Element,
+  data: Data,
+  file?: string,
+  deps?: [string, unknown][],
+): Block {
   const [tag, attrs] = node;
   const props: Record<string, unknown> = {};
   const unbound: Record<string, string> = {};
@@ -185,7 +310,7 @@ function componentBlock(node: Element, data: Data, file?: string): Block {
       continue;
     }
     const name = key.slice(1);
-    const { value: read, literal } = readBinding(value, data);
+    const { value: read, literal } = readBinding(value, data, deps);
     if (read === undefined) own(unbound, name, value);
     else if (unsafe(tag, name, read)) own(unsafeMap, name, read);
     else {
@@ -199,14 +324,14 @@ function componentBlock(node: Element, data: Data, file?: string): Block {
     if (Object.hasOwn(attrs, key)) continue;
     if (!key.startsWith(":")) own(unsafeMap, key, value);
     else if (typeof value === "string")
-      own(unsafeMap, key.slice(1), readBinding(value, data).value ?? value);
+      own(unsafeMap, key.slice(1), readBinding(value, data, deps).value ?? value);
   }
   const hasUnbound = Object.keys(unbound).length > 0;
   const hasUnsafe = Object.keys(unsafeMap).length > 0;
   return {
     name: tag,
     props,
-    children: childrenOf(node).slice(),
+    children: sliceChildren(node),
     ...(file !== undefined && { file }),
     ...(hasUnbound && { unbound }),
     ...(hasUnsafe && { unsafe: unsafeMap }),
@@ -223,7 +348,11 @@ function componentBlock(node: Element, data: Data, file?: string): Block {
 // Auto-close appends one closer per open fence, and the open fences are the outermost blocks on
 // the way down to the last node.
 function markOpen(nodes: readonly Node[], closing: number): void {
-  for (let node = nodes.at(-1); node !== undefined && closing > 0; node = childrenOf(node).at(-1)) {
+  for (
+    let node: Node | undefined = nodes.at(-1);
+    node !== undefined && closing > 0;
+    node = isElement(node) && node.length > 2 ? childAt(node, node.length - 1) : undefined
+  ) {
     const block = blockOf(node);
     if (!block) continue;
     block.open = true;
@@ -234,7 +363,11 @@ function markOpen(nodes: readonly Node[], closing: number): void {
 // The fence closers at the end of a source: lines of colons alone, blank lines aside.
 function closers(source: string): number {
   let count = 0;
-  for (const line of source.trimEnd().split("\n").reverse()) {
+  let end = source.length;
+  while (end > 0) {
+    const prev = source.lastIndexOf("\n", end - 1);
+    const line = source.slice(prev + 1, end);
+    end = prev;
     if (CLOSER_LINE.test(line)) count++;
     else if (line.trim() !== "") break;
   }
@@ -252,17 +385,18 @@ function own<V>(record: Record<string, V>, key: string, value: V): void {
 }
 
 // `:count="3"` is the number and a bare `featured` arrives as `:featured="true"`.
-function readBinding(value: string, data: Data): { value: unknown; literal: boolean } {
+function readBinding(
+  value: string,
+  data: Data,
+  deps?: [string, unknown][],
+): { value: unknown; literal: boolean } {
   const parsed = tryJson(value);
   if (parsed !== undefined) return { value: parsed, literal: true };
   // Not JSON: the binding is a path into the page's data, such as `frontmatter.title`, which
   // Comark's renderers look up the same way.
-  try {
-    return { value: get(data, value), literal: false };
-  } catch {
-    // A throwing getter makes the path unreadable.
-    return { value: undefined, literal: false };
-  }
+  const resolved = readPath(data, value);
+  deps?.push([value, resolved]);
+  return { value: resolved, literal: false };
 }
 
 // Comark's renderers leave out a bound value that is unsafe where it lands, such as a `javascript:`
@@ -273,11 +407,7 @@ function unsafe(tag: string, name: string, value: unknown): boolean {
   try {
     const bound = { [`:${name}`]: typeof value === "string" ? JSON.stringify(value) : value };
     return !Object.hasOwn(
-      resolveAttributes(
-        bound,
-        { frontmatter: {}, meta: {}, data: {}, props: {} },
-        { parseJson: true, tag },
-      ),
+      resolveAttributes(bound, EMPTY_RENDER_DATA, { parseJson: true, tag }),
       name,
     );
   } catch {

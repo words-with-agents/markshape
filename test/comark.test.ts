@@ -1,4 +1,5 @@
 import { expect, test } from "vite-plus/test";
+import { tryJson } from "../src/attrs.ts";
 import { comark, typeOf, type Element } from "../src/comark.ts";
 import * as m from "../src/index.ts";
 import { blockOf } from "../src/nodes.ts";
@@ -101,6 +102,38 @@ test("streaming partial reads mark open fences and match fresh parses across inc
     for (const block of got) freeze(block.children);
     expect(got[0]?.open).toBe(cut < full.length ? true : undefined);
   }
+});
+
+test("streaming partial reads refresh cached prefix blocks when data or file changes", async () => {
+  const doc = '::trail-card{:title="frontmatter.title" :stars="4"}\nFirst.\n::\n\nNext.\n\nLast';
+  const inc = comark();
+  const options = { partial: true, file: "a.md", data: { frontmatter: { title: "Alpha" } } };
+  const [first] = await inc.read(doc, options);
+  first!.props.title = "Edited";
+  first!.children.length = 0;
+  const [next] = await inc.read(doc + " a", options);
+  expect(next!.props).toEqual({ title: "Alpha", stars: 4 });
+  expect(next!.children).toHaveLength(1);
+
+  options.data.frontmatter.title = "Beta";
+  const [changed] = await inc.read(doc + " ab", options);
+  expect(changed!.props.title).toBe("Beta");
+
+  options.file = "b.md";
+  const [moved] = await inc.read(doc + " abc", options);
+  expect(moved!.file).toBe("b.md");
+});
+
+test("tryJson matches JSON.parse on literals, whitespace, and non-JSON paths", () => {
+  expect(tryJson("true")).toBe(true);
+  expect(tryJson(" false \n")).toBe(false);
+  expect(tryJson("\tnull")).toBeNull();
+  expect(tryJson("42")).toBe(42);
+  expect(tryJson('{"a":1}')).toEqual({ a: 1 });
+  expect(tryJson("frontmatter.title")).toBeUndefined();
+  expect(tryJson("trueish")).toBeUndefined();
+  expect(tryJson("\u00a0true")).toBeUndefined();
+  expect(tryJson("   ")).toBeUndefined();
 });
 
 test("whole-file read returns page block first with frontmatter, rich props, and shared nested block nodes", async () => {

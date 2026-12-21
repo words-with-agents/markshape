@@ -19,6 +19,29 @@ export function defined(attrs: Record<string, unknown>): Record<string, unknown>
 
 /** Parses JSON, returning `undefined` on syntax errors (valid JSON never parses to `undefined`). */
 export function tryJson(text: string): unknown {
+  if (text === "true") return true;
+  if (text === "false") return false;
+  if (text === "null") return null;
+  let i = 0;
+  while (i < text.length) {
+    const c = text.charCodeAt(i);
+    if (c !== 32 && c !== 9 && c !== 10 && c !== 13) break;
+    i++;
+  }
+  if (i === text.length) return undefined;
+  const first = text.charCodeAt(i);
+  if (
+    first !== 123 && // {
+    first !== 91 && // [
+    first !== 34 && // "
+    first !== 45 && // -
+    (first < 48 || first > 57) && // 0-9
+    !(first === 116 && text.startsWith("true", i)) &&
+    !(first === 102 && text.startsWith("false", i)) &&
+    !(first === 110 && text.startsWith("null", i))
+  ) {
+    return undefined;
+  }
   try {
     return JSON.parse(text);
   } catch {
