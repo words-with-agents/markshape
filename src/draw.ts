@@ -2,9 +2,13 @@
 // it into its own elements, so the tags, the table layout and the URL rule are written once.
 import { alertOf, childrenOf, codeOf, componentOf, typeOf } from "./nodes.ts";
 import { rawHtml } from "./stringify.ts";
-import type { Element, Nodes } from "./types.ts";
+import type { Element, Nodes, RichText } from "./types.ts";
 
 export { own } from "./attrs.ts";
+
+export type ComponentProps<T> = {
+  [K in keyof T as [NonNullable<T[K]>] extends [RichText] ? never : K]: T[K];
+};
 
 interface Tag {
   tag: string;

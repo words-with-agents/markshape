@@ -1,32 +1,13 @@
 // The types of SPEC.md: Comark's tree as the node model, and what adapters and the core pass around.
 // Types only, so the core depends on no Markdown parser and no framework.
+import type { kinds, titles } from "./vocabulary.ts";
 import type { BlockSchema } from "./model.ts";
 
 /**
  * The kind a node is read as. The tree has no `type` field: `typeOf` in `nodes.ts` gives the kind
  * from the tag, such as `heading` for `h2` and `block` for a component.
  */
-export type NodeType =
-  | "heading"
-  | "paragraph"
-  | "list"
-  | "item"
-  | "table"
-  | "row"
-  | "cell"
-  | "code"
-  | "quote"
-  | "rule"
-  | "html"
-  | "block"
-  | "text"
-  | "strong"
-  | "emphasis"
-  | "delete"
-  | "inlineCode"
-  | "link"
-  | "image"
-  | "break";
+export type NodeType = (typeof kinds)[keyof typeof kinds] | "html" | "block" | "text";
 
 /**
  * The attributes of an element, as Comark holds them. `$` is Comark's own note (`html`, `block`)
@@ -98,28 +79,7 @@ export interface Adapter {
   write(block: Block): string;
 }
 
-export type IssueCode =
-  | "prop-missing"
-  | "prop-invalid"
-  | "prop-unknown"
-  | "prop-unbound"
-  | "prop-unsafe"
-  | "prop-literal"
-  | "fragment-missing"
-  | "fragment-invalid"
-  | "content-unexpected"
-  | "block-unknown"
-  | "entry-separator"
-  | "too-short"
-  | "too-long"
-  | "too-many-words"
-  | "not-integer"
-  | "too-small"
-  | "too-large"
-  | "regex"
-  | "url"
-  | "check"
-  | "variant-unknown";
+export type IssueCode = keyof typeof titles;
 
 export interface Issue {
   code: IssueCode;

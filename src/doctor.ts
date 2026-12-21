@@ -10,6 +10,7 @@ import {
 import { check, loadConfig, readConfig } from "./check.ts";
 import type { Config } from "./config.ts";
 import type { Report } from "./schema.ts";
+import { titles } from "./vocabulary.ts";
 import type { IssueCode } from "./types.ts";
 
 export interface DoctorOptions {
@@ -17,32 +18,6 @@ export interface DoctorOptions {
   include?: string;
   exclude?: readonly string[];
 }
-
-// A code's number is its place here, and a suppression or a baseline names it: add a new code at
-// the end, and leave a retired one where it is.
-const titles: Record<IssueCode, string> = {
-  "prop-missing": "A required prop is missing",
-  "prop-invalid": "A prop has the wrong kind of value",
-  "prop-unknown": "The schema has no such prop",
-  "prop-unbound": "A bound prop points at no value",
-  "prop-unsafe": "A prop has an unsafe value",
-  "prop-literal": "A bound prop is written as a value",
-  "fragment-missing": "A required fragment is missing",
-  "fragment-invalid": "A fragment does not fit its schema",
-  "content-unexpected": "Content fits no fragment",
-  "block-unknown": "A nested block is not one the block takes",
-  "entry-separator": "An entry has no separator",
-  "too-short": "A value is too short",
-  "too-long": "A value is too long",
-  "too-many-words": "A value has too many words",
-  "not-integer": "A number is not whole",
-  "too-small": "A number is too small",
-  "too-large": "A number is too large",
-  regex: "A value does not match its pattern",
-  url: "A value is not a usable link",
-  check: "A check of the schema failed",
-  "variant-unknown": "A prop matches no variant",
-};
 
 // SAFETY: the keys of `titles` are exactly the issue codes.
 const rules = (Object.keys(titles) as IssueCode[]).map((issue, index) => ({

@@ -1,3 +1,5 @@
+// Markdown from Comark's tree. The core's `write` and both adapters' `write` end here, so what it
+// prints has to read back as the same tree in Comark and in CommonMark with GFM.
 import { isRecord } from "./attrs.ts";
 import {
   alertOf,
@@ -9,28 +11,36 @@ import {
   deepText,
   inlineOf,
   isInline,
+  isElement,
+  mapFlow,
   rowsOf,
   slotOf,
   typeOf,
 } from "./nodes.ts";
 import type { Element, Node, Nodes } from "./types.ts";
 
+/** Markdown for `nodes`. Inline nodes side by side make one paragraph. */
 export function stringify(nodes: Nodes): string {
   return flow(nodes, { depth: 0, plain: false });
 }
 
+/**
+ * Markdown for a file no Comark parser reads, which is what `markshape/markdown` writes: a `{`, a
+ * footnote and the marker of a GitHub alert stay as they are, and a heading gets its ` {#id}` back.
+ */
 export function stringifyPlain(nodes: Nodes): string {
   return flow(nodes, { depth: 0, plain: true });
 }
 
 interface Scope {
+  /** The fences around the nodes: a fence inside another needs one more colon. */
   depth: number;
+  /** Set for plain Markdown, where Comark's own syntax is ordinary text. */
   plain: boolean;
+  /** Set inside a table cell, where a `|` ends the cell even in a code span. */
   cell?: boolean;
 }
 
-const ALERT = /^\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\](?=\n|$)/i;
-const ALERT_KINDS = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
 const ALIGN = /text-align:\s*(left|right|center)/;
 const ALIGN_RULE: Record<string, string> = { left: ":--", right: "--:", center: ":-:" };
 const VOID = new Set(["br", "hr", "img", "input", "meta", "link", "source", "wbr"]);
@@ -42,40 +52,30 @@ const HTML_ENTITIES: Record<string, string> = {
 };
 
 function flow(nodes: Nodes, scope: Scope): string {
-  const chunks: string[] = [];
-  let run: Node[] = [];
   let bullet = "";
-  const flush = (): void => {
-    if (run.length === 0) return;
-    chunks.push(
-      ...(run.every((node) => typeOf(node) === "html")
-        ? run.map(htmlSource)
-        : [inline(run, scope)]),
-    );
-    run = [];
-  };
-  for (const node of nodes) {
-    if (isInline(node)) {
-      run.push(node);
-      continue;
-    }
-    flush();
-    const type = typeOf(node);
-    // Two lists in a row with the same marker read back as one list.
-    bullet =
-      type === "list" || type === "item"
-        ? node[0] === "ol"
-          ? bullet === "."
-            ? ")"
-            : "."
-          : bullet === "-"
-            ? "*"
-            : "-"
-        : "";
-    chunks.push(block(node, scope, bullet));
-  }
-  flush();
-  return chunks.join("\n\n");
+  return mapFlow(
+    nodes,
+    (node) => {
+      // Two lists in a row with the same marker read back as one list.
+      const type = typeOf(node);
+      bullet = type === "list" || type === "item" ? marker(node, bullet) : "";
+      return block(node, scope, bullet);
+    },
+    (run) =>
+      // `html` is both a block and a tag inside a sentence; next to text it is the second.
+      run.every((node) => typeOf(node) === "html") ? run.map(htmlSource) : [inline(run, scope)],
+  ).join("\n\n");
+}
+
+// The first line of a GitHub alert, as `escape` leaves it. Comark reads the marker as the quote's
+// kind and drops it from the text, so only a plain file keeps it unescaped.
+const ALERT = /^\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\](?=\n|$)/i;
+
+const ALERT_KINDS = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
+
+function marker(node: Node, previous: string): string {
+  if (node[0] === "ol") return previous === "." ? ")" : ".";
+  return previous === "-" ? "*" : "-";
 }
 
 function quoted(lines: string): string {
@@ -86,18 +86,21 @@ function quoted(lines: string): string {
 }
 
 function block(node: Node, scope: Scope, bullet: string): string {
-  if (typeof node === "string") return inline([node], scope);
+  if (!isElement(node)) return inline([node], scope);
   const children = childrenOf(node);
   switch (typeOf(node)) {
     case "heading": {
+      // A closing run of `#` is dropped by a parser unless it is escaped.
       const text = inline(children, scope, false).replace(/\n/g, " ").replace(/#+$/, "\\$&");
+      // Comark reads the attributes of a heading; a plain file only knows `{#id}`.
       const id = scope.plain ? string(node[1].id) : "";
       const attrs = scope.plain ? "" : mark(node, scope, [], true);
-      return `${"#".repeat(Number(node[0]?.slice(1)))} ${text}${id && ` {#${id}}`}${attrs}`.trimEnd();
+      return `${"#".repeat(Number(node[0].slice(1)))} ${text}${id && ` {#${id}}`}${attrs}`.trimEnd();
     }
     case "paragraph":
       return inline(children, scope);
     case "list": {
+      // Comark gives `start` as a string.
       const start = Number(node[1].start ?? 1);
       return children.map((child, index) => item(child, scope, bullet, start + index)).join("\n");
     }
@@ -108,8 +111,7 @@ function block(node: Node, scope: Scope, bullet: string): string {
     case "row":
       return table([node], scope);
     case "code": {
-      // SAFETY: `typeOf` gives `code` to an element only.
-      const { lang, meta, value } = codeOf(node as Element);
+      const { lang, meta, value } = codeOf(node);
       const fence = "`".repeat(Math.max(3, longestBacktickRun(value) + 1));
       return `${fence}${[lang, meta].filter(Boolean).join(" ")}\n${value}\n${fence}`;
     }
@@ -118,33 +120,10 @@ function block(node: Node, scope: Scope, bullet: string): string {
       return quoted(scope.plain ? body.replace(ALERT, "[!$1]") : body);
     }
     case "rule":
-      // Not `---`: at the top of a fence or file that opens YAML props.
+      // Not `---`: at the top of a fence or of a file that opens YAML props.
       return "***";
-    case "block": {
-      // SAFETY: `typeOf` gives `block` to an element only.
-      const element = node as Element;
-      const kind = (alertOf(element) ?? (scope.plain ? element[0] : "")).toUpperCase();
-      if (alertOf(element) !== undefined || ALERT_KINDS.has(kind)) {
-        return quoted(`[!${kind}]\n${flow(children, scope)}`.trimEnd());
-      }
-      const [inlineProps, yamlProps] = attributes(element, true);
-      if (children.length > 0 && children.every(isInline) && yamlProps === "") {
-        return inline([node], scope);
-      }
-      const colons = ":".repeat(scope.depth + 2);
-      const within = { ...scope, depth: scope.depth + 1 };
-      let end = children.length;
-      while (slotOf(children[end - 1]) !== undefined) end--;
-      const body = [
-        flow(children.slice(0, end), within),
-        ...children
-          .slice(end)
-          .map((slot) => `#${slotOf(slot)}\n${flow(childrenOf(slot), within)}`.trimEnd()),
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-      return `${colons}${element[0]}${inlineProps}\n${yamlProps}${body && `${body}\n`}${colons}`;
-    }
+    case "block":
+      return component(node, scope);
     case "cell":
       return cellText(node, scope);
     default:
@@ -152,9 +131,38 @@ function block(node: Node, scope: Scope, bullet: string): string {
   }
 }
 
+function component(node: Element, scope: Scope): string {
+  const children = childrenOf(node);
+  // A `blockquote` with an `as` is how Comark reads `> [!NOTE]`; a plain file also gives a block
+  // named after a kind that form.
+  const kind = (alertOf(node) ?? (scope.plain ? node[0] : "")).toUpperCase();
+  if (alertOf(node) !== undefined || ALERT_KINDS.has(kind)) {
+    return quoted(`[!${kind}]\n${flow(children, scope)}`.trimEnd());
+  }
+  const [inlineProps, yamlProps] = attributes(node, true);
+  // `:badge[x]` alone reads as the component with its text; a fence would add a paragraph.
+  if (!yamlProps && children.length && children.every(isInline)) return inline([node], scope);
+  const colons = ":".repeat(scope.depth + 2);
+  const within = { ...scope, depth: scope.depth + 1 };
+  // Comark reads `#name` up to the next one or the end of the fence, so only the slots that
+  // close a fence are written that way. One with content after it stays a `template` fence.
+  let end = children.length;
+  while (slotOf(children[end - 1]) !== undefined) end--;
+  const body = [
+    flow(children.slice(0, end), within),
+    ...children
+      .slice(end)
+      .map((slot) => `#${slotOf(slot)}\n${flow(childrenOf(slot), within)}`.trimEnd()),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return `${colons}${node[0]}${inlineProps}\n${yamlProps}${body && `${body}\n`}${colons}`;
+}
+
 function item(node: Node, scope: Scope, bullet: string, number: number): string {
   const mark = bullet === "-" || bullet === "*" ? bullet : `${number}${bullet}`;
   const checked = checkedOf(node);
+  // A task's checkbox is written as `[x] `, so its paragraph is rebuilt without it.
   const task = checked === undefined ? "" : checked ? "[x] " : "[ ] ";
   const children =
     checked === undefined
@@ -202,6 +210,7 @@ function cellText(cell: Node, scope: Scope): string {
   return text.replace(/\n/g, " ");
 }
 
+// `lineStart` is false where the text follows a marker on its line, such as a heading's `#`.
 function inline(nodes: Nodes, scope: Scope, lineStart = true, parent?: Node): string {
   let out = "";
   for (let i = 0; i < nodes.length; i++) {
@@ -232,10 +241,13 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
     }
     case "inlineCode": {
       const value = cellBars(deepText(children), scope);
+      // The shortest run the value does not hold. Comark takes a line that starts with three
+      // backticks for a code block, so one more than the longest run is one too many.
       const runs = new Set(value.match(/`+/g)?.map((run) => run.length));
       let length = 1;
       while (runs.has(length)) length++;
       const fence = "`".repeat(length);
+      // A parser strips one space on each side, which lets a value start or end with a backtick.
       const pad = /^`|`$|^ .* $/s.test(value) && value.trim() !== "" ? " " : "";
       return `${fence}${pad}${value}${pad}${fence}${mark(node, scope, [])}`;
     }
@@ -262,10 +274,14 @@ function phrase(node: Node, scope: Scope, atStart: boolean, parent?: Node, next?
   }
 }
 
+// Raw HTML as it was written: a source kept whole, or an element put back as its tag. A comment
+// that is no HTML source is `<!-- … -->`. This is what a page shows; `htmlSource` is what a file gets.
 export function rawHtml(node: Node): string {
   return html(node, (value) => value);
 }
 
+// The same for a file: the text and the attribute values of an element were unescaped when read,
+// so they are escaped again, and `&lt;script&gt;` does not come back as a live `<script>`.
 function htmlSource(node: Node): string {
   return html(node, (value) => value.replace(/[&<>"]/g, (ch) => HTML_ENTITIES[ch] ?? ch));
 }
@@ -284,11 +300,14 @@ function html(node: Node, escapeValue: (value: string) => string): string {
   return `<${node[0]}${attrs}>${inner}</${node[0]}>`;
 }
 
+// `** a**` is not bold, so the spaces move outside the marks.
 function wrap(delim: string, content: string, attrs = ""): string {
   const [, lead = "", core = "", trail = ""] = /^(\s*)(.*?)(\s*)$/s.exec(content) ?? [];
   return core ? `${lead}${delim}${core}${delim}${attrs}${trail}` : content;
 }
 
+// Comark's `{#id .class key="value"}` after a heading, a mark, a link or an image. What the syntax
+// of the element itself gives is left out; a plain file has no such syntax.
 function mark(
   node: Exclude<Node, string>,
   scope: Scope,

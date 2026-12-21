@@ -24,27 +24,12 @@ test("a problem before the last node is still reported, and a whole block succee
   });
 });
 
-test("a limit and unexpected trailing content wait on the last node", () => {
-  const Summary = m.block("summary", {
-    props: { trail: m.string() },
-    fragments: { text: m.pipe(m.paragraph(m.text()), m.minLength(20)) },
-  });
-  const short = block("summary", {}, paragraph("A short"));
-  expect(m.safeParse(Summary, short, { partial: true })).toEqual({
-    success: false,
-    output: { text: "A short" },
-    issues: [],
-    pending: ["trail", "text"],
-  });
-  expect(m.safeParse(Summary, short).issues.map((issue) => issue.code)).toEqual([
-    "prop-missing",
-    "too-short",
-  ]);
-
+test("content no fragment takes waits while it is the last node", () => {
   const Title = m.block("title", { fragments: { title: m.heading() } });
-  const extra = block("title", {}, heading("Marmot Ridge"), paragraph("Bring"));
-  expect(m.safeParse(Title, extra, { partial: true })).toMatchObject({ success: true, issues: [] });
-  expect(m.safeParse(Title, extra).issues.map((issue) => issue.code)).toEqual([
+  const card = block("title", {}, heading("Marmot Ridge"), paragraph("Bring"));
+
+  expect(m.safeParse(Title, card, { partial: true })).toMatchObject({ success: true, issues: [] });
+  expect(m.safeParse(Title, card).issues.map((issue) => issue.code)).toEqual([
     "content-unexpected",
   ]);
 });

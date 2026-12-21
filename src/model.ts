@@ -326,10 +326,14 @@ export function nestedOf(atom: AtomView): readonly BlockSchema[] {
   return atom.schemas ?? (schema ? [schema] : []);
 }
 
-export function sectionDepth(schema: BlockSchema): number | undefined {
+export function sectionHeading(schema: BlockSchema): AtomView | undefined {
   return Object.values(schema.fragments)
     .map(view)
-    .find((atom) => atom.type === "heading")?.depth;
+    .find((atom) => atom.type === "heading");
+}
+
+export function sectionDepth(schema: BlockSchema): number | undefined {
+  return sectionHeading(schema)?.depth;
 }
 
 // Sections run to the end of their block and slots to the end of their fence, so both follow the rest.

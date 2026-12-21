@@ -57,8 +57,7 @@ const NAME = /^[A-Za-z_]\w*$/;
 const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" } satisfies Record<string, string>;
 
 /** Required before optional, and fragments before props in each half. */
-function paramsOf(schema: BlockSchema): Field[] {
-  const fields = fieldsOf(schema);
+function paramsOf(schema: BlockSchema, fields = fieldsOf(schema)): Field[] {
   const rank = (f: Field) => (f.required ? 0 : 2) + (f.fragment ? 0 : 1);
   return fields.toSorted((a, b) => rank(a) - rank(b));
 }
@@ -93,8 +92,9 @@ export function toLibrarySpec(
     spec.schema.properties[name] = { $ref: `#/$defs/${name}` };
   };
   for (const [name, schema] of library) {
-    const { description, props } = describe(schema);
-    const params = paramsOf(schema);
+    const fields = fieldsOf(schema);
+    const { description, props } = describe(schema, fields);
+    const params = paramsOf(schema, fields);
     add(name, description, {
       ...props,
       properties: Object.fromEntries(

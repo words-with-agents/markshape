@@ -3,7 +3,7 @@
 import { defineComponent, h } from "vue";
 import type { Component, DefineSetupFnComponent, PropType, VNodeChild } from "vue";
 import { own } from "./attrs.ts";
-import { draw, type Drawn } from "./draw.ts";
+import { draw, type ComponentProps, type Drawn } from "./draw.ts";
 import { shapesOf, view, type AtomView, type BlockSchema, type InferOutput } from "./model.ts";
 import { isStandardSchema, jsonSchemaOf } from "./standard.ts";
 import type { Nodes as NodeList, RichText } from "./types.ts";
@@ -11,9 +11,7 @@ import type { Nodes as NodeList, RichText } from "./types.ts";
 export type { Node, RichText } from "./types.ts";
 export type Nodes = NodeList;
 
-export type Props<T> = {
-  [K in keyof T as [NonNullable<T[K]>] extends [RichText] ? never : K]: T[K];
-};
+export type Props<T> = ComponentProps<T>;
 
 type Keys<T> = T extends unknown ? keyof T : never;
 type Value<T, K> = T extends unknown ? (K extends keyof T ? T[K] : undefined) : never;

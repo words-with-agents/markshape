@@ -150,9 +150,12 @@ export function fieldsOf(schema: BlockSchema): Field[] {
   ];
 }
 
-export function describe(schema: BlockSchema): { description?: string; props: JsonSchema } {
+export function describe(
+  schema: BlockSchema,
+  all = fieldsOf(schema),
+): { description?: string; props: JsonSchema } {
   const { description, ...meta } = metaOf(schema);
-  const fields = fieldsOf(schema).filter((f) => !f.slot);
+  const fields = all.filter((f) => !f.slot);
   return {
     ...(description !== undefined && { description }),
     props: {

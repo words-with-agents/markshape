@@ -65,9 +65,11 @@ export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
       const schemas = page ? [page, ...(opts?.blocks ?? [])] : opts?.blocks;
       const fm = FRONT_MATTER.exec(source);
       const body = fm ? source.slice(fm[0].length) : source;
+      // Lines count from the top of the file, front matter included.
       const offset = fm ? fm[0].split("\n").length - 1 : 0;
       const children = fromMdast(parseMdast(body), { offset });
       const yaml: unknown = fm?.[1] ? parse(fm[1]) : undefined;
+      // Front matter that is a list or one value names no prop.
       const props = isRecord(yaml) ? yaml : {};
       for (const key of richProps(schemas, name)) {
         const value = props[key];
@@ -95,6 +97,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
   const defs = new Map<string, Definition>();
   const collect = (parent: Parent): void => {
     for (const child of parent.children) {
+      // The first definition of a label wins, as in CommonMark.
       if (child.type === "definition" && !defs.has(child.identifier)) {
         defs.set(child.identifier, child);
       }
@@ -121,6 +124,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
       if (simple) return [el(node, simple, {}, ...kids())];
 
       switch (node.type) {
+        // The ` {#id}` that VitePress and others end a heading with is its anchor, not its text.
         case "heading": {
           const inline = kids();
           const last = inline.at(-1);
@@ -190,6 +194,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
             ),
           ];
         }
+        // mdast splits the info string at the first space; Comark also ends the language at a `{`.
         case "code": {
           const [, lang, brace = ""] = /^([^{]*)(\{.*)?$/s.exec(node.lang ?? "") ?? [];
           const meta = [brace, node.meta].filter(Boolean).join(" ");
@@ -202,6 +207,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
             ),
           ];
         }
+        // `> [!NOTE]` opens a GitHub alert: the quote is named by its kind, without the marker line.
         case "blockquote": {
           const blocks = kids();
           const [p, ...rest] = blocks;
@@ -243,6 +249,7 @@ export function fromMdast(tree: Parent, options?: { offset?: number }): Node[] {
             ),
           ];
         }
+        // Comark reads no footnotes, so a note stays in the text as it was written.
         case "footnoteReference":
           return [`[^${node.label ?? node.identifier}]`];
         case "footnoteDefinition": {

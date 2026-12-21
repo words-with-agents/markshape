@@ -16,6 +16,7 @@ type Trail = m.InferOutput<typeof TrailCard>;
 type Kept = Omit<Trail, "body">;
 
 test("each renderer moves the rich text fragment to its slot or children and keeps rich text props", () => {
+  expectTypeOf<VueProps<m.InferOutput<typeof TrailCard>>>().not.toHaveProperty("body");
   expectTypeOf<VueProps<Trail>>().toEqualTypeOf<Kept>();
   expectTypeOf<Omit<ReactProps<Trail>, "children">>().toEqualTypeOf<Kept>();
   expectTypeOf<ReactProps<Trail>["children"]>().toEqualTypeOf<ReactNode>();

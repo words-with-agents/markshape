@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // Samples of the docs site and README, run against the built package.
 import { createMarkdownParser, type ElementNode as ComarkElement } from "comark";
 import * as m from "markshape";
@@ -455,35 +456,17 @@ test("prop and fragment variants and implicit bodies", async () => {
 
 test("prompt instructions and example validation", () => {
   const blocks = [TrailCard, Notice];
-  expect(m.prompt(blocks, { only: ["trail-card"] })).toBe(
-    [
-      "### `::trail-card`",
-      "Trail name, then one stat per line as Label: value.",
-      'Props: `href` (optional URL), `variant` (`"plain"` | `"outline"`, default `"plain"`).',
-      "Fragments, in this order: heading (`title`), 1 to 4 bullet items as `Label: value` (`stats`), optional body (`body`).",
-      "```md",
-      '::trail-card{href="/routes/marmot-ridge" variant="outline"}',
-      "## Marmot Ridge",
-      "",
-      "- Distance: **8** km",
-      "::",
-      "```",
-    ].join("\n"),
+  const page = readFileSync(new URL("../docs/content/guide/prompt.md", import.meta.url), "utf8");
+  const excerpts = Array.from(
+    page.matchAll(/^````txt \[Output excerpt\]\n([\s\S]*?)\n````$/gm),
+    (match) => match[1],
   );
+  expect(excerpts).toHaveLength(2);
+  const [card, notice] = excerpts;
+  expect(m.prompt(blocks, { only: ["trail-card"] })).toBe(card);
   expect(m.prompt(blocks, { only: ["notice"] })).toBe(
     [
-      "### `::notice`",
-      'When `type` is `"closed"`:',
-      "A closed trail: the reason, then the detours.",
-      'Props: `type` (`"closed"`), `until` (text).',
-      "Fragments, in this order: paragraph (`reason`), bullet items (`detours`).",
-      "```md",
-      '::notice{type="closed" until="text"}',
-      "Text",
-      "",
-      "- Text",
-      "::",
-      "```",
+      notice,
       'When `type` is `"weather"` or `"tip"`:',
       "A weather warning or a tip: one heading.",
       'Props: `type` (`"weather"` | `"tip"`).',
@@ -522,9 +505,12 @@ test("prompt instructions and example validation", () => {
       "```",
     ].join("\n"),
   );
-  expect(
-    m.prompt(blocks, { only: ["trail-card"], adapter: markdown({ name: "trail-card" }) }),
-  ).toContain("### `trail-card`\n");
+  const file = m.prompt(blocks, {
+    only: ["trail-card"],
+    adapter: markdown({ name: "trail-card" }),
+  });
+  expect(file).toMatch(/^### `trail-card`\n/);
+  expect(file).toContain("```md\n---\nhref: /routes/marmot-ridge\nvariant: outline\n---\n");
   expect(() =>
     m.prompt([
       m.block("short", {

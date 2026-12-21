@@ -42,9 +42,10 @@ export function toCatalog(blocks: readonly BlockSchema[]): Record<string, Catalo
   const catalog: Record<string, CatalogEntry> = {};
   for (const [name, schema] of libraryOf(blocks)) {
     const example = exampleOf(schema);
-    const slots = fieldsOf(schema).filter((field) => field.slot);
+    const fields = fieldsOf(schema);
+    const slots = fields.filter((field) => field.slot);
     catalog[name] = {
-      ...describe(schema),
+      ...describe(schema, fields),
       // The body is the element's children, which json-render calls the default slot.
       slots: [
         ...slots.filter((field) => field.slot?.body).map(() => "default"),

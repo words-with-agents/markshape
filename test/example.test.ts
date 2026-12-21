@@ -159,7 +159,7 @@ test("the README and the docs paste these outputs as the bin prints them", () =>
       run({}, "routes/*.md", "skills/*/SKILL.md").stdout,
     ],
     ["npx markshape --json", run({}, "--json").stdout],
-    ["npx markshape prompt trail-card", `✔ no problems\n\n${trailCardPrompt}`],
+    ["npx markshape prompt trail-card", run({}, "prompt", "trail-card").stdout],
     ["npx markshape prompt trail-map", run({}, "prompt", "trail-map").stderr],
     ["npx markshape", inEmptyFolder()],
   ]) {

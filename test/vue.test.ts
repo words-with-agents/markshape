@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
-import { createMarkdownParser } from "comark";
+import { checkRenderer } from "./render.ts";
 import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
 import { createSSRApp, defineComponent, h } from "vue";
@@ -11,7 +11,7 @@ import { z } from "zod";
 import * as m from "../src/index.ts";
 import type { Node } from "../src/types.ts";
 import { Nodes, propsOf } from "../src/vue.ts";
-import { nodes, plain } from "./fixtures/nodes.ts";
+import { plain } from "./fixtures/nodes.ts";
 import { TrailCard as TrailCardSchema } from "./fixtures/trail-card.ts";
 
 const TrailCard = defineComponent(
@@ -23,9 +23,7 @@ const TrailCard = defineComponent(
 const render = async (of: readonly Node[]) =>
   plain(await renderToString(createSSRApp(Nodes, { of, components: { "trail-card": TrailCard } })));
 
-test.each(Object.entries(nodes))("renders %s", async (_, { of, html }) => {
-  expect(await render(of)).toBe(html);
-});
+checkRenderer(render);
 
 test("SFC compiler rejects defineProps<InferOutput> and accepts defineProps(propsOf(...))", () => {
   const fixtures = join(import.meta.dirname, "fixtures");
@@ -57,7 +55,7 @@ test("SFC compiler rejects defineProps<InferOutput> and accepts defineProps(prop
   ).toContain("props: propsOf(TrailCard),");
 });
 
-test("propsOf maps atoms, Standard Schema, variants, defaults, and escapes raw HTML", async () => {
+test("propsOf maps atoms, Standard Schema, variants and defaults", () => {
   expect(propsOf(TrailCardSchema)).toEqual({
     href: { type: String, required: false },
     variant: { type: String, required: false, default: "plain" },
@@ -94,9 +92,4 @@ test("propsOf maps atoms, Standard Schema, variants, defaults, and escapes raw H
     until: { type: String, required: false },
     title: { type: String, required: false },
   });
-
-  const { nodes: of } = await createMarkdownParser()(
-    "<div>raw</div>\n\n<!-- hidden -->\n\nHi <b>there</b>",
-  );
-  expect(await render(of)).toContain("&lt;div>raw&lt;/div>");
 });
