@@ -11,7 +11,7 @@ import {
   type InferInput,
 } from "./model.ts";
 import { isRecord } from "./attrs.ts";
-import { childrenOf, slotNode, soundNodes, tidyInline, typeOf } from "./nodes.ts";
+import { childrenOf, slotNode, soundNodes, taskItem, tidyInline } from "./nodes.ts";
 import { isStandardSchema } from "./standard.ts";
 import { stringify } from "./stringify.ts";
 import type { Adapter, Block, Element, Node } from "./types.ts";
@@ -200,25 +200,6 @@ export function fragmentNodes(atom: AtomView, value: unknown): Node[] {
     return [["pre", attrs, ["code", {}, String(propOf(record, "value"))]]];
   }
   return [["p", {}, figureNode(atom.type, value)]];
-}
-
-function taskItem(checked: boolean, blocks: Node[]): Node {
-  const box: Node = [
-    "input",
-    {
-      class: "task-list-item-checkbox",
-      type: "checkbox",
-      ":disabled": "true",
-      ...(checked && { ":checked": "true" }),
-    },
-  ];
-  const [first, ...rest] = blocks;
-  if (first === undefined || typeOf(first) !== "paragraph") {
-    return ["li", { class: "task-list-item" }, ["p", {}, box], ...blocks];
-  }
-  const [text = "", ...inline] = childrenOf(first);
-  const label = typeof text === "string" ? [` ${text}`, ...inline] : [" ", text, ...inline];
-  return ["li", { class: "task-list-item" }, ["p", {}, box, ...label], ...rest];
 }
 
 function figureNode(type: string, value: unknown): Node {
