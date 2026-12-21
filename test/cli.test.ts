@@ -39,6 +39,11 @@ describe("markshape CLI", () => {
     expect(json.status).toBe(1);
     expect((JSON.parse(json.stdout) as Report).schema).toBe(REPORT_SCHEMA);
     expect(run(fixtures, "--version").stdout).toMatch(/^\d+\.\d+\.\d+\S*\n$/);
+    for (const flags of [["--json"], ["--format", "agent"], ["--config", "markshape.config.ts"]]) {
+      const version = run(fixtures, "--version", ...flags);
+      expect(version.status, flags.join(" ")).toBe(0);
+      expect(version.stdout).toMatch(/^\d+\.\d+\.\d+\S*\n$/);
+    }
     for (const flag of ["--help", "-h"]) {
       const help = run(fixtures, flag);
       expect(help.status).toBe(0);
