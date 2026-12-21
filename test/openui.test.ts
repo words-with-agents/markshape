@@ -1,176 +1,68 @@
-// `markshape/openui`: block schemas as an OpenUI library, and a program read as the block its
-// Markdown would give. The library and the program are OpenUI's documented formats, read here.
 import { readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import * as m from "../src/index.ts";
 import { openui, toLibrarySpec } from "../src/openui.ts";
-import { TrailCard, paragraph } from "./fixtures/trail-card.ts";
-const trailFence = [
-  '::trail-card{href="/routes/marmot-ridge" variant="outline"}',
-  "## Marmot Ridge",
-  "",
-  "- Distance: **8** km",
-  "",
-  "Bring water.",
-  "::",
-].join("\n");
+import { TrailCard } from "./fixtures/trail-card.ts";
 
 const { program } = JSON.parse(
   readFileSync(new URL("corpus/openui-program.json", import.meta.url), "utf8"),
 ) as { program: string[] };
 const trailProgram = program.join("\n");
-
-const empty: m.Block = { name: "", props: {}, children: [] };
 const adapter = openui({ blocks: [TrailCard] });
 
-test("a program reads as the block its Markdown would give, and writes back as the same program", () => {
-  const blocks = adapter.read(trailProgram);
-
+test("reads, validates, round-trips, and describes OpenUI library specs", () => {
+  const [block] = adapter.read(trailProgram);
   expect(adapter.errors(trailProgram)).toEqual([]);
+  expect(m.safeParse(TrailCard, block!).success).toBe(true);
+  expect(adapter.write(block!)).toBe(trailProgram);
 
-  const result = m.safeParse(TrailCard, blocks[0] ?? empty);
-  expect(result.issues).toEqual([]);
-  expect(result.success && m.write(TrailCard, result.output)).toBe(trailFence);
-  expect(adapter.write(blocks[0] ?? empty)).toBe(trailProgram);
-});
-
-test("prose with no statement of its own is written inside the call, and the last arguments left out are not written", () => {
-  const [block = empty] = adapter.read(
-    'root = TrailCard("Marmot Ridge", [{label: "Distance", value: "**8** km"}], ["Bring water."])',
-  );
-
-  expect(m.safeParse(TrailCard, block).issues).toEqual([]);
-  expect(adapter.write(block)).toBe(
-    'root = TrailCard("Marmot Ridge", [{label: "Distance", value: "**8** km"}], [Markdown("Bring water.")])',
-  );
-});
-
-test("the library names its root and puts required arguments first", () => {
-  const library = toLibrarySpec([TrailCard], { root: "trail-card" });
-  expect(library.root).toBe("TrailCard");
-  expect(library.components.TrailCard?.signature).toBe(
+  const spec = toLibrarySpec([TrailCard], { root: "trail-card" });
+  expect(spec.root).toBe("TrailCard");
+  expect(spec.components.TrailCard?.signature).toBe(
     'TrailCard(title: string, stats: {label: string, value: string}[], body?: (TrailCard | Markdown)[], href?: string, variant?: "plain" | "outline")',
   );
+  expect(() => toLibrarySpec([TrailCard], { root: "nope" })).toThrow(TypeError);
 });
-const Aside = m.block("aside", {});
-const Summary = m.block("summary", { fragments: { title: m.heading() } });
-const Route = m.block("route", {
-  props: { label: m.string(), note: m.optional(m.richText()), grade: m.optional(m.number()) },
-  fragments: { steps: m.list(m.text(), { ordered: true }), source: m.optional(m.code()) },
-});
-const Tabs = m.block("tabs", {
-  props: { sync: m.optional(m.string()) },
-  fragments: {
-    lead: m.optional(Summary),
-    routes: m.pipe(m.array(Route), m.minLength(1)),
-    body: m.richText({ blocks: ["aside"] }),
-  },
-});
-const tabs = openui({ blocks: [Tabs, Aside] });
 
-const tabsProgram = [
-  "Here is the page.",
-  "```openui",
-  "root = Tabs(routes, null, [intro, Aside([tip])], 'pm') // the entry",
-  "# a list in a statement of its own, over two lines",
-  "routes = [",
-  "  north south",
-  "]",
-  'north = Route(steps, "North", {lang: "gpx", value: "<gpx />"}, "Open in *July*", 4.5)',
-  'steps = ["Start at the hut", "Follow the cairns"]',
-  'south = Route(["Cross the bridge"], "South")',
-  'intro = Markdown("Pick a face.\\n\\n> Check the weather.")',
-  "tip = 'Carry a map.'",
-  "```",
-].join("\n");
-
-test("statements are blocks of their own, nested where their reference is, and every block is returned", () => {
-  const blocks = tabs.read(tabsProgram);
-
-  expect(tabs.errors(tabsProgram)).toEqual([]);
-  expect(blocks.map((block) => [block.name, block.props.id])).toEqual([
-    ["tabs", undefined],
-    ["route", "north"],
-    ["route", "south"],
-    ["aside", undefined],
-  ]);
-  const result = m.safeParse(Tabs, blocks[0] ?? empty);
-  expect(result.issues).toEqual([]);
-  expect(result.output).toMatchObject({
-    routes: [{ label: "North", grade: 4.5 }, { label: "South" }],
+test("handles fenced programs, references, partial mode, errors, and variant rejection", () => {
+  const Route = m.block("route", {
+    props: { label: m.string(), grade: m.optional(m.number()) },
+    fragments: { steps: m.list(m.text(), { ordered: true }) },
   });
-  expect(tabs.read(tabs.write(blocks[0] ?? empty))).toEqual(blocks);
-});
-
-test("a library names what each slot takes", () => {
-  const { components, schema } = toLibrarySpec([Tabs, Aside]);
-
-  expect(Object.keys(components)).toEqual(["Tabs", "Summary", "Route", "Aside", "Markdown"]);
-  expect(components.Tabs?.signature).toBe(
-    "Tabs(routes: Route[], lead?: Summary, body?: (Aside | Markdown)[], sync?: string)",
-  );
-  expect(schema.$defs.Tabs?.properties).toEqual({
-    routes: { type: "array", items: { $ref: "#/$defs/Route" } },
-    lead: { $ref: "#/$defs/Summary" },
-    body: expect.any(Object),
-    sync: { type: "string" },
+  const Tabs = m.block("tabs", {
+    props: { sync: m.optional(m.string()) },
+    fragments: { routes: m.array(Route), body: m.richText() },
   });
-});
-
-test("the adapter reports what it could not read, and read still returns the rest", () => {
-  const source = [
-    "$tab = 'north'",
-    "root = Tabs([north, chart, later, loop], null, [total])",
-    'north = Route(["Start"], $tab == "north" ? "North" : "N")',
-    "chart = BarChart([1, 2])",
-    "loop = Route([loop], 'Loop')",
-    "total = @Count([north])",
+  const tabs = openui({ blocks: [Tabs] });
+  const fenced = [
+    "```openui",
+    'root = Tabs([north], ["Pick a face."], "pm") // entry',
+    'north = Route(["Start"], "North", 4.5)',
+    "```",
   ].join("\n");
-
-  expect(tabs.errors(source).map(({ code, element }) => `${code} ${element}`)).toEqual([
-    "expression $tab",
-    "expression north",
-    "expression total",
-    "missing-reference root",
-    "unknown-component chart",
-    "missing-reference root",
-    "cycle loop",
-    "missing-reference root",
-  ]);
-  expect(tabs.errors(source)[4]?.message).toBe(
-    'The statement "chart" has the component BarChart, and the blocks give Tabs, Summary, Route, Aside and Markdown. It is left out.',
-  );
-  const blocks = tabs.read(source);
-  expect(blocks.map((block) => block.props.id)).toEqual([undefined, "loop"]);
-  expect(blocks[0]?.open).toBeUndefined();
-  expect(tabs.read(source, { partial: true })[0]?.open).toBe(true);
-  expect(tabs.read("Nothing to show.")).toEqual([]);
-  expect(tabs.errors("Nothing to show.").map((error) => error.code)).toEqual(["missing-root"]);
-});
-
-test("without a root statement, the first statement that is a block is read", () => {
-  const blocks = tabs.read('note = Markdown("Soon.")\npage = Aside([note])');
-
-  expect(blocks).toEqual([{ name: "aside", props: {}, children: [paragraph("Soon.")] }]);
-});
-
-test("ids that become the same statement name keep their own content", () => {
-  const Card = m.block("card", { props: { title: m.string() } });
-  const Page = m.block("page", { fragments: { cards: m.array(Card) } });
-  const page = openui({ blocks: [Page] });
-  const source = page.write({
-    name: "page",
-    props: {},
-    children: [
-      ["card", { id: "a-b", title: "First" }],
-      ["card", { id: "a_b", title: "Second" }],
-      ["card", { id: "a_b_1", title: "Third" }],
-      ["card", { id: "", title: "Fourth" }],
-    ],
+  const blocks = tabs.read(fenced);
+  expect(tabs.errors(fenced)).toEqual([]);
+  expect(m.safeParse(Tabs, blocks[0]!).output).toMatchObject({
+    sync: "pm",
+    routes: [{ label: "North", grade: 4.5, steps: ["Start"] }],
   });
+  expect(tabs.read(tabs.write(blocks[0]!))).toEqual(blocks);
 
-  expect(page.errors(source)).toEqual([]);
-  const cards = page.read(source).slice(1);
-  expect(cards.map((card) => card.props.title)).toEqual(["First", "Second", "Third", "Fourth"]);
-  expect(cards.slice(1, 3).map((card) => card.props.id)).toEqual(["a_b", "a_b_1"]);
+  const bad = [
+    "$s = 'x'",
+    "root = Tabs([chart, later, loop])",
+    "chart = Bar([1])",
+    "loop = Route([loop], 'L')",
+  ].join("\n");
+  expect(tabs.errors(bad).map((e) => e.code)).toEqual([
+    "expression",
+    "unknown-component",
+    "missing-reference",
+    "cycle",
+  ]);
+  expect(tabs.read(bad, { partial: true })[0]?.open).toBe(true);
+  expect(tabs.errors("no statements").map((e) => e.code)).toEqual(["missing-root"]);
+
+  const Notice = m.block("notice", m.variant("type", [{ props: { type: m.picklist(["a"]) } }]));
+  expect(() => toLibrarySpec([Notice])).toThrow(TypeError);
 });

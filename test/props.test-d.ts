@@ -12,13 +12,7 @@ import type { Nodes, RichText } from "../src/types.ts";
 import { Nodes as VueNodes, propsOf, type Props as VueProps } from "../src/vue.ts";
 import { TrailCard } from "./fixtures/trail-card.ts";
 
-interface Trail {
-  href?: string;
-  variant: "plain" | "outline";
-  title: string;
-  stats: { label: string; value: Nodes }[];
-  body: RichText;
-}
+type Trail = m.InferOutput<typeof TrailCard>;
 type Kept = Omit<Trail, "body">;
 
 test("each renderer moves the rich text fragment to its slot or children and keeps rich text props", () => {

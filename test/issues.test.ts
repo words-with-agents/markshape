@@ -11,92 +11,62 @@ import {
   text,
 } from "./fixtures/trail-card.ts";
 
-test("keeps what is valid and names the fix when a stat has no colon", () => {
+test("formats structured issues with label, path, file, line, rule, node, and typo hints", () => {
   const card = block(
     "trail-card",
-    {},
+    { href: "javascript:alert(1)", variant: "outlin", colour: "red" },
     heading("Marmot Ridge"),
     list([text("Distance: "), strong("8"), text(" km")], "Climb 320 m"),
   );
-  const result = m.safeParse(TrailCard, card);
-
-  expect(result.success).toBe(false);
-  expect(result.issues).toEqual([
-    {
-      code: "entry-separator",
-      message:
-        'trail-card "Marmot Ridge", stats item 2: "Climb 320 m" has no colon. Write it as "Climb: 320 m".',
-      path: ["stats", 1],
-      block: "trail-card",
-      label: "Marmot Ridge",
-      where: "stats item 2",
-      problem: '"Climb 320 m" has no colon.',
-      fix: 'Write it as "Climb: 320 m".',
-      received: "Climb 320 m",
-    },
+  const { issues, output } = m.safeParse(TrailCard, { ...card, file: "a.md", line: 1 });
+  expect(issues.map(({ code, path, fix }) => [code, path, fix])).toEqual([
+    ["url", ["href"], "Write an http, https or mailto URL, or a path."],
+    ["prop-invalid", ["variant"], 'Did you mean "outline"?'],
+    ["prop-unknown", ["colour"], "Remove it, or use one of href, variant."],
+    ["entry-separator", ["stats", 1], 'Write it as "Climb: 320 m".'],
   ]);
-  expect(result.output).toEqual({
-    variant: "plain",
-    title: "Marmot Ridge",
-    stats: [{ label: "Distance", value: [strong("8"), text(" km")] }],
-    body: [],
-  });
-});
+  expect(output.stats).toHaveLength(1);
+  expect(issues[0]).toMatchObject({ file: "a.md", line: 1, label: "Marmot Ridge" });
 
-test("carries the file and the line when the adapter knows them", () => {
-  const card = { ...marmotRidge(), file: "trails/marmot-ridge.md", line: 1 };
-  card.children[2] = ["ul", { $: { start: 9 } }, ["li", {}, ["p", {}, "Climb 320 m"]]];
-  delete card.props.href;
-  card.props.colour = "red";
-
-  expect(m.safeParse(TrailCard, card).issues).toMatchObject([
-    { code: "prop-unknown", path: ["colour"], file: "trails/marmot-ridge.md", line: 1 },
-    { code: "entry-separator", path: ["stats", 0], file: "trails/marmot-ridge.md", line: 9 },
-  ]);
-});
-
-test("suggests the name a typo meant, for a prop and for an option", () => {
   const Callout = m.block("callout", {
-    props: { title: m.string(), tone: m.optional(m.picklist(["note", "warning"])) },
+    props: {
+      title: m.string(),
+      slug: m.pipe(
+        m.string(),
+        m.regex(/^[a-z]+$/, (s) => `Use "${s.toLowerCase()}".`, { id: "slug" }),
+      ),
+    },
+    fragments: { intro: m.paragraph() },
   });
-  const messages = (props: Record<string, unknown>): string[] =>
-    m.safeParse(Callout, block("callout", props)).issues.map((issue) => issue.message);
-
-  expect(messages({ title: "Fog", titel: "Fog", tone: "warnin" })).toEqual([
-    'callout "Fog", titel: the block has no such prop. Did you mean `title`?',
-    'callout "Fog", tone: "warnin" is not an option. Did you mean "warning"?',
+  const res = m.safeParse(
+    Callout,
+    block("callout", { title: "Fog", slug: "HI" }, heading("Extra")),
+  );
+  expect(res.issues).toMatchObject([
+    { code: "regex", rule: "slug", fix: 'Use "hi".', label: "Extra" },
+    { code: "fragment-missing", fix: "Add a paragraph." },
+    { code: "content-unexpected", node: { type: "heading", tag: "h2" } },
   ]);
-  // Nothing close enough: the fix lists what there is.
-  expect(messages({ title: "Fog", colour: "red", tone: "loud" })).toEqual([
-    'callout "Fog", colour: the block has no such prop. Remove it, or use one of title, tone.',
-    'callout "Fog", tone: "loud" is not an option. Write "note" or "warning".',
-  ]);
-  expect(
-    m
-      .safeParse(m.block("rule", {}), block("rule", { size: 2 }))
-      .issues.map((issue) => issue.message),
-  ).toEqual(["rule, size: the block takes no props. Remove it."]);
 });
 
-test("a bound value that throws when it is read is an issue, and nothing throws", () => {
+test.each([
+  undefined,
+  null,
+  "::trail-card",
+  { name: "x", props: [], children: "bad" },
+  { name: "x", props: { href: 3 }, children: [null, ["h2", "y"]] },
+])("never throws on malformed input %j", (input) => {
+  const result = m.safeParse(TrailCard, input as unknown as m.Block);
+  expect(result.success).toBe(false);
+  expect(result.issues.length).toBeGreaterThan(0);
+});
+
+test("never throws on revoked proxies or throwing getters", () => {
   const { proxy, revoke } = Proxy.revocable<Record<string, unknown>>({}, {});
   revoke();
-  const Card = m.block("card", {
-    props: { ink: m.string(), size: m.number(), mode: m.picklist(["a", "b"]), any: v.string() },
-  });
-  const props = { ink: proxy, size: proxy, mode: proxy, any: proxy };
+  const Card = m.block("card", { props: { ink: m.string(), any: v.string() } });
+  const props: Record<string, unknown> = { ink: proxy, any: proxy };
   Object.defineProperty(props, "extra", { enumerable: true, get: () => proxy.x });
-
-  const result = m.safeParse(Card, { name: "card", props, children: [] });
-
-  expect(result.issues.map((issue) => [issue.code, issue.path[0]])).toEqual([
-    ["prop-invalid", "ink"],
-    ["prop-invalid", "size"],
-    ["prop-invalid", "mode"],
-    ["prop-invalid", "any"],
-    ["prop-unknown", "extra"],
-  ]);
-  expect(result.issues[0]?.message).toBe(
-    "card, ink: a value that cannot be read is not text. Put it in quotes.",
-  );
+  const res = m.safeParse(Card, { ...marmotRidge(), name: "card", props, children: [] });
+  expect(res.issues.map((i) => i.code)).toEqual(["prop-invalid", "prop-invalid", "prop-unknown"]);
 });

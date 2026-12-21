@@ -1,8 +1,21 @@
 // `markshape/json-render`: block schemas as the entries of a json-render catalog, and a spec as the
-// blocks its Markdown would give. A spec and a catalog entry are plain JSON, so no package of
-// json-render is loaded: `z.fromJSONSchema` turns an entry's props into the Zod its catalog takes.
-import { isRecord, propOf, jsonLiteral } from "./attrs.ts";
-import * as ui from "./genui.ts";
+// blocks its Markdown would give.
+import { isRecord, own, tryJson } from "./attrs.ts";
+import {
+  MARKDOWN,
+  MARKDOWN_DESCRIPTION,
+  MARKDOWN_PROPS,
+  describe,
+  elementKeys,
+  exampleOf,
+  fieldsOf,
+  libraryOf,
+  listNames,
+  toBlocks,
+  toElement,
+  type AdapterError,
+  type Element,
+} from "./genui.ts";
 import type { JsonSchema } from "./json-schema.ts";
 import type { BlockSchema } from "./model.ts";
 import type { Adapter, Block } from "./types.ts";
@@ -10,38 +23,29 @@ import type { Adapter, Block } from "./types.ts";
 export type { AdapterError } from "./genui.ts";
 export type { Adapter, Block } from "./types.ts";
 
-/** One component of a catalog. `props` is JSON Schema, where json-render takes Zod. */
 export interface CatalogEntry {
   props: JsonSchema;
-  /** `"default"` when the block takes Markdown and blocks as children, then one name per fragment that is a nested block. */
   slots: string[];
   description?: string;
   example?: Record<string, unknown>;
 }
 
-/** What `jsonRender()` returns: an `Adapter` whose `read` answers at once. */
 export interface JsonRenderAdapter extends Adapter {
-  /**
-   * A spec as JSON, or the lines of JSON patches that build one. With `partial`, a block whose
-   * child is not in the spec yet is `open`.
-   */
   read(source: string, options?: { partial?: boolean }): Block[];
-  /** What `read` left out of `source`, and why. */
-  errors(source: string): ui.AdapterError[];
+  errors(source: string): AdapterError[];
 }
 
 // What json-render computes when it renders: it has no Markdown form.
 const IGNORED = ["visible", "on", "repeat", "watch"];
 
-/** One entry per block and per block nested in them, and `Markdown` for the prose between them. */
 export function toCatalog(blocks: readonly BlockSchema[]): Record<string, CatalogEntry> {
   const catalog: Record<string, CatalogEntry> = {};
-  for (const [name, schema] of ui.libraryOf(blocks).library) {
-    const fields = ui.fieldsOf(schema);
-    const example = ui.exampleOf(schema, fields);
+  for (const [name, schema] of libraryOf(blocks)) {
+    const example = exampleOf(schema);
+    const fields = fieldsOf(schema);
     const slots = fields.filter((field) => field.slot);
     catalog[name] = {
-      ...ui.describe(schema, fields),
+      ...describe(schema, fields),
       // The body is the element's children, which json-render calls the default slot.
       slots: [
         ...slots.filter((field) => field.slot?.body).map(() => "default"),
@@ -50,69 +54,78 @@ export function toCatalog(blocks: readonly BlockSchema[]): Record<string, Catalo
       ...(example && { example }),
     };
   }
-  catalog[ui.MARKDOWN] = {
-    description: ui.MARKDOWN_DESCRIPTION,
-    slots: [],
-    props: ui.MARKDOWN_PROPS,
-  };
+  catalog[MARKDOWN] = { description: MARKDOWN_DESCRIPTION, slots: [], props: MARKDOWN_PROPS };
   return catalog;
 }
 
 export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRenderAdapter {
-  const { library, names } = ui.libraryOf(options.blocks);
+  const library = libraryOf(options.blocks);
+  const names = [...library.keys(), MARKDOWN];
 
-  function load(source: string, partial: boolean, report: ui.Report): ui.Element | undefined {
+  function load(source: string, partial = false): { blocks: Block[]; errors: AdapterError[] } {
+    const errors: AdapterError[] = [];
     const spec = specOf(source);
     if (!spec) {
-      const message = "The source is not a spec as JSON, nor lines of JSON patches.";
-      return report("not-json", message);
+      return {
+        blocks: [],
+        errors: [
+          {
+            code: "not-json",
+            message: "The source is not a spec as JSON, nor lines of JSON patches.",
+          },
+        ],
+      };
     }
     const elements = isRecord(spec.elements) ? spec.elements : {};
-    const { root } = spec;
 
-    /** Whether `key` names an element a block can hold. What it finds wrong goes to `errors`. */
-    const known = (key: unknown, parent?: ui.Element, path: string[] = []): key is string => {
+    const known = (key: unknown, parent?: Element, path: string[] = []): key is string => {
       const raw = typeof key === "string" ? elements[key] : undefined;
       if (typeof key !== "string" || !isRecord(raw)) {
         if (parent && partial) parent.open = true;
-        if (parent)
-          report(
-            "missing-child",
-            `The element "${parent.id}" has the child ${JSON.stringify(key)}, and the spec has no such element.`,
-            parent.id,
-          );
-        else report("missing-root", `The spec has no element for its root ${JSON.stringify(key)}.`);
+        errors.push(
+          parent
+            ? {
+                code: "missing-child",
+                message: `The element "${parent.id}" has the child ${JSON.stringify(key)}, and the spec has no such element.`,
+                element: parent.id,
+              }
+            : {
+                code: "missing-root",
+                message: `The spec has no element for its root ${JSON.stringify(key)}.`,
+              },
+        );
         return false;
       }
       if (path.includes(key)) {
-        report(
-          "cycle",
-          `The element "${parent?.id}" has "${key}" as a child, which holds it. It is left out.`,
-          parent?.id,
-        );
+        errors.push({
+          code: "cycle",
+          message: `The element "${parent?.id}" has "${key}" as a child, which holds it. It is left out.`,
+          element: parent?.id,
+        });
         return false;
       }
       if (typeof raw.type !== "string" || !names.includes(raw.type)) {
-        report(
-          "unknown-component",
-          `The element "${key}" is a ${String(raw.type)}, and the blocks give ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. It is left out.`,
-          key,
-        );
+        errors.push({
+          code: "unknown-component",
+          message: `The element "${key}" is a ${String(raw.type)}, and the blocks give ${listNames(names)}. It is left out.`,
+          element: key,
+        });
         return false;
       }
       return true;
     };
 
-    const build = (key: string, path: string[]): ui.Element => {
+    const build = (key: string, path: string[]): Element => {
       const raw = isRecord(elements[key]) ? elements[key] : {};
-      const element: ui.Element = { type: String(raw.type), id: key, props: {}, slots: {} };
+      const element: Element = { type: String(raw.type), id: key, props: {}, slots: {} };
       for (const field of IGNORED) {
-        if (raw[field] === undefined) continue;
-        report(
-          "ignored-field",
-          `The element "${key}" has "${field}", which Markdown has no place for. It is ignored.`,
-          key,
-        );
+        if (raw[field] !== undefined) {
+          errors.push({
+            code: "ignored-field",
+            message: `The element "${key}" has "${field}", which Markdown has no place for. It is ignored.`,
+            element: key,
+          });
+        }
       }
       for (const [name, value] of Object.entries(isRecord(raw.props) ? raw.props : {})) {
         if (!isRecord(value) || !Object.keys(value).some((one) => one.startsWith("$"))) {
@@ -129,31 +142,31 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
             (element.bound ??= {})[name] = keys.join(".");
           }
         } else {
-          report(
-            "expression",
-            `The prop "${name}" of the element "${key}" is computed with ${Object.keys(value).join(", ")}, and only $state has a Markdown form. It is left out.`,
-            key,
-          );
+          errors.push({
+            code: "expression",
+            message: `The prop "${name}" of the element "${key}" is computed with ${Object.keys(value).join(", ")}, and only $state has a Markdown form. It is left out.`,
+            element: key,
+          });
         }
       }
       const schema = library.get(element.type);
-      const slots = schema ? ui.fieldsOf(schema).filter((field) => field.slot) : [];
-      const lists = [
+      const slots = schema ? fieldsOf(schema).filter((field) => field.slot) : [];
+      for (const [name, keys] of [
         ...Object.entries(isRecord(raw.slots) ? raw.slots : {}),
         ["default", raw.children] as const,
-      ];
-      for (const [name, keys] of lists) {
+      ]) {
         const children = Array.isArray(keys) ? keys : [];
-        const field = slots.find(({ key: own, slot }) =>
-          name === "default" ? slot?.body : own === name,
+        const field = slots.find(({ key: k, slot }) =>
+          name === "default" ? slot?.body : k === name,
         );
         if (!field) {
-          if (children.length === 0) continue;
-          report(
-            "unknown-slot",
-            `The element "${key}" has ${name === "default" ? "children" : `the slot "${name}"`}, and a ${element.type} takes ${slots.length === 0 ? "none" : slots.map(({ key: own, slot }) => (slot?.body ? "children" : `the slot "${own}"`)).join(", ")}. They are left out.`,
-            key,
-          );
+          if (children.length > 0) {
+            errors.push({
+              code: "unknown-slot",
+              message: `The element "${key}" has ${name === "default" ? "children" : `the slot "${name}"`}, and a ${element.type} takes ${slots.length === 0 ? "none" : slots.map(({ key: k, slot }) => (slot?.body ? "children" : `the slot "${k}"`)).join(", ")}. They are left out.`,
+              element: key,
+            });
+          }
           continue;
         }
         const inner = [...path, key];
@@ -164,66 +177,71 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
       return element;
     };
 
-    return known(root) ? build(root, []) : undefined;
+    if (!known(spec.root)) return { blocks: [], errors };
+    const tree = build(spec.root, []);
+    return { blocks: library.has(tree.type) ? toBlocks(tree, library) : [], errors };
   }
 
-  return ui.adapter("json-render", library, load, (tree) => {
-    const keyOf = ui.elementKeys(tree);
-    const elements: Record<string, unknown> = Object.create(null);
-    const state: Record<string, unknown> = {};
-
-    const add = (element: ui.Element): string => {
-      const schema = library.get(element.type);
-      const name = schema?.name ?? "markdown";
-      const key = keyOf(element, element.id, `${name}-`);
-      const props = { ...element.props };
-      for (const [prop, path] of Object.entries(element.bound ?? {})) {
-        const keys = path.split(".");
-        const last = keys.pop() ?? prop;
-        let data = state;
-        for (const one of keys) {
-          const next = data[one];
-          data = isRecord(next) ? next : (data[one] = {});
+  return {
+    name: "json-render",
+    read: (source, options) => load(source, options?.partial).blocks,
+    errors: (source) => load(source).errors,
+    write(block) {
+      const elements: Record<string, unknown> = Object.create(null);
+      const state: Record<string, unknown> = {};
+      const tree = toElement(block, library);
+      const keyOf = elementKeys(tree);
+      const add = (element: Element): string => {
+        const schema = library.get(element.type);
+        const key = keyOf(element, element.id, `${schema?.name ?? "markdown"}-`);
+        const props = { ...element.props };
+        for (const [prop, path] of Object.entries(element.bound ?? {})) {
+          const keys = path.split(".");
+          const last = keys.pop() ?? prop;
+          let data = state;
+          for (const one of keys) {
+            const next = data[one];
+            data = isRecord(next) ? next : (data[one] = {});
+          }
+          data[last] = own(props, prop);
         }
-        data[last] = propOf(props, prop);
-      }
-      for (const [prop, path] of Object.entries({ ...element.unbound, ...element.bound })) {
-        props[prop] = { $state: `/${path.split(".").join("/")}` };
-      }
-      const entry: Record<string, unknown> = { type: element.type, props, children: [] };
-      elements[key] = entry;
-      const body = schema && ui.fieldsOf(schema).find((field) => field.slot?.body)?.key;
-      const slots: Record<string, string[]> = {};
-      for (const [slot, children] of Object.entries(element.slots)) {
-        if (slot === body) entry.children = children.map(add);
-        else if (children.length > 0) slots[slot] = children.map(add);
-      }
-      if (Object.keys(slots).length > 0) entry.slots = slots;
-      return key;
-    };
-    const root = add(tree);
-    const data = Object.keys(state).length > 0 ? { state } : {};
-    return JSON.stringify({ root, elements, ...data }, null, 2);
-  });
+        for (const [prop, path] of Object.entries({ ...element.unbound, ...element.bound })) {
+          props[prop] = { $state: `/${path.split(".").join("/")}` };
+        }
+        const entry: Record<string, unknown> = { type: element.type, props, children: [] };
+        elements[key] = entry;
+        const body = schema && fieldsOf(schema).find((field) => field.slot?.body)?.key;
+        const slots: Record<string, string[]> = {};
+        for (const [slot, children] of Object.entries(element.slots)) {
+          if (slot === body) entry.children = children.map(add);
+          else if (children.length > 0) slots[slot] = children.map(add);
+        }
+        if (Object.keys(slots).length > 0) entry.slots = slots;
+        return key;
+      };
+      const root = add(tree);
+      return JSON.stringify(
+        { root, elements, ...(Object.keys(state).length > 0 && { state }) },
+        null,
+        2,
+      );
+    },
+  };
 }
 
-/** The keys of a JSON Pointer, such as `/team/lead`. */
-function keysOf(pointer: string): string[] {
-  return pointer
+const keysOf = (pointer: string): string[] =>
+  pointer
     .split("/")
     .slice(1)
     .map((key) => key.replaceAll("~1", "/").replaceAll("~0", "~"));
-}
 
-/** The spec a source holds: one JSON object, or what its lines of JSON patches build. */
 function specOf(source: string): Record<string, unknown> | undefined {
-  const whole = jsonLiteral(source);
+  const whole = tryJson(source);
   if (whole !== undefined) return isRecord(whole) ? whole : undefined;
   const spec: Record<string, unknown> = {};
   let applied = false;
   for (const line of source.split("\n")) {
-    // A line that is not JSON is one a model has not finished.
-    const patch = jsonLiteral(line);
+    const patch = tryJson(line);
     if (!isRecord(patch) || typeof patch.path !== "string") continue;
     const keys = keysOf(patch.path);
     const last = keys.pop();

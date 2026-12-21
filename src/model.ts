@@ -1,4 +1,4 @@
-import { propOf } from "./attrs.ts";
+import { own } from "./attrs.ts";
 // The types of a schema. A schema is a frozen plain object, so everything `safeParse`, `write`,
 // `prompt` and `toJsonSchema` need is a readable field of it.
 import { isStandardSchema, type StandardProps, type StandardSchemaV1 } from "./standard.ts";
@@ -110,13 +110,21 @@ export interface BlockSchema<
   N extends string = string,
   Output = unknown,
   Failed = unknown extends Output ? unknown : Partial<Output>,
->
-  extends Schema<"block", Output, Failed>, Shape {
+> extends Schema<"block", Output, Failed> {
   /** `"frontmatter"` for a schema that reads the props and ignores the Markdown. */
   readonly type: "block" | "frontmatter";
   readonly name: N;
-  readonly props: NonNullable<Shape["props"]>;
-  readonly fragments: NonNullable<Shape["fragments"]>;
+  readonly title?: string;
+  readonly description?: string;
+  readonly props: Readonly<Record<string, Prop>>;
+  readonly fragments: Readonly<Record<string, Fragment<unknown> | BlockSchema>>;
+  /** The fragments written under `#key`. With `variant`, each shape lists its own, and its sections. */
+  readonly slots?: readonly string[];
+  /** The fragments whose nested blocks are heading sections. */
+  readonly sections?: readonly string[];
+  readonly example?: unknown;
+  /** Set when a prop the schema does not name raises no issue. With `variant`, each shape says so. */
+  readonly loose?: true;
   /** Set when the shape depends on a prop. `props` and `fragments` are then empty. */
   readonly variant?: Variant;
   /** Checks on the whole output, set by `pipe`. One is left out when it reads a key that has an issue. */
@@ -193,22 +201,26 @@ type FragmentsOf<S> = S extends { readonly fragments: infer T }
   : "fragments" extends keyof S
     ? unknown
     : { readonly body: Atom<"richText", Nodes> };
-type ShapeFields<S, Failed extends boolean> = Optionalize<
-  (S extends { readonly props: infer P } ? Outputs<P> : unknown) & {
-    [K in keyof FragmentsOf<S>]: Claimed<
-      FragmentsOf<S>[K],
-      Failed extends true ? Kept<FragmentsOf<S>[K]> : InferOutput<FragmentsOf<S>[K]>
-    >;
-  }
->;
+type Field<S, K extends "props" | "fragments"> = K extends "fragments"
+  ? { [F in keyof FragmentsOf<S>]: Claimed<FragmentsOf<S>[F], InferOutput<FragmentsOf<S>[F]>> }
+  : S extends { readonly [P in K]: infer T }
+    ? Outputs<T>
+    : unknown;
 
 /** The output of a shape: props and fragments in one object, optional ones as optional keys. */
-export type ShapeOutput<S> = S extends Shape ? ShapeFields<S, false> : never;
+export type ShapeOutput<S> = S extends Shape
+  ? Optionalize<Field<S, "props"> & Field<S, "fragments">>
+  : never;
 
 export type BlockOutput<S> =
   S extends Variant<string, infer Shapes> ? ShapeOutput<Shapes[number]> : ShapeOutput<S>;
 
-type ShapeFailed<S> = S extends Shape ? Partial<ShapeFields<S, true>> : never;
+type KeptFragments<S> = {
+  [K in keyof FragmentsOf<S>]: Claimed<FragmentsOf<S>[K], Kept<FragmentsOf<S>[K]>>;
+};
+type ShapeFailed<S> = S extends Shape
+  ? Partial<Optionalize<Field<S, "props"> & KeptFragments<S>>>
+  : never;
 
 /** What a block keeps beside an issue: `BlockOutput` with every key optional, nested blocks included. */
 export type BlockFailed<S> =
@@ -314,11 +326,14 @@ export function nestedOf(atom: AtomView): readonly BlockSchema[] {
   return atom.schemas ?? (schema ? [schema] : []);
 }
 
-/** The heading that opens a section read by `schema`: that of its first `heading`. */
 export function sectionHeading(schema: BlockSchema): AtomView | undefined {
   return Object.values(schema.fragments)
     .map(view)
     .find((atom) => atom.type === "heading");
+}
+
+export function sectionDepth(schema: BlockSchema): number | undefined {
+  return sectionHeading(schema)?.depth;
 }
 
 // Sections run to the end of their block and slots to the end of their fence, so both follow the rest.
@@ -336,22 +351,17 @@ export function writtenOrder(
     .toSorted(([, , a], [, , b]) => rank(a) - rank(b));
 }
 
-/**
- * The blocks `schema` holds, each name resolved, so a name that no enclosing block has throws. A
- * block that holds itself, or an ancestor, is left out: it is already being read.
- */
-export function walkNested(schema: BlockSchema, visit?: (block: BlockSchema) => boolean): void {
-  within(schema, () => {
-    const children = shapesOf(schema)
+export function nestedIn(schema: BlockSchema): BlockSchema[] {
+  return within(schema, () =>
+    shapesOf(schema)
       .flatMap((shape) => Object.values(shape.fragments ?? {}))
       .flatMap((fragment) => {
         const atom = view(fragment);
-        return itemSchemaOf(atom) ?? nestedOf(atom);
-      });
-    for (const child of children) {
-      if (!enclosing.includes(child) && visit?.(child) !== false) walkNested(child, visit);
-    }
-  });
+        const item = itemSchemaOf(atom);
+        return item ? [item] : nestedOf(atom);
+      })
+      .filter((one) => !enclosing.includes(one)),
+  );
 }
 
 export function itemSchemaOf(atom: AtomView): BlockSchema | undefined {
@@ -383,6 +393,11 @@ export function byFragment(variant: Variant): boolean {
 }
 
 export function variantOptions(shape: Shape, key: string): readonly string[] {
-  const prop = propOf(shape.props, key);
+  const prop = own(shape.props, key);
   return prop && !isStandardSchema(prop) ? (view(prop).options ?? []) : [];
+}
+
+export function pipeLimit(atom: AtomView, type: string): number | undefined {
+  const actions: readonly ActionView[] = atom.pipe ?? [];
+  return actions.find((action) => action.type === type)?.value;
 }

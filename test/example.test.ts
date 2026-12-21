@@ -142,16 +142,17 @@ description: text
 
 test("the README and the docs paste these outputs as the bin prints them", () => {
   const page = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8");
-  const readme = page("README.md");
-  const commandLine = page("docs/content/integrations/cli.md");
+  const [readme, cliDoc, agentsDoc] = [
+    page("README.md"),
+    page("docs/content/integrations/cli.md"),
+    page("docs/content/guide/agents.md"),
+  ];
   const person = `$ npx markshape\n${run({}).stdout}`;
-
-  for (const text of [readme, commandLine, page("docs/content/guide/agents.md")])
-    expect(text).toContain(person);
+  for (const doc of [readme, cliDoc, agentsDoc]) expect(doc).toContain(person);
   expect(readme).toContain(
     readFileSync(join(example, "docs/trails.md"), "utf8").split("\n").slice(4, 12).join("\n"),
   );
-  for (const [command, output] of [
+  for (const [cmd, output] of [
     ['npx markshape "docs/**/*.md"', run({ CLAUDECODE: "1" }, "docs/**/*.md").stdout],
     [
       'npx markshape "routes/*.md" "skills/*/SKILL.md"',
@@ -162,6 +163,6 @@ test("the README and the docs paste these outputs as the bin prints them", () =>
     ["npx markshape prompt trail-map", run({}, "prompt", "trail-map").stderr],
     ["npx markshape", inEmptyFolder()],
   ]) {
-    expect(commandLine).toContain(`$ ${command}\n${output}`);
+    expect(cliDoc).toContain(`$ ${cmd}\n${output}`);
   }
 });

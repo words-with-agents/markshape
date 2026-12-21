@@ -34,7 +34,7 @@ import {
   type InferOutput,
   type Shape,
 } from "./model.ts";
-import { entriesOf, isRecord, propOf, UNREADABLE } from "./attrs.ts";
+import { entriesOf, isRecord, own, UNREADABLE } from "./attrs.ts";
 import {
   alertOf,
   besideText,
@@ -666,7 +666,7 @@ function below(owner: AtomView | Shape, start: string, path: readonly (string | 
   let atom: AtomView | undefined;
   if ("kind" in owner && owner.kind !== "block") atom = owner;
   else if ("fragments" in owner && typeof first === "string") {
-    const named = propOf(owner.fragments, first);
+    const named = own(owner.fragments, first);
     atom = named && view(named);
   }
   let words = start;
@@ -1215,7 +1215,7 @@ function grouped(
   children: readonly Node[],
 ): { nodes: Node[]; owners: Owners } {
   const wanted = keys.flatMap((key) => {
-    const field = propOf(fragments, key);
+    const field = own(fragments, key);
     const atom = field && view(field);
     const schema = atom?.schema;
     // `block()` refuses a key that names no block schema, so only a shape built by hand has one.

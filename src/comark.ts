@@ -6,7 +6,7 @@ import {
 } from "comark";
 import type { ComarkParseFn } from "comark";
 import { get, resolveAttributes } from "comark/utils";
-import { entriesOf, jsonLiteral } from "./attrs.ts";
+import { tryJson, entriesOf } from "./attrs.ts";
 import { richProps, type BlockSchema } from "./model.ts";
 import { blockOf, childrenOf, isElement, registerBlock, typeOf } from "./nodes.ts";
 import { stringify } from "./stringify.ts";
@@ -217,8 +217,8 @@ function own<V>(record: Record<string, V>, key: string, value: V): void {
 }
 
 function readBinding(value: string, data: Data): { value: unknown; literal: boolean } {
-  const literal = jsonLiteral(value);
-  if (literal !== undefined) return { value: literal, literal: true };
+  const parsed = tryJson(value);
+  if (parsed !== undefined) return { value: parsed, literal: true };
   try {
     return { value: get(data, value), literal: false };
   } catch {

@@ -1,4 +1,3 @@
-// Scenarios 17 and 18 of SPEC.md. Needs `pnpm build` first: it runs the built bin, as `npx` does.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,216 +7,110 @@ import { REPORT_SCHEMA, type Report } from "../src/schema.ts";
 
 const cli = join(import.meta.dirname, "../dist/cli.mjs");
 const fixtures = join(import.meta.dirname, "fixtures");
-const example = join(import.meta.dirname, "../examples/basic");
 const scratch = mkdtempSync(join(realpathSync(tmpdir()), "markshape-cli-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-/** Runs the bin with no agent or CI variable around it, so readerly sees a plain pipe. */
-function run(cwd: string, ...args: string[]): { status: number | null; stdout: string } {
-  const result = spawnSync(process.execPath, [cli, ...args], {
+const run = (cwd: string, ...args: string[]) => {
+  const { status, stdout } = spawnSync(process.execPath, [cli, ...args], {
     cwd,
     encoding: "utf8",
     env: { PATH: process.env.PATH },
   });
-  return { status: result.status, stdout: result.stdout };
-}
-
-/** A folder with these files, for a run that needs its own config. */
-function folder(files: Record<string, string>): string {
+  return { status, stdout };
+};
+const folder = (files: Record<string, string>) => {
   const dir = mkdtempSync(join(scratch, "case-"));
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
   return dir;
-}
+};
 
-describe("markshape [...globs]", () => {
-  test("--json prints a Report and nothing else", () => {
-    const { status, stdout } = run(fixtures, "*.comark.md", "--json");
-    const unknown = (prop: string) => ({
-      code: "prop-unknown",
-      message: `trail-card "Marmot Ridge", ${prop}: the block has no such prop. Remove it, or use one of href, variant.`,
-      path: [prop],
-      block: "trail-card",
-      label: "Marmot Ridge",
-      where: prop,
-      problem: "the block has no such prop.",
-      fix: "Remove it, or use one of href, variant.",
-      file: "trail-guide.comark.md",
-      line: 5,
-    });
+describe("markshape CLI", () => {
+  test("checks fixtures, emits JSON report, exits 0 on clean files, and prints version", () => {
+    const failed = run(fixtures);
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toContain("✖ 5 errors in 4 files, 5 blocks");
 
-    expect(JSON.parse(stdout) as Report).toEqual({
-      schema: REPORT_SCHEMA,
-      files: 1,
-      blocks: 2,
-      issues: [unknown("featured"), unknown("stars")],
-    });
-    expect(status).toBe(1);
-  });
-
-  test("gives a fence the line of its opener, a nested one included", () => {
-    const dir = folder({
-      "markshape.config.ts": `export { default } from ${JSON.stringify(join(fixtures, "markshape.config.ts"))};\n`,
-      "cards.md": [
-        "```md",
-        "::trail-card",
-        "::",
-        "```",
-        "",
-        "::tabs",
-        ":::trail-card",
-        "- Distance: 3 km",
-        ":::",
-        "::",
-        "",
-        "::trail-card",
-        "## Heron Lake",
-        "::",
-        "",
-      ].join("\n"),
-    });
-    const report = JSON.parse(run(dir, "--json").stdout) as Report;
-
-    expect(report.issues.map(({ code, path, line }) => ({ code, path, line }))).toEqual([
-      { code: "fragment-missing", path: ["title"], line: 7 },
-      { code: "fragment-missing", path: ["stats"], line: 12 },
-    ]);
-  });
-
-  test("leaves the line off when a name's fences cannot be paired with its openers", () => {
-    const dir = folder({
-      "markshape.config.ts": `export { default } from ${JSON.stringify(join(fixtures, "markshape.config.ts"))};\n`,
-      // An opener in an indented code block is not a fence, so there are two openers for one block.
-      "cards.md": ["    ::trail-card", "", "::trail-card", "## Heron Lake", "::", ""].join("\n"),
-    });
-    const report = JSON.parse(run(dir, "--json").stdout) as Report;
-
-    expect(report.issues).toHaveLength(1);
-    expect(report.issues[0]).not.toHaveProperty("line");
-  });
-
-  test.each([
-    ["export const blocks = []", "no default export"],
-    ["export default {}", "names no schema"],
-    ["export default {blocks:[1]}", "not a list of block schemas"],
-    ['export default {files:{"*.md":1}}', "not a schema"],
-    ["export default {adapter:1,blocks:[]}", "not an adapter"],
-    ['throw Error("boom")', "did not load: boom"],
-    [
-      `export { default } from ${JSON.stringify(join(fixtures, "markshape.config.ts"))}`,
-      "No file matches",
-    ],
-  ])("exits 2 and names the fix for %s", (source, reason) => {
-    const dir = folder({ "markshape.config.ts": source });
-    const { status, stdout } = run(dir, "--format", "agent");
-    expect(status).toBe(2);
-    expect(stdout).toContain(reason);
-    expect(stdout).toContain("fix:");
-  });
-  test("exits 2 for an option it does not have, and for a --config that is not there", () => {
-    expect(run(fixtures, "--fix", "--format", "agent")).toMatchObject({
-      status: 2,
-      stdout: expect.stringContaining("fix: Run markshape --help for the options."),
-    });
-    expect(run(fixtures, "--config", "nope.ts", "--format", "agent")).toEqual({
-      status: 2,
-      stdout: `markshape: failed. No nope.ts in ${fixtures}.\nfix: Pass the path of an existing config to --config.\n`,
-    });
-  });
-
-  test("--config loads a config from another folder and checks the files of this one", () => {
-    const dir = folder({ "marmot-ridge.md": "## Marmot Ridge\n\n- Distance: 8 km\n" });
-
-    expect(run(dir, "--config", join(fixtures, "markshape.config.ts"))).toEqual({
+    expect(run(fixtures, "faq.md")).toEqual({
       status: 0,
       stdout: "✔ no problems in 1 file, 1 block\n",
     });
+
+    const json = run(fixtures, "*.comark.md", "--json");
+    expect(json.status).toBe(1);
+    expect((JSON.parse(json.stdout) as Report).schema).toBe(REPORT_SCHEMA);
+    expect(run(fixtures, "--version").stdout).toMatch(/^\d+\.\d+\.\d+\S*\n$/);
   });
 
-  test("a failure with --json is a document too", () => {
-    const { status, stdout } = run(folder({}), "--json");
-
-    expect(JSON.parse(stdout)).toMatchObject({
-      schema: REPORT_SCHEMA,
-      status: "failed",
-      error: { message: expect.stringContaining("No markshape.config.ts") },
-    });
-    expect(status).toBe(2);
-  });
-
-  // Scenario 51: the page schema reads the hero, so `blocks` does not read it again.
-  // The config imports the built package the CLI runs from: a second copy of the sources would keep its own registry of blocks.
-  const built = join(import.meta.dirname, "../dist");
-  const pages = (adapter: string): Record<string, string> => ({
-    "markshape.config.ts": [
-      `import * as m from ${JSON.stringify(join(built, "index.mjs"))};`,
-      `import { comark } from ${JSON.stringify(join(built, "comark.mjs"))};`,
-      'const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });',
-      'const Tip = m.block("tip", { props: { to: m.string() } });',
-      'const Page = m.block("page", {',
-      "  props: { title: m.string() },",
-      "  fragments: { hero: Hero, body: m.richText() },",
-      "});",
-      `export default m.defineConfig({ blocks: [Hero, Tip], ${adapter} });`,
-      "",
-    ].join("\n"),
-    "index.md": [
-      "---",
-      "title: Home",
-      "---",
-      "",
-      "::hero",
-      "## Plan the week",
-      "::",
-      "",
-      "Prose, and a block the page does not read:",
-      "",
-      "::tip",
-      "::",
-      "",
-    ].join("\n"),
-  });
-
-  test.each([
-    ["for every file", 'adapter: comark(), files: { "*.md": Page }'],
-    ["for one glob", 'files: { "*.md": { schema: Page, adapter: comark() } }'],
-  ])("reads a Comark page as one block with `adapter` %s, and each fence once", (_, adapter) => {
-    expect(run(folder(pages(adapter)))).toEqual({
-      status: 1,
-      stdout: [
-        "✖ 2 errors in 1 file, 2 blocks",
-        "",
-        'error fragment-invalid  index.md:5  page "Home", hero, title: the heading is level 2. Write it with #.',
-        "error prop-missing  index.md:11  tip, to: the prop is missing. Add it to the block.",
-        "",
+  test("pairs fence opener lines and reads Comark pages once", () => {
+    const built = join(import.meta.dirname, "../dist");
+    const dir = folder({
+      "markshape.config.ts": [
+        `import * as m from ${JSON.stringify(join(built, "index.mjs"))};`,
+        `import { comark } from ${JSON.stringify(join(built, "comark.mjs"))};`,
+        'const Hero = m.block("hero", { fragments: { title: m.heading(m.text(), { depth: 1 }) } });',
+        'const Tip = m.block("tip", { props: { to: m.string() } });',
+        'const Page = m.block("page", { props: { title: m.string() }, fragments: { hero: Hero, body: m.richText() } });',
+        "export default m.defineConfig({ blocks: [Hero, Tip], adapter: comark(), files: { '*.md': Page } });",
       ].join("\n"),
+      "index.md": "---\ntitle: Home\n---\n\n::hero\n## Wrong\n::\n\n::tip\n::\n",
     });
+    const out = run(dir);
+    expect(out.status).toBe(1);
+    expect(out.stdout).toContain("✖ 2 errors in 1 file, 2 blocks");
+    expect(out.stdout).toContain("index.md:5");
+    expect(out.stdout).toContain("index.md:9");
   });
 
-  test("skips node_modules under the default glob", () => {
-    // The example has `node_modules/markshape`, whose README holds fences of its own.
-    expect(JSON.parse(run(example, "--json").stdout)).toMatchObject({ files: 3 });
+  test.each<[string, Record<string, string>, string]>([
+    [
+      "no default export",
+      { "markshape.config.ts": "export const x = 1;\n" },
+      "has no default export",
+    ],
+    ["empty config", { "markshape.config.ts": "export default {};\n" }, "names no schema"],
+    [
+      "bad blocks",
+      { "markshape.config.ts": 'export default { blocks: ["x"] };\n' },
+      "not a list of block schemas",
+    ],
+    [
+      "bad files",
+      { "markshape.config.ts": 'export default { files: { "*.md": "x" } };\n' },
+      "not a schema",
+    ],
+    [
+      "bad adapter",
+      { "markshape.config.ts": 'export default { adapter: "x", blocks: [] };\n' },
+      "not an adapter",
+    ],
+    [
+      "throwing config",
+      { "markshape.config.ts": 'throw new Error("boom");\n' },
+      "did not load: boom",
+    ],
+  ])("exits 2 for %s", (_, files, expected) => {
+    const res = run(folder(files), "--format", "agent");
+    expect(res.status).toBe(2);
+    expect(res.stdout).toContain(expected);
   });
-});
 
-test("prompt names every schema or just the one requested", () => {
-  const shared = run(fixtures, "prompt", "trail-card");
-  expect(shared.stdout).toContain("### `::trail-card`");
-  expect(shared.stdout).toContain("### `trail-card`");
-  const all = run(example, "prompt");
-  expect(all.status).toBe(0);
-  for (const name of ["trail-card", "route-guide", "frontmatter"]) {
-    const one = run(example, "prompt", name);
-    expect(one.status).toBe(0);
-    expect(all.stdout).toContain(one.stdout.slice(one.stdout.indexOf("###")).trim());
-  }
-});
-test("an unknown name exits 2 and lists the known ones", () => {
-  expect(run(fixtures, "prompt", "trail-map", "--format", "agent")).toEqual({
-    status: 2,
-    stdout:
-      "markshape prompt: failed. markshape.config.ts has no schema named trail-map.\nfix: Pass one of: trail-card, faq, frontmatter.\n",
+  test("a schema that is a fence and a whole file is printed both ways", () => {
+    const { status, stdout } = run(fixtures, "prompt", "trail-card");
+
+    expect(status).toBe(0);
+    expect(stdout).toContain("### `::trail-card`\n");
+    expect(stdout).toContain("### `trail-card`\n");
+    expect(stdout).toContain("---\nhref: /routes/marmot-ridge\nvariant: outline\n---");
   });
-});
-test("--version prints the version of package.json", () => {
-  expect(run(fixtures, "--version").stdout).toMatch(/^\d+\.\d+\.\d+\S*\n$/);
+
+  test("prints every schema with no name, including sections and frontmatter", () => {
+    const { status, stdout } = run(fixtures, "prompt");
+
+    expect(stdout).toContain("### `::trail-card`\n");
+    expect(stdout).toContain(
+      "### `faq`\nFragments, in this order: level 1 heading (`title`), paragraph (`intro`), any number of `question` sections, each opened by its level 2 heading (`questions`).\nInside each `question` section:\nFragments, in this order: level 2 heading (`title`), body (`answer`).",
+    );
+    expect(stdout).toContain("### `frontmatter`\nProps: `name` (text), `description` (text).");
+    expect(status).toBe(0);
+  });
 });

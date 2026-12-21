@@ -1,9 +1,12 @@
 // `block`, `variant` and `frontmatter`: the schema of a whole component.
+import { richText } from "./atoms.ts";
+import { own } from "./attrs.ts";
 import {
   byFragment,
-  sectionHeading,
+  sectionDepth,
   variantOptions,
   view,
+  type Action,
   type BlockFailed,
   type BlockOutput,
   type BlockSchema,
@@ -12,10 +15,7 @@ import {
   type Shape,
   type Variant,
 } from "./model.ts";
-import { present } from "./attrs.ts";
-import { richText } from "./atoms.ts";
 import { readBlock } from "./parse.ts";
-import type { Action } from "./model.ts";
 import type { StandardResult } from "./standard.ts";
 
 /**
@@ -83,15 +83,14 @@ function define<N extends string>(
       }
     }
     for (const key of sections ?? []) {
-      const fragment = fragments && Object.hasOwn(fragments, key) ? fragments[key] : undefined;
+      const fragment = own(fragments, key);
       const read = fragment && view(fragment).schema;
       if (!read) {
         throw new TypeError(
           `${name} lists "${key}" in sections, which takes the names of fragments that are a block schema or an \`array\` of one. Add that fragment, or remove the name.`,
         );
       }
-      // Without a depth every heading would open a section, and a sub-heading would end one.
-      if (sectionHeading(read)?.depth === undefined) {
+      if (sectionDepth(read) === undefined) {
         throw new TypeError(
           `${read.name} is a section of ${name}, so its first heading needs a depth, as in heading(text(), { depth: 2 }): that heading opens each section.`,
         );
@@ -110,29 +109,20 @@ function define<N extends string>(
     kind: "block",
     type,
     name,
-    ...attributes(plain),
+    ...(plain.title !== undefined && { title: plain.title }),
+    ...(plain.description !== undefined && { description: plain.description }),
     props: Object.freeze({ ...plain.props }),
     fragments: variants ? Object.freeze({}) : Object.freeze({ ...withBody(plain).fragments }),
-    ...(variants
-      ? { variant: Object.freeze({ ...variants, shapes: variants.shapes.map(withBody) }) }
-      : {}),
+    ...(plain.slots !== undefined && { slots: Object.freeze([...plain.slots]) }),
+    ...(plain.sections !== undefined && { sections: Object.freeze([...plain.sections]) }),
+    ...(plain.example !== undefined && { example: plain.example }),
+    ...(plain.loose === true && { loose: true as const }),
+    ...(variants && {
+      variant: Object.freeze({ ...variants, shapes: variants.shapes.map(withBody) }),
+    }),
   });
 }
 
-/** The options a schema keeps when it is described and rebuilt. */
-export function attributes(shape: Omit<Shape, "props" | "fragments" | "pipe">) {
-  const { title, description, slots, sections, example, loose } = shape;
-  return present({
-    title,
-    description,
-    slots: slots && [...slots],
-    sections: sections && [...sections],
-    example,
-    loose: loose === true ? loose : undefined,
-  });
-}
-
-/** A shape that names no fragments takes any Markdown, as `body`. `fragments: {}` takes none. */
 function withBody(shape: Shape): Shape {
   return shape.fragments === undefined
     ? Object.freeze({ ...shape, fragments: Object.freeze({ body: richText() }) })
@@ -145,8 +135,6 @@ export function withChecks(schema: BlockSchema, pipe: readonly Action<never>[]):
 
 // `validate` reads with the frozen schema it belongs to, so a copy gets its own.
 function seal<N extends string>(fields: Omit<BlockSchema<N>, "~standard">): BlockSchema<N> {
-  if (fields.slots) Object.freeze(fields.slots);
-  if (fields.sections) Object.freeze(fields.sections);
   const schema: BlockSchema<N> = Object.freeze({
     ...fields,
     "~standard": Object.freeze({

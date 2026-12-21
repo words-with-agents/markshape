@@ -1,6 +1,6 @@
 // The reading table over Comark's tree: what kind a tag is, the inline content of a node, and the
 // notes markshape keeps beside it. Nothing here changes a node it did not build.
-import { isRecord, jsonLiteral } from "./attrs.ts";
+import { isRecord, tryJson } from "./attrs.ts";
 import type { Block, Comment, Element, Node, NodeType } from "./types.ts";
 
 import { kinds } from "./vocabulary.ts";
@@ -230,7 +230,7 @@ export function componentOf(element: Element): Block {
     if (key === "$") continue;
     if (!key.startsWith(":") || typeof value !== "string") props[key.replace(/^:/, "")] = value;
     else {
-      const literal = jsonLiteral(value);
+      const literal = tryJson(value);
       if (literal === undefined) unbound[key.slice(1)] = value;
       else props[key.slice(1)] = literal;
     }

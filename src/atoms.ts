@@ -68,11 +68,6 @@ export function text(): Part<string> {
   return Object.freeze({ kind: "part", type: "text" });
 }
 
-// The output types are phantom fields, so the fragment carries no output value.
-function fragment(type: string, fields: Record<string, unknown>): Fragment<never> {
-  return Object.freeze({ kind: "fragment", type, ...fields });
-}
-
 /** Splits the inline content at the separator, `":"` by default: n keys split at the first n-1. */
 export function entry<S extends Record<string, Part<unknown>>>(
   shape: S,
@@ -90,13 +85,18 @@ export function heading<P extends Part<unknown> = Part<string>>(
   part?: P,
   options?: { depth?: 1 | 2 | 3 | 4 | 5 | 6 },
 ): Fragment<InferOutput<P>> {
-  return fragment("heading", { part: part ?? text(), depth: options?.depth });
+  return Object.freeze({
+    kind: "fragment",
+    type: "heading",
+    part: part ?? text(),
+    depth: options?.depth,
+  });
 }
 
 export function paragraph<P extends Part<unknown> = Part<Nodes>>(
   part?: P,
 ): Fragment<InferOutput<P>> {
-  return fragment("paragraph", { part: part ?? richText() });
+  return Object.freeze({ kind: "fragment", type: "paragraph", part: part ?? richText() });
 }
 
 /**
@@ -123,7 +123,11 @@ export function list(
   item?: Part<unknown> | BlockSchema | string,
   options?: { ordered?: boolean },
 ): Fragment<unknown> {
-  if (typeof item !== "string" && item?.kind === "block") {
+  if (typeof item === "string") {
+    const part = Object.freeze({ kind: "fragment", type: "block", ref: item });
+    return Object.freeze({ kind: "fragment", type: "list", part, ordered: options?.ordered });
+  }
+  if (item?.kind === "block") {
     for (const { props } of shapesOf(item)) {
       const name = Object.keys(props ?? {}).find((key) => key !== "checked");
       if (name === undefined) continue;
@@ -132,11 +136,12 @@ export function list(
       );
     }
   }
-  const part =
-    typeof item === "string"
-      ? Object.freeze({ kind: "fragment", type: "block", ref: item })
-      : (item ?? richText());
-  return fragment("list", { part, ordered: options?.ordered });
+  return Object.freeze({
+    kind: "fragment",
+    type: "list",
+    part: item ?? richText(),
+    ordered: options?.ordered,
+  });
 }
 
 /** One object per body row. A column is found by its header text, any case. */
@@ -163,7 +168,9 @@ export function table(
       'A table with free columns keeps them under "rest". Rename the column "rest".',
     );
   }
-  return fragment("table", {
+  return Object.freeze({
+    kind: "fragment",
+    type: "table",
     columns: Object.freeze({ ...columns }),
     rest: options?.rest,
   });
@@ -196,7 +203,8 @@ export function array<Output = unknown>(ref: string): Fragment<Output[]>;
 export function array(
   item: Atom<Kind, unknown> | BlockSchema | readonly BlockSchema[] | string,
 ): Atom<Kind, unknown> {
-  if (typeof item === "string") return fragment("array", { ref: item });
+  if (typeof item === "string")
+    return Object.freeze({ kind: "fragment", type: "array", ref: item });
   // `Array.isArray` does not narrow a readonly list out of the union.
   if (isList(item)) {
     const names = item.map(({ name }) => name);
@@ -219,10 +227,10 @@ export function array(
         );
       }
     }
-    return fragment("array", { schemas: Object.freeze([...item]) });
+    return Object.freeze({ kind: "fragment", type: "array", schemas: Object.freeze([...item]) });
   }
   const one = view(item);
-  if (one.schema) return fragment("array", { schema: one.schema });
+  if (one.schema) return Object.freeze({ kind: "fragment", type: "array", schema: one.schema });
   if (one.type === "array") {
     throw new TypeError(
       "`array` takes no `array`: Markdown has no list of lists. Write `array(…)` once, or `array(list(…))` for one item per list.",
@@ -251,7 +259,9 @@ export function code(options?: { lang?: string | readonly string[] }): Fragment<
   value: string;
 }> {
   const lang = options?.lang;
-  return fragment("code", {
+  return Object.freeze({
+    kind: "fragment",
+    type: "code",
     lang:
       lang === undefined ? undefined : Object.freeze(typeof lang === "string" ? [lang] : [...lang]),
   });
@@ -280,11 +290,10 @@ export function quote(): Fragment<Nodes> {
  * left there must have one of those names, and `[]` takes none. Any other is `block-unknown`.
  */
 export function richText(options?: { blocks?: readonly string[] }): Atom<"richText", Nodes> {
-  const blocks = options?.blocks;
   return Object.freeze({
     kind: "richText",
     type: "richText",
-    blocks: blocks && Object.freeze([...blocks]),
+    blocks: options?.blocks ? Object.freeze([...options.blocks]) : undefined,
   });
 }
 
@@ -361,81 +370,43 @@ export function pipe<S extends Atom<Kind, unknown> | BlockSchema | Shape>(
   ) as S;
 }
 
-function limit<T>(type: string): (value: number) => Action<T> {
-  return (value) => Object.freeze({ kind: "action", type, value });
-}
-
 /** Characters of a string, or items of a list. */
-export const minLength = /* @__PURE__ */ limit<string | readonly unknown[]>("minLength");
+const makeAction = <I>(type: string, extra?: Record<string, unknown>): Action<I> =>
+  Object.freeze({ kind: "action" as const, type, ...extra });
+export const minLength = (value: number): Action<string | readonly unknown[]> =>
+  makeAction("minLength", { value });
+export const maxLength = (value: number): Action<string | readonly unknown[]> =>
+  makeAction("maxLength", { value });
+export const maxWords = (value: number): Action<string | Nodes> =>
+  makeAction("maxWords", { value });
+export const minValue = (value: number): Action<number> => makeAction("minValue", { value });
+export const maxValue = (value: number): Action<number> => makeAction("maxValue", { value });
 
-export const maxLength = /* @__PURE__ */ limit<string | readonly unknown[]>("maxLength");
-
-export const maxWords = /* @__PURE__ */ limit<string | Nodes>("maxWords");
-
-/** A whole number. */
-export function integer(): Action<number> {
-  return Object.freeze({ kind: "action", type: "integer" });
-}
-
-export const minValue = /* @__PURE__ */ limit<number>("minValue");
-
-export const maxValue = /* @__PURE__ */ limit<number>("maxValue");
-
-/**
- * `fix` ends the message, so it says what to write. As a function it gets the value that failed.
- * `id` is the issue's `rule`, which tells a consumer which of its patterns failed.
- */
 export function regex(
   regex: RegExp,
   fix: string | ((value: string) => string),
   options?: { id?: string },
 ): Action<string> {
-  return Object.freeze({ kind: "action", type: "regex", regex, fix, id: options?.id });
+  return makeAction("regex", { regex, fix, id: options?.id });
 }
 
-/** `http`, `https`, `mailto` or a path. Never `javascript:`. */
-export function url(): Action<string> {
-  return Object.freeze({ kind: "action", type: "url" });
-}
-
-/**
- * The sentence of a prop or a fragment that is missing: `fix` is the `fix` of its `prop-missing`
- * or `fragment-missing` issue, and `id` its `rule`.
- */
 export function missing(fix: string, options?: { id?: string }): Action<unknown> {
-  return Object.freeze({ kind: "action", type: "missing", fix, id: options?.id });
+  return makeAction("missing", { fix, id: options?.id });
 }
 
-/**
- * What an editor shows: a `title`, a `description`, a `placeholder`, `examples`, an `icon`, a
- * `group`, a `widget` and any key of the consumer's own. It judges nothing, so `safeParse` reads
- * the same with and without it; `toJsonSchema` and `prompt` print it.
- */
 export function meta(meta: Meta): Action<unknown> & { readonly meta: Meta } {
-  return Object.freeze({ kind: "action", type: "meta", meta: Object.freeze({ ...meta }) });
+  return Object.freeze({ kind: "action" as const, type: "meta", meta: Object.freeze({ ...meta }) });
 }
 
 type Path = readonly (string | number)[];
 
-/**
- * `fix` is the message, so it says what to write. As a function it gets the value that failed.
- * `id` is the issue's `rule`, which tells a consumer which of its checks failed. `path` says where
- * in the value the problem is, which a check on a whole block needs. A check that finds several
- * problems returns one `{ path, fix, received, id }` each, and what one leaves out comes from
- * here. A check on a string, a number or a boolean gives that value as `received`, and gets the
- * text it was read from as `raw`, which tells `+5` from `5`.
- */
 export function check<I>(
   check: (value: I, source: CheckSource) => boolean | readonly CheckIssue[],
   fix: string | ((value: I) => string),
   options?: { id?: string; path?: Path | ((value: I) => Path) },
 ): Action<I> {
-  return Object.freeze({
-    kind: "action",
-    type: "check",
-    check,
-    fix,
-    id: options?.id,
-    path: options?.path,
-  });
+  return makeAction("check", { check, fix, id: options?.id, path: options?.path });
 }
+
+export const integer = (): Action<number> => makeAction("integer");
+export const url = (): Action<string> => makeAction("url");
