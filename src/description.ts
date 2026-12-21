@@ -112,10 +112,9 @@ const shapeMeta = (
 
 export function toDescription(schema: BlockSchema): BlockDescription {
   const walk: Walk = { blocks: {}, partial: false };
-  const body = bodyOf(schema, walk);
   return {
     markshape: DESCRIPTION_VERSION,
-    ...body,
+    ...bodyOf(schema, walk),
     ...(Object.keys(walk.blocks).length > 0 && { blocks: walk.blocks }),
     ...(walk.partial && { partial: true as const }),
   };
@@ -162,22 +161,22 @@ function refOf(schema: BlockSchema, walk: Walk): { type: "block"; name: string }
 function atomOf(value: Built, walk: Walk): AtomDescription {
   if ("~standard" in value) return refOf(value, walk);
   const a: AtomView = value;
-  const { options, separator, depth, ordered, lang, blocks, fallback } = a;
+  const { type, ref, options, separator, depth, ordered, lang, blocks, fallback } = a;
   const child = (one: Built) => atomOf(one, walk);
-  const of = a.item ?? a.of ?? (a.type === "array" ? a.schema : undefined);
+  const nested = type === "array" ? (a.item ?? a.schema) : a.of;
+  const of = a.schemas ? a.schemas.map(child) : nested && child(nested);
   return {
-    type: a.type,
+    type,
     // An optional nested block is the fragment of that block with `optional` set.
-    ...(a.type === "block" && a.schema && { name: refOf(a.schema, walk).name }),
-    ...(a.ref !== undefined && { ref: a.ref }),
-    ...(a.schemas ? { of: a.schemas.map(child) } : of && { of: child(of) }),
+    ...(type === "block" && a.schema && { name: refOf(a.schema, walk).name }),
+    ...(of && { of }),
     ...(a.part && { part: child(a.part) }),
     ...(a.rest && { rest: child(a.rest) }),
     ...(a.shape && { shape: mapValues(a.shape, child) }),
     ...(a.columns && { columns: mapValues(a.columns, child) }),
     ...(a.pipe && { pipe: actionsOf(a.pipe, walk) }),
     ...Object.fromEntries(
-      Object.entries({ options, separator, depth, ordered, lang, blocks, fallback }).filter(
+      Object.entries({ ref, options, separator, depth, ordered, lang, blocks, fallback }).filter(
         ([, v]) => v !== undefined,
       ),
     ),
