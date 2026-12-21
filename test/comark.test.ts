@@ -105,28 +105,23 @@ test("streaming partial reads mark open fences and match fresh parses across inc
 });
 
 test("streaming partial reads refresh cached prefix blocks when data or file changes", async () => {
-  const doc = [
-    '::trail-card{:title="frontmatter.title" :stars="4"}\nFirst.\n::\n\n',
-    '::trail-card{:title="frontmatter.title" :stars="5"}\nSecond.\n::\n',
-  ];
+  const doc = '::trail-card{:title="frontmatter.title" :stars="4"}\nFirst.\n::\n\nNext.\n\nLast';
   const inc = comark();
-  const first = await inc.read(doc[0]!, {
-    partial: true,
-    file: "a.md",
-    data: { frontmatter: { title: "Alpha" } },
-  });
-  expect(first[0]?.props).toEqual({ title: "Alpha", stars: 4 });
-  expect(first[0]?.file).toBe("a.md");
+  const options = { partial: true, file: "a.md", data: { frontmatter: { title: "Alpha" } } };
+  const [first] = await inc.read(doc, options);
+  first!.props.title = "Edited";
+  first!.children.length = 0;
+  const [next] = await inc.read(doc + " a", options);
+  expect(next!.props).toEqual({ title: "Alpha", stars: 4 });
+  expect(next!.children).toHaveLength(1);
 
-  const second = await inc.read(doc.join(""), {
-    partial: true,
-    file: "b.md",
-    data: { frontmatter: { title: "Beta" } },
-  });
-  expect(second.map((b) => [b.props, b.file])).toEqual([
-    [{ title: "Beta", stars: 4 }, "b.md"],
-    [{ title: "Beta", stars: 5 }, "b.md"],
-  ]);
+  options.data.frontmatter.title = "Beta";
+  const [changed] = await inc.read(doc + " ab", options);
+  expect(changed!.props.title).toBe("Beta");
+
+  options.file = "b.md";
+  const [moved] = await inc.read(doc + " abc", options);
+  expect(moved!.file).toBe("b.md");
 });
 
 test("tryJson matches JSON.parse on literals, whitespace, and non-JSON paths", () => {

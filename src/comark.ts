@@ -111,9 +111,23 @@ const EMPTY_RENDER_DATA = { frontmatter: {}, meta: {}, data: {}, props: {} };
 interface CachedTopNode {
   node: Node;
   file: string | undefined;
-  blocks: readonly Block[];
   pairs: readonly (readonly [Element, Block])[];
   deps: readonly (readonly [string, unknown])[];
+}
+
+// Keep the element identities used by blockOf, but give each read its own mutable containers.
+function copyBlock(block: Block): Block {
+  const copy = { ...block, props: { ...block.props }, children: block.children.slice() };
+  if (block.bound) copy.bound = { ...block.bound };
+  if (block.unbound) copy.unbound = { ...block.unbound };
+  if (block.unsafe) copy.unsafe = { ...block.unsafe };
+  if (block.written) copy.written = block.written.slice();
+  return copy;
+}
+
+// A shallow copy cannot isolate object-valued literals between reads.
+function hasObjectValue(record: Record<string, unknown>): boolean {
+  return Object.values(record).some((value) => value !== null && typeof value === "object");
 }
 
 function readPath(data: Data, path: string): unknown {
@@ -172,24 +186,31 @@ export function comark(): ComarkAdapter {
             prev &&
             prev.node === node &&
             prev.file === file &&
-            prev.blocks.every((b) => richProps(schemas, b.name).length === 0) &&
+            prev.pairs.every(([, b]) => richProps(schemas, b.name).length === 0) &&
             prev.deps.every(([path, expected]) => Object.is(readPath(mergedData, path), expected))
           ) {
             for (const [el, blk] of prev.pairs) {
-              if (blockOf(el) !== blk) registerBlock(el, blk);
+              const block = copyBlock(blk);
+              registerBlock(el, block);
+              blocks.push(block);
             }
-            for (const blk of prev.blocks) blocks.push(blk);
             nextCache[i] = prev;
             continue;
           }
           if (i < cacheLimit) {
-            const nodeBlocks: Block[] = [];
             const pairs: [Element, Block][] = [];
             const deps: [string, unknown][] = [];
-            registerNode(node, mergedData, file, nodeBlocks, pairs, deps);
-            for (const blk of nodeBlocks) blocks.push(blk);
-            if (nodeBlocks.every((b) => richProps(schemas, b.name).length === 0)) {
-              nextCache[i] = { node, file, blocks: nodeBlocks, pairs, deps };
+            registerNode(node, mergedData, file, blocks, pairs, deps);
+            if (
+              pairs.every(
+                ([, b]) =>
+                  richProps(schemas, b.name).length === 0 &&
+                  !hasObjectValue(b.props) &&
+                  (!b.unsafe || !hasObjectValue(b.unsafe)),
+              )
+            ) {
+              for (const pair of pairs) pair[1] = copyBlock(pair[1]);
+              nextCache[i] = { node, file, pairs, deps };
             }
           } else {
             registerNode(node, mergedData, file, blocks);
