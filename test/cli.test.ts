@@ -124,4 +124,21 @@ describe("markshape CLI", () => {
     expect(stdout).toContain("### `frontmatter`\nProps: `name` (text), `description` (text).");
     expect(status).toBe(0);
   });
+
+  test("emits markshape/prompt@1 JSON for prompt --json and exits 2 for missing --config or unmatched globs", () => {
+    const promptJson = run(fixtures, "prompt", "frontmatter", "--json");
+    expect(promptJson.status).toBe(0);
+    const parsed = JSON.parse(promptJson.stdout) as { schema: string; prompt: string };
+    expect(parsed.schema).toBe("markshape/prompt@1");
+    expect(parsed.prompt).toContain("### `frontmatter`");
+
+    const missingConfig = run(fixtures, "--config", "does-not-exist.ts", "--format", "agent");
+    expect(missingConfig.status).toBe(2);
+    expect(missingConfig.stdout).toContain("No does-not-exist.ts in");
+    expect(missingConfig.stdout).toContain("Pass the path of an existing config to --config.");
+
+    const unmatched = run(fixtures, "no-such-folder/**/*.md", "--format", "agent");
+    expect(unmatched.status).toBe(2);
+    expect(unmatched.stdout).toContain("No file matches no-such-folder/**/*.md");
+  });
 });
