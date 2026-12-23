@@ -18,7 +18,7 @@ Follow https://markshape.wordswithagents.com/guide/installation to install marks
 ### 1. Install markshape
 
 ```sh pm
-pnpm add markshape comark
+pnpm add markshape comark@~0.10.1
 ```
 
 ### 2. Write the schema
