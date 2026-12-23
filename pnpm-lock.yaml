@@ -218,6 +218,9 @@ catalogs:
     svelte:
       specifier: ^5.61.1
       version: 5.61.1
+    tinyaml:
+      specifier: ^0.1.4
+      version: 0.1.4
     tsrs:
       specifier: 0.20.1-ts7.1.0-beta
       version: 0.20.1-ts7.1.0-beta
@@ -236,9 +239,6 @@ catalogs:
     vue:
       specifier: ^3.5.47
       version: 3.5.47
-    yaml:
-      specifier: ^2.9.1
-      version: 2.9.1
     zod:
       specifier: ^4.6.7
       version: 4.6.7
@@ -259,9 +259,9 @@ importers:
       readerly:
         specifier: 'catalog:'
         version: 0.3.0
-      yaml:
+      tinyaml:
         specifier: 'catalog:'
-        version: 2.9.1
+        version: 0.1.4(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(vite-doctor@0.3.3(acorn@8.19.2)(dotenv@17.4.2)(esbuild@0.28.2)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)(nuxt@4.7.1(55abb5a50e9956bafbd441404f58ce94))(rolldown@1.5.1)(rollup@4.71.1)(supports-color@10.2.2)(tsrs@0.20.1-ts7.1.0-beta)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)))(yaml-eslint-parser@2.1.0)
     devDependencies:
       '@sveltejs/vite-plugin-svelte':
         specifier: 'catalog:'
@@ -8689,6 +8689,22 @@ packages:
 
   tiny-inflate@1.0.3:
     resolution: {integrity: sha512-pkY1fj1cKHb2seWDy0B16HeWyczlJA9/WW3u3c4z/NiWDsO3DOU5D7nhTLE9CF0yXv/QZFY7sEJmj24dK+Rrqw==}
+
+  tinyaml@0.1.4:
+    resolution: {integrity: sha512-d5cYBlw87kXUAuM5tM/jgJPE6f3A2ilLIJ7Zai0yqf2dy5Y6MHgdSmdyfhok6ID08tBAn0jTYULS9ZVtMKWt2Q==}
+    engines: {node: '>=22.12.0'}
+    hasBin: true
+    peerDependencies:
+      eslint: '>=9.15.0'
+      vite-doctor: '>=0.1.1'
+      yaml-eslint-parser: '>=2.0.0'
+    peerDependenciesMeta:
+      eslint:
+        optional: true
+      vite-doctor:
+        optional: true
+      yaml-eslint-parser:
+        optional: true
 
   tinybench@6.2.5:
     resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
@@ -19292,6 +19308,12 @@ snapshots:
       - react-native-b4a
 
   tiny-inflate@1.0.3: {}
+
+  tinyaml@0.1.4(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(vite-doctor@0.3.3(acorn@8.19.2)(dotenv@17.4.2)(esbuild@0.28.2)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)(nuxt@4.7.1(55abb5a50e9956bafbd441404f58ce94))(rolldown@1.5.1)(rollup@4.71.1)(supports-color@10.2.2)(tsrs@0.20.1-ts7.1.0-beta)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)))(yaml-eslint-parser@2.1.0):
+    optionalDependencies:
+      eslint: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
+      vite-doctor: 0.3.3(acorn@8.19.2)(dotenv@17.4.2)(esbuild@0.28.2)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)(nuxt@4.7.1(55abb5a50e9956bafbd441404f58ce94))(rolldown@1.5.1)(rollup@4.71.1)(supports-color@10.2.2)(tsrs@0.20.1-ts7.1.0-beta)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+      yaml-eslint-parser: 2.1.0
 
   tinybench@6.2.5: {}
 
