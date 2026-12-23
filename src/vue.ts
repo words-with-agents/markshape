@@ -69,6 +69,12 @@ function mergeType(
       ...(Array.isArray(right) ? right : [right]),
     ]),
   ];
+  // Vue casts empty and name-matching strings to true when Boolean comes first.
+  // A standalone flag deliberately keeps Boolean first.
+  if (right === String && unique.includes(Boolean) && unique[0] !== String) {
+    unique.splice(unique.indexOf(String), 1);
+    unique.unshift(String);
+  }
   // SAFETY: Vue accepts a single constructor or a list of constructors as `PropType<unknown>`.
   return (unique.length === 1 ? unique[0] : unique) as PropType<unknown>;
 }
@@ -79,8 +85,10 @@ function runtimeType(atom: AtomView): PropType<unknown> | null {
   if (atom.type === "bound") return atom.of ? runtimeType(view(atom.of)) : null;
   if (atom.part && (atom.type === "heading" || atom.type === "paragraph"))
     return runtimeType(view(atom.part));
-  if (atom.type === "flag")
-    return mergeType(Boolean, atom.of ? runtimeType(view(atom.of)) : String);
+  if (atom.type === "flag") {
+    const type = atom.of ? runtimeType(view(atom.of)) : String;
+    return type === String ? [Boolean, String] : mergeType(Boolean, type);
+  }
   // With free columns a table is `{ headers, rows }`.
   if (atom.type === "table") return atom.rest ? Object : Array;
   // An entry, a code block, an image and a link fall back to Object.
@@ -114,10 +122,7 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
           type: runtimeType(atom),
           // A key of one variant is not there in another.
           required: !optional && shapes.length === 1,
-          // Vue takes a list or an object as a default only from a function.
-          ...(fallback !== undefined && {
-            default: typeof fallback === "object" ? () => fallback : fallback,
-          }),
+          ...(fallback !== undefined && { default: fallback }),
         };
       }
       if (!next) continue;
@@ -126,9 +131,16 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
         ? {
             ...(next.required === undefined ? {} : { required: next.required }),
             type: mergeType(previous.type, next.type),
+            ...(next.default !== undefined &&
+              Object.is(previous.default, next.default) && { default: next.default }),
           }
         : next;
     }
+  }
+  // Compare raw fallbacks before wrapping object defaults in Vue factories.
+  for (const option of Object.values(options)) {
+    const fallback = option.default;
+    if (typeof fallback === "object") option.default = () => fallback;
   }
   // SAFETY: one entry per key of the output but the rich text, which is what `PropOptions` lists.
   return options as PropOptions<InferOutput<S>>;
