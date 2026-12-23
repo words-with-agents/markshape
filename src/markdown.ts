@@ -3,7 +3,7 @@ import type { Definition, Nodes as MdastNodes, Parent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
-import { parse, stringify as stringifyYaml } from "yaml";
+import { parse, stringify as stringifyYaml } from "tinyaml/yaml";
 import { own, defined, isRecord } from "./attrs.ts";
 import { richProps, type BlockSchema } from "./model.ts";
 import { childrenOf, linesIn, taskItem, withoutNotes } from "./nodes.ts";

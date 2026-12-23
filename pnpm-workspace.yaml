@@ -24,13 +24,13 @@ catalog:
   react-dom: ^19.3.1
   readerly: ^0.3.0
   svelte: ^5.61.1
+  tinyaml: ^0.1.4
   tsrs: 0.20.1-ts7.1.0-beta
   typescript: ^7.0.2
   valibot: ^1.6.0
   vite-doctor: ^0.3.3
   vite-plus: ^1.4.0
   vue: ^3.5.47
-  yaml: ^2.9.1
   zod: ^4.6.7
 
 minimumReleaseAgeExclude:
@@ -43,6 +43,8 @@ minimumReleaseAgeExclude:
   # glosslint checks the words of README.md and docs/content (lint:words).
   - glosslint@0.2.3
   - readerly@0.3.0
+  # onmax/tiny publishes tinyaml.
+  - tinyaml@0.1.4
 
 allowBuilds:
   esbuild: true
