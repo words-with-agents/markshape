@@ -93,3 +93,74 @@ test("propsOf maps atoms, Standard Schema, variants and defaults", () => {
     title: { type: String, required: false },
   });
 });
+
+test("propsOf merges runtime types across variant shapes without Vue prop warnings", async () => {
+  const Metric = m.block(
+    "metric",
+    m.variant("kind", [
+      { props: { kind: m.picklist(["text"]), value: m.string(), raw: m.bound() } },
+      { props: { kind: m.picklist(["count"]), value: m.number(), raw: m.string() } },
+    ]),
+  );
+  expect(propsOf(Metric)).toEqual({
+    kind: { type: String, required: false },
+    value: { type: [String, Number], required: false },
+    raw: { type: null, required: false },
+  });
+
+  const warnings: string[] = [];
+  const Comp = defineComponent({
+    props: propsOf(Metric),
+    setup(props) {
+      return () => h("span", `${String(props.kind)}:${String(props.value)}`);
+    },
+  });
+  for (const props of [
+    { kind: "text", value: "hello", raw: 123 },
+    { kind: "count", value: 42, raw: "ok" },
+  ]) {
+    const app = createSSRApp(Comp, props);
+    app.config.warnHandler = (msg) => warnings.push(msg);
+    await renderToString(app);
+  }
+  expect(warnings).toEqual([]);
+});
+
+test("variant strings survive Boolean casting in either shape order", async () => {
+  const toggle = { props: { kind: m.picklist(["toggle"]), value: m.boolean() } };
+  const text = { props: { kind: m.picklist(["text"]), value: m.string() } };
+  for (const shapes of [
+    [toggle, text],
+    [text, toggle],
+  ] as const) {
+    const schema = m.block("field", m.variant("kind", [...shapes]));
+    const Field = defineComponent({
+      props: propsOf(schema),
+      setup(props) {
+        return () => h("span", String(props.value));
+      },
+    });
+    for (const value of ["", "value"]) {
+      const app = createSSRApp(Field, { kind: "text", value });
+      expect(await renderToString(app)).toBe(`<span>${value}</span>`);
+    }
+  }
+  expect(propsOf(m.block("flag", { props: { value: m.flag(m.string()) } })).value.type).toEqual([
+    Boolean,
+    String,
+  ]);
+});
+
+test("variant props retain only agreed defaults", () => {
+  const shape = (kind: string) => ({
+    props: {
+      kind: m.picklist([kind]),
+      size: m.optional(m.string(), "compact"),
+      label: m.optional(m.string(), kind),
+    },
+  });
+  const schema = m.block("card", m.variant("kind", [shape("a"), shape("b")]));
+  const options = propsOf(schema);
+  expect(options.size).toHaveProperty("default", "compact");
+  expect(options.label).not.toHaveProperty("default");
+});
