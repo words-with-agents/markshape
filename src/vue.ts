@@ -52,15 +52,35 @@ const JSON_TYPES = {
   object: Object,
 } satisfies Record<string, PropType<unknown>>;
 
+interface RuntimeProp {
+  type: PropType<unknown> | null;
+  required?: boolean;
+  default?: unknown;
+}
+
+function mergeType(
+  left: PropType<unknown> | null,
+  right: PropType<unknown> | null,
+): PropType<unknown> | null {
+  if (left === null || right === null) return null;
+  const unique = [
+    ...new Set([
+      ...(Array.isArray(left) ? left : [left]),
+      ...(Array.isArray(right) ? right : [right]),
+    ]),
+  ];
+  // SAFETY: Vue accepts a single constructor or a list of constructors as `PropType<unknown>`.
+  return (unique.length === 1 ? unique[0] : unique) as PropType<unknown>;
+}
+
 /** The constructor Vue checks a value against in development. */
 function runtimeType(atom: AtomView): PropType<unknown> | null {
   // A bound prop is what its schema reads, and any value without one.
   if (atom.type === "bound") return atom.of ? runtimeType(view(atom.of)) : null;
   if (atom.part && (atom.type === "heading" || atom.type === "paragraph"))
     return runtimeType(view(atom.part));
-  // SAFETY: Vue takes a list of constructors, and a flag is `true` or what its schema reads.
   if (atom.type === "flag")
-    return [Boolean, atom.of ? runtimeType(view(atom.of)) : String] as PropType<unknown>;
+    return mergeType(Boolean, atom.of ? runtimeType(view(atom.of)) : String);
   // With free columns a table is `{ headers, rows }`.
   if (atom.type === "table") return atom.rest ? Object : Array;
   // An entry, a code block, an image and a link fall back to Object.
@@ -75,21 +95,22 @@ function runtimeType(atom: AtomView): PropType<unknown> | null {
  */
 export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutput<S>> {
   const shapes = shapesOf(schema);
-  const options: Record<string, object> = {};
+  const options: Record<string, RuntimeProp> = {};
   for (const shape of shapes) {
     const fragments = shape.fragments ?? {};
     for (const [name, prop] of Object.entries({ ...shape.props, ...fragments })) {
+      let next: RuntimeProp | undefined;
       // A validator from another library says what Vue can check only through its JSON Schema.
       if (isStandardSchema(prop)) {
         const type = jsonSchemaOf(prop, "output")?.type;
-        options[name] = {
+        next = {
           type: typeof type === "string" ? (own(JSON_TYPES, type) ?? null) : null,
         };
         // Rich text is the slot as a fragment, and a list of nodes as a prop.
       } else if (prop.type !== "richText" || !Object.hasOwn(fragments, name)) {
         const atom = view(prop);
         const { fallback, optional } = atom;
-        options[name] = {
+        next = {
           type: runtimeType(atom),
           // A key of one variant is not there in another.
           required: !optional && shapes.length === 1,
@@ -99,6 +120,14 @@ export function propsOf<S extends BlockSchema>(schema: S): PropOptions<InferOutp
           }),
         };
       }
+      if (!next) continue;
+      const previous = own(options, name);
+      options[name] = previous
+        ? {
+            ...(next.required === undefined ? {} : { required: next.required }),
+            type: mergeType(previous.type, next.type),
+          }
+        : next;
     }
   }
   // SAFETY: one entry per key of the output but the rich text, which is what `PropOptions` lists.

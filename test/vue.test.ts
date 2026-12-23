@@ -93,3 +93,35 @@ test("propsOf maps atoms, Standard Schema, variants and defaults", () => {
     title: { type: String, required: false },
   });
 });
+
+test("propsOf merges runtime types across variant shapes without Vue prop warnings", async () => {
+  const Metric = m.block(
+    "metric",
+    m.variant("kind", [
+      { props: { kind: m.picklist(["text"]), value: m.string(), raw: m.bound() } },
+      { props: { kind: m.picklist(["count"]), value: m.number(), raw: m.string() } },
+    ]),
+  );
+  expect(propsOf(Metric)).toEqual({
+    kind: { type: String, required: false },
+    value: { type: [String, Number], required: false },
+    raw: { type: null, required: false },
+  });
+
+  const warnings: string[] = [];
+  const Comp = defineComponent({
+    props: propsOf(Metric),
+    setup(props) {
+      return () => h("span", `${String(props.kind)}:${String(props.value)}`);
+    },
+  });
+  for (const props of [
+    { kind: "text", value: "hello", raw: 123 },
+    { kind: "count", value: 42, raw: "ok" },
+  ]) {
+    const app = createSSRApp(Comp, props);
+    app.config.warnHandler = (msg) => warnings.push(msg);
+    await renderToString(app);
+  }
+  expect(warnings).toEqual([]);
+});
