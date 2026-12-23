@@ -17,11 +17,13 @@ Describe each Markdown component once: one schema validates the Markdown, types 
 
 ## Install
 
+The example below uses [Comark fences](https://markshape.wordswithagents.com/integrations/comark). Install both packages on Node.js 22.20+:
+
 ```sh
-npm install markshape
+npm install markshape comark@~0.10.1
 ```
 
-Requires Node.js 22.20+. Optional peers: `comark` for [Comark fences](https://markshape.wordswithagents.com/integrations/comark), and `vue`, `react` or `svelte` for [renderers](https://markshape.wordswithagents.com/guide/renderers).
+For plain Markdown, install `markshape` alone. Add `vue`, `react` or `svelte` for [renderers](https://markshape.wordswithagents.com/guide/renderers).
 
 ## Use
 
