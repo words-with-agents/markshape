@@ -213,8 +213,8 @@ catalogs:
       specifier: ^19.3.1
       version: 19.3.1
     readerly:
-      specifier: ^0.2.1
-      version: 0.2.1
+      specifier: ^0.3.0
+      version: 0.3.0
     svelte:
       specifier: ^5.61.1
       version: 5.61.1
@@ -258,7 +258,7 @@ importers:
         version: 3.0.0
       readerly:
         specifier: 'catalog:'
-        version: 0.2.1
+        version: 0.3.0
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -8326,8 +8326,8 @@ packages:
     resolution: {integrity: sha512-uMPKOTGXHUxovz66M+4jhuZqXmcTkoKILUUzx+NuX4xv1GPGfRlLoKWl2aDh+uRqlTIqfft+2EffOzdphysgQQ==}
     engines: {node: '>=22.12.0'}
 
-  readerly@0.2.1:
-    resolution: {integrity: sha512-X/pWFdwo8qiapnDCgKw6A2NClwTjJQGn/lzZWcobIJZm+7B7s7z2JC/slefwm5rSxM5rc9WoxpVVptpYGL/oVQ==}
+  readerly@0.3.0:
+    resolution: {integrity: sha512-rGpa5Q1hJ2e8u3yow+5dsn6mS/m4ATq56tLv3qajDD6YMDZoIL+8PPGmWcbihgPRi+xvU0RkIQJ6LchgyMHNyg==}
     engines: {node: '>=22.12.0'}
 
   redis-errors@1.2.0:
@@ -18839,7 +18839,7 @@ snapshots:
 
   readerly@0.1.2: {}
 
-  readerly@0.2.1: {}
+  readerly@0.3.0: {}
 
   redis-errors@1.2.0: {}
 

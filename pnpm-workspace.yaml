@@ -22,7 +22,7 @@ catalog:
   publint: ^0.3.25
   react: ^19.3.1
   react-dom: ^19.3.1
-  readerly: ^0.2.1
+  readerly: ^0.3.0
   svelte: ^5.61.1
   tsrs: 0.20.1-ts7.1.0-beta
   typescript: ^7.0.2
@@ -42,6 +42,7 @@ minimumReleaseAgeExclude:
   - vite-doctor
   # glosslint checks the words of README.md and docs/content (lint:words).
   - glosslint@0.2.3
+  - readerly@0.3.0
 
 allowBuilds:
   esbuild: true
