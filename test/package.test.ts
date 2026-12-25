@@ -107,3 +107,8 @@ test("the built core has 41 runtime exports, and none of the names of 0.0.1 that
     ]),
   );
 });
+
+test("the published Markdown types resolve mdast outside the build workspace", () => {
+  const entry = new URL("../dist/markdown.d.mts", import.meta.url);
+  expect(readFileSync(entry, "utf8")).toContain('from "mdast"');
+});
