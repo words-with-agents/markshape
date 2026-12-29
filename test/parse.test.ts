@@ -153,7 +153,7 @@ test("prop issue order follows written order, then missing props; richText props
     name: "shot",
     props: { colour: "red", width: "wide", note: "Hi" },
     unbound: { title: "fm.name" },
-    written: [":title", "colour", "width", "note"],
+    written: [":title", "colour", "width", "note", "title"],
     children: [],
   });
   expect(res.issues.map(({ code, path }) => `${code} ${path[0]}`)).toEqual([

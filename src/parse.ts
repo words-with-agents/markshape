@@ -399,10 +399,12 @@ function readProps(
     ...unbound.keys(),
     ...unsafe.keys(),
   ];
-  const rank = ([, { path }]: Finding): number => {
-    const index = order.indexOf(String(path[0]));
-    return index < 0 ? order.length : index;
-  };
+  const ranks = new Map<string, number>();
+  for (const [index, name] of order.entries()) {
+    // A prop can be there twice, as `to` beside `:to`: it is where it was first written.
+    if (!ranks.has(name)) ranks.set(name, index);
+  }
+  const rank = ([, { path }]: Finding): number => ranks.get(String(path[0])) ?? order.length;
   // `sort` is stable, so the issues of one prop, and the missing props, keep the order they were found in.
   issues.sort((a, b) => rank(a) - rank(b));
 }
@@ -677,16 +679,24 @@ const UNREAD = new Error("A block check read a key that has an issue.");
 const refused = new WeakMap<object, ReadonlySet<unknown>>();
 const deep = new WeakSet<Finding>();
 
-function guard(value: unknown): unknown {
+// `seen` keeps what was given for each value, so a check that reads `rows` once per row does not look
+// through every row each time. Each run of the checks has its own.
+function guard(value: unknown, seen = new Map<object, unknown>()): unknown {
   if (typeof value !== "object" || value === null) return value;
+  const known = seen.get(value);
+  if (known !== undefined) return known;
   const failed = refused.get(value);
-  if (!failed && !(Array.isArray(value) && value.some((item) => refused.has(item)))) return value;
-  return new Proxy(value, {
-    get(target, key, receiver): unknown {
-      if (typeof key === "string" && failed?.has(key)) throw UNREAD;
-      return guard(Reflect.get(target, key, receiver));
-    },
-  });
+  const sound = !failed && !(Array.isArray(value) && value.some((item) => refused.has(item)));
+  const guarded = sound
+    ? value
+    : new Proxy(value, {
+        get(target, key, receiver): unknown {
+          if (typeof key === "string" && failed?.has(key)) throw UNREAD;
+          return guard(Reflect.get(target, key, receiver), seen);
+        },
+      });
+  seen.set(value, guarded);
+  return guarded;
 }
 
 function runChecks(
