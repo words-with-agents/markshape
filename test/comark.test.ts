@@ -239,6 +239,8 @@ test("tryJson matches JSON.parse on literals, whitespace, and non-JSON paths", (
   expect(tryJson("\tnull")).toBeNull();
   expect(tryJson("42")).toBe(42);
   expect(tryJson('{"a":1}')).toEqual({ a: 1 });
+  expect(tryJson(' {"a":1} \n')).toEqual({ a: 1 });
+  expect(tryJson('{"a":1')).toBeUndefined();
   expect(tryJson("frontmatter.title")).toBeUndefined();
   expect(tryJson("trueish")).toBeUndefined();
   expect(tryJson("\u00a0true")).toBeUndefined();

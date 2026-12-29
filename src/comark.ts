@@ -18,7 +18,7 @@ import { richProps, type BlockSchema } from "./model.ts";
 // `markshape/comark`: the adapter for Comark fences. Comark's tree, compact tuples
 // `[tag, attrs, ...children]`, is the node model, so this reads it and converts nothing: each
 // component element is registered with the block it makes, and a block's children are the element's own.
-import { blockOf, childrenOf, isElement, registerBlock, typeOf } from "./nodes.ts";
+import { blockOf, childrenOf, copyBlock, isElement, registerBlock, typeOf } from "./nodes.ts";
 // `markshape/comark`: the adapter for Comark fences. Comark's tree, compact tuples
 // `[tag, attrs, ...children]`, is the node model, so this reads it and converts nothing: each
 // component element is registered with the block it makes, and a block's children are the element's own.
@@ -131,16 +131,6 @@ interface CachedTopNode {
   file: string | undefined;
   pairs: readonly (readonly [Element, Block])[];
   deps: readonly (readonly [string, unknown])[];
-}
-
-// Keep the element identities used by blockOf, but give each read its own mutable containers.
-function copyBlock(block: Block): Block {
-  const copy = { ...block, props: { ...block.props }, children: block.children.slice() };
-  if (block.bound) copy.bound = { ...block.bound };
-  if (block.unbound) copy.unbound = { ...block.unbound };
-  if (block.unsafe) copy.unsafe = { ...block.unsafe };
-  if (block.written) copy.written = block.written.slice();
-  return copy;
 }
 
 // A shallow copy cannot isolate object-valued literals between reads.

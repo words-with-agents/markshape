@@ -7,6 +7,7 @@ import {
   MARKDOWN,
   MARKDOWN_DESCRIPTION,
   MARKDOWN_PROPS,
+  blocksOf,
   describe,
   elementKeys,
   exampleOf,
@@ -17,6 +18,7 @@ import {
   toElement,
   type AdapterError,
   type Element,
+  type Progress,
 } from "./genui.ts";
 import type { JsonSchema } from "./json-schema.ts";
 import type { BlockSchema } from "./model.ts";
@@ -73,9 +75,18 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
   const library = libraryOf(options.blocks);
   const names = [...library.keys(), MARKDOWN];
 
+  let last: Progress<Spec | undefined> | undefined;
+
   function load(source: string, partial = false): { blocks: Block[]; errors: AdapterError[] } {
     const errors: AdapterError[] = [];
-    const spec = specOf(source);
+    const start: Progress<Spec | undefined> =
+      partial && last && source.startsWith(last.base)
+        ? last
+        : { base: "", value: undefined, prose: new Map() };
+    last = partial ? start : undefined;
+    const progress = specOf(source, start, partial);
+    if (progress.found) return { blocks: blocksOf(progress.found), errors };
+    const spec = progress.value;
     if (!spec) {
       return {
         blocks: [],
@@ -91,7 +102,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
 
     /** Whether `key` names an element a block can hold. What it finds wrong goes to `errors`. */
     const known = (key: unknown, parent?: Element, path: string[] = []): key is string => {
-      const raw = typeof key === "string" ? elements[key] : undefined;
+      const raw = typeof key === "string" ? own(elements, key) : undefined;
       if (typeof key !== "string" || !isRecord(raw)) {
         if (parent && partial) parent.open = true;
         errors.push(
@@ -128,7 +139,8 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
     };
 
     const build = (key: string, path: string[]): Element => {
-      const raw = isRecord(elements[key]) ? elements[key] : {};
+      const entry = own(elements, key);
+      const raw = isRecord(entry) ? entry : {};
       const element: Element = { type: String(raw.type), id: key, props: {}, slots: {} };
       for (const field of IGNORED) {
         if (raw[field] !== undefined) {
@@ -145,7 +157,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
         } else if (typeof value.$state === "string") {
           const keys = keysOf(value.$state);
           const found = keys.reduce<unknown>(
-            (data, one) => (isRecord(data) ? data[one] : undefined),
+            (data, one) => (isRecord(data) ? own(data, one) : undefined),
             spec.state,
           );
           if (found === undefined) (element.unbound ??= {})[name] = keys.join(".");
@@ -192,7 +204,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
     if (!known(spec.root)) return { blocks: [], errors };
     const tree = build(spec.root, []);
     // Prose alone belongs to no block.
-    return { blocks: library.has(tree.type) ? toBlocks(tree, library) : [], errors };
+    return { blocks: library.has(tree.type) ? toBlocks(tree, library, progress) : [], errors };
   }
 
   return {
@@ -213,13 +225,21 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
           const last = keys.pop() ?? prop;
           let data = state;
           for (const one of keys) {
-            const next = data[one];
-            data = isRecord(next) ? next : (data[one] = {});
+            const next = own(data, one);
+            if (isRecord(next)) data = next;
+            else {
+              const child = {};
+              setKey(data, one, child);
+              data = child;
+            }
           }
-          data[last] = own(props, prop);
+          setKey(data, last, own(props, prop));
         }
         for (const [prop, path] of Object.entries({ ...element.unbound, ...element.bound })) {
-          props[prop] = { $state: `/${path.split(".").join("/")}` };
+          const keys = path
+            .split(".")
+            .map((key) => key.replaceAll("~", "~0").replaceAll("/", "~1"));
+          props[prop] = { $state: `/${keys.join("/")}` };
         }
         const entry: Record<string, unknown> = { type: element.type, props, children: [] };
         elements[key] = entry;
@@ -249,25 +269,51 @@ const keysOf = (pointer: string): string[] =>
     .slice(1)
     .map((key) => key.replaceAll("~1", "/").replaceAll("~0", "~"));
 
-/** The spec a source holds: one JSON object, or what its lines of JSON patches build. */
-function specOf(source: string): Record<string, unknown> | undefined {
+type Spec = Record<string, unknown>;
+
+// Every JSON Pointer segment is data, including names inherited from Object.
+function setKey(record: Spec, key: string, value: unknown): void {
+  Object.defineProperty(record, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+/**
+ * The spec a source holds: one JSON object, or what its lines of JSON patches build. `progress`
+ * goes on to the last whole line, and what comes back also has the line after it.
+ */
+function specOf(
+  source: string,
+  progress: Progress<Spec | undefined>,
+  partial: boolean,
+): typeof progress {
   const whole = tryJson(source);
-  if (whole !== undefined) return isRecord(whole) ? whole : undefined;
-  const spec: Record<string, unknown> = {};
-  let applied = false;
-  for (const line of source.split("\n")) {
+  if (whole !== undefined) {
+    return { ...progress, value: isRecord(whole) ? whole : undefined, found: undefined };
+  }
+  const lines = source.slice(progress.base.length).split("\n");
+  progress.base = source.slice(0, source.lastIndexOf("\n") + 1);
+  for (const [index, line] of lines.entries()) {
     // A line that is not JSON is one a model has not finished.
-    const patch = tryJson(line);
+    const patch = line.trimStart().startsWith("{") ? tryJson(line) : undefined;
     if (!isRecord(patch) || typeof patch.path !== "string") continue;
     const keys = keysOf(patch.path);
     const last = keys.pop();
-    let target: unknown = spec;
+    if (last === undefined) continue;
+    // More of the last line can still come, so the next read does not go on from it.
+    if (partial && index === lines.length - 1) {
+      progress = { ...progress, value: structuredClone(progress.value) };
+    }
+    progress.found = undefined;
+    let target: unknown = (progress.value ??= {});
     for (const key of keys) {
       if (!isRecord(target)) break;
-      target = target[key] ??= {};
+      if (own(target, key) == null) setKey(target, key, {});
+      target = target[key];
     }
-    if (last === undefined) continue;
-    applied = true;
     if (Array.isArray(target)) {
       const index = last === "-" ? target.length : Number(last);
       if (patch.op === "add") target.splice(index, 0, patch.value);
@@ -275,8 +321,8 @@ function specOf(source: string): Record<string, unknown> | undefined {
       else target[index] = patch.value;
     } else if (isRecord(target)) {
       if (patch.op === "remove") delete target[last];
-      else target[last] = patch.value;
+      else setKey(target, last, patch.value);
     }
   }
-  return applied ? spec : undefined;
+  return progress;
 }

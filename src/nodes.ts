@@ -241,6 +241,16 @@ export function registerBlock(element: Element, block: Block): void {
   blocks.set(element, block);
 }
 
+// Keep the element identities used by blockOf, but give each read its own mutable containers.
+export function copyBlock(block: Block): Block {
+  const copy = { ...block, props: { ...block.props }, children: block.children.slice() };
+  if (block.bound) copy.bound = { ...block.bound };
+  if (block.unbound) copy.unbound = { ...block.unbound };
+  if (block.unsafe) copy.unsafe = { ...block.unsafe };
+  if (block.written) copy.written = block.written.slice();
+  return copy;
+}
+
 /** The block a reader made of an element. An element it did not read, or one built by hand, has none. */
 export function blockOf(element: Node): Block | undefined {
   return isElement(element) ? blocks.get(element) : undefined;
