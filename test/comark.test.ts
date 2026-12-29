@@ -123,6 +123,26 @@ const withoutNotes = (blocks: unknown): unknown =>
     return Object.keys(notes).length > 0 ? notes : undefined;
   });
 
+test("streaming a card keeps finished headings across updates and a replay", async () => {
+  const inc = comark();
+  const start = "::trail-card\n## Ridge\n\nClimb.\n\n## Lake\n\n";
+  const options = { partial: true };
+  await inc.read("::trail-card\n## Ridge\n\nClimb.", options);
+  const [before] = await inc.read(start + "Water", options);
+  for (const tail of ["Water.\n\n## Camp", "Wa", "Walk.\n\n:::note\nTent."]) {
+    const got = await inc.read(start + tail, options);
+    expect(got[0]!.children[0]).toBe(before!.children[0]);
+    expect(got.map((block) => block.open)).toEqual(
+      tail.includes(":::note") ? [true, true] : [true],
+    );
+    expect(withoutNotes(got)).toEqual(withoutNotes(await comark().read(start + tail, options)));
+  }
+  const done = start + "Walk.\n\n:::note\nTent.\n:::\n::\n";
+  expect(withoutNotes(await inc.read(done, options))).toEqual(
+    withoutNotes(await comark().read(done)),
+  );
+});
+
 const card = (i: number) =>
   `::trail-card{:area="frontmatter.area"}\n## Ridge ${i}\n\n- Climb: **${i}** m\n\n:::note\nWater.\n:::\n\n[Map](/m/${i})\n::\n\n`;
 
