@@ -62,8 +62,69 @@ const parseMdast = (source: string) => {
   return fromMarkdown(source, parseOptions);
 };
 
+const hasDefinition = (parent: Parent): boolean =>
+  parent.children.some(
+    (node) =>
+      node.type === "definition" ||
+      node.type === "footnoteDefinition" ||
+      ("children" in node && hasDefinition(node)),
+  );
+
+// The parser carries state out of a list, a quote and indented code into what follows, even past a
+// blank line: after an empty item, `[x] a` is a task. After any other node a blank line ends it all.
+const LEAKS = new Set<string>(["list", "blockquote", "code"]);
+
+// Reads a body that grows from one call to the next: the nodes before the last clean break are kept,
+// and only the text after it is parsed again.
+function growingBody(): (source: string, body: string, offset: number) => Node[] {
+  const nothing: readonly Node[] = [];
+  const none = { source: "", offset: 0, end: 0, lines: 0, nodes: nothing };
+  let done = none;
+  return function read(source, body, offset) {
+    // The parser drops a byte order mark that starts a text, so a cut would lose one there.
+    if (body.includes("\uFEFF")) {
+      done = none;
+      return fromMdast(parseMdast(body), { offset });
+    }
+    if (done.offset !== offset || !source.startsWith(done.source)) done = none;
+    const tree = parseMdast(body.slice(done.end));
+    if (hasDefinition(tree)) {
+      // A definition changes links anywhere in the file, so nothing before it is finished.
+      const whole = done.end > 0 ? parseMdast(body) : tree;
+      done = none;
+      return fromMdast(whole, { offset });
+    }
+    const nodes = [...done.nodes, ...fromMdast(tree, { offset: offset + done.lines })];
+    const cut = tree.children.findLastIndex((node, i) => {
+      const before = tree.children[i - 1];
+      return (
+        before?.position &&
+        node.position &&
+        !LEAKS.has(before.type) &&
+        node.position.start.line - before.position.end.line > 1
+      );
+    });
+    const start = tree.children[cut]?.position?.start;
+    if (start?.offset !== undefined) {
+      done = {
+        source,
+        offset,
+        // From the start of the line: the indent of a node is not in its position.
+        end: done.end + start.offset - start.column + 1,
+        lines: done.lines + start.line - 1,
+        nodes: nodes.slice(0, done.nodes.length + cut),
+      };
+    } else if (done.end > 0) {
+      // An edit can restart the stream even when the last chunk added no clean break.
+      done.source = source;
+    }
+    return nodes;
+  };
+}
+
 /** Reads a Markdown file as one block, with its front matter as props. */
 export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
+  let readGrowing = growingBody();
   return {
     name: "markdown",
     read(source, opts) {
@@ -75,7 +136,9 @@ export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
       const body = fm ? source.slice(fm[0].length) : source;
       // Lines count from the top of the file, front matter included.
       const offset = fm ? fm[0].split("\n").length - 1 : 0;
-      const readBody = (): Node[] => fromMdast(parseMdast(body), { offset });
+      if (!opts?.partial) readGrowing = growingBody();
+      const readBody = (): Node[] =>
+        opts?.partial ? readGrowing(source, body, offset) : fromMdast(parseMdast(body), { offset });
       const yaml: unknown = fm?.[1] ? parse(fm[1]) : undefined;
       // Front matter that is a list or one value names no prop.
       const props = isRecord(yaml) ? yaml : {};
