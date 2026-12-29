@@ -4,7 +4,9 @@ import { alertOf, childrenOf, codeOf, componentOf, typeOf } from "./nodes.ts";
 import { rawHtml } from "./stringify.ts";
 import type { Attrs, Element, Node, Nodes, RichText } from "./types.ts";
 
-export { own } from "./attrs.ts";
+import { own } from "./attrs.ts";
+
+export { own };
 
 export type ComponentProps<T> = {
   [K in keyof T as [NonNullable<T[K]>] extends [RichText] ? never : K]: T[K];
@@ -93,7 +95,9 @@ function same(current: Record<string, unknown>, previous: Record<string, unknown
   let count = 0;
   for (const key in current) {
     if (!Object.hasOwn(current, key)) continue;
-    if (!Object.hasOwn(previous, key) || !Object.is(current[key], previous[key])) return false;
+    const value = current[key];
+    if (!Object.is(value, own(previous, key))) return false;
+    if (value === undefined && !Object.hasOwn(previous, key)) return false;
     count++;
   }
   return count === Object.keys(previous).length;
