@@ -164,8 +164,8 @@ test("a later patch changes no block already returned, and a changed block chang
     const kept = stream.read(source, partial);
     returned.push([kept, JSON.stringify(kept)]);
     const [first, ...nested] = stream.read(`${source}{"op"`, partial);
-    // A chunk that ends no line makes no node again.
-    expect(first?.children[0]).toBe(kept[0]?.children[0]);
+    // A chunk that ends no line keeps the prose nodes.
+    expect(first?.children.at(-1)).toBe(kept[0]?.children.at(-1));
     if (first) first.children.length = 0;
     for (const block of nested) {
       block.props.label = "Edited";
@@ -190,5 +190,19 @@ test("two streams read by turns through one adapter stay apart", () => {
         jsonRender({ blocks: [Plan] }).read(source, partial),
       );
     }
+  }
+});
+
+test("patches build elements with names inherited from Object as own entries", () => {
+  for (const id of ["constructor", "__proto__"]) {
+    const source = [
+      { path: "/root", value: id },
+      { path: `/elements/${id}/type`, value: "Day" },
+      { path: `/elements/${id}/props`, value: { label: "Lake" } },
+    ]
+      .map((patch) => JSON.stringify(patch))
+      .join("\n");
+    const stream = jsonRender({ blocks: [Day] });
+    expect(stream.read(source, partial)[0]?.props.label).toBe("Lake");
   }
 });

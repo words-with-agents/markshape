@@ -83,7 +83,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
       partial && last && source.startsWith(last.base)
         ? last
         : { base: "", value: undefined, prose: new Map() };
-    if (partial) last = start;
+    last = partial ? start : undefined;
     const progress = specOf(source, start, partial);
     if (progress.found) return { blocks: blocksOf(progress.found), errors };
     const spec = progress.value;
@@ -262,6 +262,16 @@ const keysOf = (pointer: string): string[] =>
 
 type Spec = Record<string, unknown>;
 
+// Every JSON Pointer segment is data, including names inherited from Object.
+function setKey(record: Spec, key: string, value: unknown): void {
+  Object.defineProperty(record, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
 /**
  * The spec a source holds: one JSON object, or what its lines of JSON patches build. `progress`
  * goes on to the last whole line, and what comes back also has the line after it.
@@ -292,7 +302,8 @@ function specOf(
     let target: unknown = (progress.value ??= {});
     for (const key of keys) {
       if (!isRecord(target)) break;
-      target = target[key] ??= {};
+      if (own(target, key) == null) setKey(target, key, {});
+      target = target[key];
     }
     if (Array.isArray(target)) {
       const index = last === "-" ? target.length : Number(last);
@@ -301,7 +312,7 @@ function specOf(
       else target[index] = patch.value;
     } else if (isRecord(target)) {
       if (patch.op === "remove") delete target[last];
-      else target[last] = patch.value;
+      else setKey(target, last, patch.value);
     }
   }
   return progress;

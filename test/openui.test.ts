@@ -100,18 +100,23 @@ test("a streamed program reads as a new adapter reads it, at every length", () =
   }
 });
 
-test("a chunk that ends no statement keeps the nodes, and a changed block changes no later read", () => {
+test("a chunk that ends no statement keeps the prose nodes, and a changed block changes no later read", () => {
   const stream = openui({ blocks: [Plan] });
   const source = `${plan}\n`;
   const [before, day] = stream.read(`${source}thr`, partial);
   day!.props.label = "Edited";
   (day!.props.tags as string[]).push("Edited");
   day!.children.length = 0;
+  const prose = before!.children.at(-1);
   before!.children.length = 1;
   const next = stream.read(`${source}three = Day(`, partial);
   expect(next).toEqual(openui({ blocks: [Plan] }).read(source));
-  expect(next[0]!.children[0]).toBe(before!.children[0]);
-  expect(m.safeParse(Plan, next[0]!).output).toMatchObject({ days: [{ tags: ["flat"] }, {}] });
+  expect(next[0]!.children.at(-1)).toBe(prose);
+  next[1]!.props.label = "Changed later";
+  expect(m.safeParse(Plan, before!).output).toMatchObject({ days: [{ label: "Edited" }] });
+  expect(m.safeParse(Plan, next[0]!).output).toMatchObject({
+    days: [{ label: "Changed later", tags: ["flat"] }, {}],
+  });
 });
 
 test("another program, or one whose fences come late, goes on from nothing", () => {

@@ -26,7 +26,7 @@ import {
 } from "./nodes.ts";
 import { nodesOf, safeParse } from "./parse.ts";
 import { stringifyPlain } from "./stringify.ts";
-import type { Block, Element as NodeElement, Node } from "./types.ts";
+import type { Block, Node } from "./types.ts";
 import { blockNode, fragmentNodes, toBlock } from "./write.ts";
 
 /** The component that holds the prose between the blocks, which neither library has a place for. */
@@ -104,10 +104,9 @@ export interface Progress<T> {
   found?: Found[];
 }
 
-/** A block, and the node that holds it in the block around it. */
 interface Found {
   block: Block;
-  node?: NodeElement;
+  nested: Map<number, number>;
 }
 
 /** `trail-card` is the component `TrailCard`. */
@@ -247,10 +246,10 @@ function valueSchema(atom: AtomView): JsonSchema {
 type Rich = (value: unknown, inline: boolean) => unknown;
 const reader = /* @__PURE__ */ markdown({ name: "" });
 const parser =
-  (prose: Progress<unknown>["prose"]): Rich =>
+  (prose: Progress<unknown>["prose"], previous: Progress<unknown>["prose"]): Rich =>
   (value, inline) => {
     if (typeof value !== "string") return value;
-    const read = prose.get(value) ?? reader.read(value)[0]?.children ?? [];
+    const read = prose.get(value) ?? previous.get(value) ?? reader.read(value)[0]?.children ?? [];
     prose.set(value, read);
     // A copy each time, because `ids` tells two equal texts apart by their nodes.
     const nodes = read.map(withoutNotes);
@@ -340,10 +339,13 @@ const ids = new WeakMap<object, string>();
 
 /** The block a tree stands for, then every block nested in it, in document order. */
 export function toBlocks(element: Element, library: Library, progress: Progress<unknown>): Block[] {
-  const parse = parser(progress.prose);
+  // Only keep prose still used by this tree. Speculative reads own their new map.
+  const previous = progress.prose;
+  progress.prose = new Map();
+  const parse = parser(progress.prose, previous);
   const found: Found[] = [];
   const fieldsByType = new Map<string, Field[]>();
-  const walk = (el: Element): Found => {
+  const walk = (el: Element): void => {
     const schema = library.get(el.type);
     if (!schema) throw new TypeError(`No block is the component ${el.type}.`);
     const fields = fieldsByType.get(el.type) ?? fieldsOf(schema);
@@ -372,8 +374,8 @@ export function toBlocks(element: Element, library: Library, progress: Progress<
       ...(Object.keys(bound).length > 0 && { bound }),
       ...(el.unbound && { unbound: el.unbound }),
     };
-    const entry: Found = { block };
-    found.push(entry);
+    const nested = new Map<number, number>();
+    found.push({ block, nested });
     for (const { key, atom, fragment, slot } of fields) {
       if (!fragment || !atom) continue;
       if (!slot) {
@@ -383,9 +385,10 @@ export function toBlocks(element: Element, library: Library, progress: Progress<
       }
       for (const child of own(el.slots, key) ?? []) {
         if (child.type !== MARKDOWN) {
-          const nested = walk(child);
-          nested.node = blockNode(nested.block);
-          children.push(nested.node);
+          nested.set(children.length, found.length);
+          // Reserve the position until each caller has its own nested blocks.
+          children.push("");
+          walk(child);
           continue;
         }
         const nodes = soundNodes(parse(child.props.content, false));
@@ -394,24 +397,30 @@ export function toBlocks(element: Element, library: Library, progress: Progress<
         children.push(...nodes);
       }
     }
-    return entry;
   };
   walk(element);
   progress.found = found;
   return blocksOf(found);
 }
 
-/** The blocks for one caller, who may change them: the nodes in them are shared, as in `comark()`. */
-export const blocksOf = (found: readonly Found[]): Block[] =>
-  found.map((one) => {
-    const block = copyBlock(one.block);
+/** Each result owns its component nodes and their registrations. Prose nodes can be shared. */
+export function blocksOf(found: readonly Found[]): Block[] {
+  const blocks = found.map(({ block }) => copyBlock(block));
+  // Children follow their parent in document order, so build their nodes first.
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]!;
+    for (const [position, index] of found[i]!.nested) {
+      const child = blocks[index]!;
+      const node = blockNode({ ...child, props: mapValues(child.props, copy) });
+      registerBlock(node, child);
+      block.children[position] = node;
+    }
     for (const [key, value] of Object.entries(block.props)) {
       if (typeof value === "object") block.props[key] = copy(value);
     }
-    // `bound` is not in the attributes, so `elementsOf` finds it through the block.
-    if (one.node) registerBlock(one.node, block);
-    return block;
-  });
+  }
+  return blocks;
+}
 
 /** Reserve ids first so a generated key cannot take the id of a later sibling. */
 export function elementKeys(root: Element) {

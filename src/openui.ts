@@ -163,7 +163,7 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
       resumes && last && source.startsWith(last.base)
         ? last
         : { base: "", value: new Map(), prose: new Map() };
-    if (resumes) last = progress;
+    last = resumes ? progress : undefined;
     const from = progress.base.length;
     for (const [name, text, end] of statementsOf(source.slice(from))) {
       // A `$` name is state the user changes, which a Markdown file does not have.
