@@ -2,7 +2,7 @@
 // it into its own elements, so the tags, the table layout and the URL rule are written once.
 import { alertOf, childrenOf, codeOf, componentOf, typeOf } from "./nodes.ts";
 import { rawHtml } from "./stringify.ts";
-import type { Element, Nodes, RichText } from "./types.ts";
+import type { Attrs, Element, Node, Nodes, RichText } from "./types.ts";
 
 export { own } from "./attrs.ts";
 
@@ -24,31 +24,130 @@ interface Nested {
 
 export type Drawn = string | Tag | Nested;
 
-export function draw(nodes: Nodes): Drawn[] {
+/** A top-level node as drawn, with what the drawing read, which says how long it holds. */
+export interface Drawing {
+  drawn: Drawn;
+  /** The entries of the node's own tuple. */
+  parts: readonly unknown[];
+  /** Each block inside, with the name its component is looked up by and a copy of its props. */
+  blocks: { element: Element; name: string; props: Record<string, unknown> }[];
+}
+
+interface Trace {
+  isLive: (value: Exclude<Node, string> | Attrs) => boolean;
+  blocks: Drawing["blocks"];
+  /** Whether the drawing can be used again. */
+  keep: boolean;
+}
+
+// Keyed by the node, so a drawing goes away with it.
+const plain = () => false;
+const caches = new WeakMap<Trace["isLive"], WeakMap<Element, Drawing>>();
+
+/**
+ * Draws each node. An adapter hands back the nodes it finished while the rest streams, and such a
+ * node gives the same `Drawing` again, so a renderer can keep what it made of it. `isLive` tells the
+ * reactive proxy of a framework, which every render has to read again to be told of its changes.
+ */
+export function draw(nodes: Nodes, isLive: Trace["isLive"] = plain): Drawing[] {
+  // A node that looks plain to one renderer can be reactive to another.
+  let drawings = caches.get(isLive);
+  if (!drawings) {
+    drawings = new WeakMap<Element, Drawing>();
+    caches.set(isLive, drawings);
+  }
+  return drawEach<Drawing>(
+    nodes,
+    (text) => ({ drawn: text, parts: [], blocks: [] }),
+    (element) => {
+      const last = drawings.get(element);
+      if (last && holds(last, element)) return last;
+      const trace: Trace = { isLive, blocks: [], keep: true };
+      observe(element, trace);
+      const drawing = {
+        drawn: drawElement(element, trace),
+        parts: trace.keep ? [...element] : [],
+        blocks: trace.blocks,
+      };
+      if (trace.keep) drawings.set(element, drawing);
+      return drawing;
+    },
+  );
+}
+
+// A streaming read gives a node it kept new props when the data its bindings read has changed.
+function holds({ parts, blocks }: Drawing, element: Element): boolean {
+  return (
+    parts.length === element.length &&
+    parts.every((part, i) => part === element[i]) &&
+    blocks.every((block) => {
+      const { name, props } = componentOf(block.element);
+      if ((alertOf(block.element) ?? name) !== block.name) return false;
+      const names = Object.keys(props);
+      return (
+        names.length === Object.keys(block.props).length &&
+        names.every(
+          (name) => Object.hasOwn(block.props, name) && Object.is(props[name], block.props[name]),
+        )
+      );
+    })
+  );
+}
+
+function observe(node: Exclude<Node, string>, trace: Trace) {
+  if (!trace.keep) return;
+  const attrs = node[1];
+  if (trace.isLive(node) || trace.isLive(attrs) || (attrs.$ && trace.isLive(attrs.$)))
+    trace.keep = false;
+}
+
+function drawEach<T>(
+  nodes: Nodes,
+  text: (value: string) => T,
+  element: (node: Element) => T,
+  trace?: Trace,
+): T[] {
   return nodes.flatMap((node, i) => {
     const prev = nodes[i - 1];
     // The space Markdown puts after a task's checkbox is not shown.
     if (typeof node === "string" && prev && typeof prev !== "string" && prev[0] === "input") {
-      return [node.trimStart()];
+      return [text(node.trimStart())];
     }
-    if (typeof node === "string") return [node];
+    if (typeof node === "string") return [text(node)];
+    if (trace) observe(node, trace);
     // A comment is not shown, unless it is raw HTML that Markdown could not read.
-    if (node[0] === null) return node[1].$?.html ? [node[2]] : [];
+    if (node[0] === null) return node[1].$?.html ? [text(node[2])] : [];
     // `html` is written by whoever wrote the Markdown, an agent included, so it is shown and never run.
-    if (typeOf(node) === "html") return [rawHtml(node)];
-    return [drawElement(node)];
+    if (typeOf(node) === "html") {
+      // rawHtml reads descendants outside this traversal.
+      if (trace) trace.keep = false;
+      return [text(rawHtml(node))];
+    }
+    return [element(node)];
   });
 }
 
-function drawElement(element: Element): Drawn {
+function drawElement(element: Element, trace: Trace): Drawn {
   const [tag, attrs] = element;
+
   const rawChildren = childrenOf(element);
   const [first, ...rest] = rawChildren;
   // A tight list item holds its text in a paragraph, which is not shown as one.
-  const children = draw(
-    tag === "li" && first !== undefined && typeOf(first) === "paragraph"
-      ? [...childrenOf(first), ...rest]
-      : rawChildren,
+  let visible = rawChildren;
+  if (
+    tag === "li" &&
+    first !== undefined &&
+    typeof first !== "string" &&
+    typeOf(first) === "paragraph"
+  ) {
+    observe(first, trace);
+    visible = [...childrenOf(first), ...rest];
+  }
+  const children = drawEach<Drawn>(
+    visible,
+    (text) => text,
+    (child) => drawElement(child, trace),
+    trace,
   );
   switch (typeOf(element)) {
     case "heading":
@@ -85,8 +184,13 @@ function drawElement(element: Element): Drawn {
           attrs: { type: "checkbox", disabled: true, checked: attrs[":checked"] === "true" },
         };
       }
-      const { name, props } = componentOf(element);
-      return { block: alertOf(element) ?? name, props, children };
+      const { name: written, props: current } = componentOf(element);
+      const props = { ...current };
+      const name = alertOf(element) ?? written;
+      trace.blocks.push({ element, name, props });
+      // An object can change and stay the same object, so its component always gets it again.
+      if (Object.values(props).some((value) => Object(value) === value)) trace.keep = false;
+      return { block: name, props, children };
     }
     default:
       return { tag, attrs: {}, children };
