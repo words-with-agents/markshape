@@ -2,7 +2,7 @@
 // it into its own elements, so the tags, the table layout and the URL rule are written once.
 import { alertOf, childrenOf, codeOf, componentOf, typeOf } from "./nodes.ts";
 import { rawHtml } from "./stringify.ts";
-import type { Element, Node, Nodes, RichText } from "./types.ts";
+import type { Attrs, Element, Node, Nodes, RichText } from "./types.ts";
 
 export { own } from "./attrs.ts";
 
@@ -34,7 +34,7 @@ export interface Drawing {
 }
 
 interface Trace {
-  isLive: (value: object) => boolean;
+  isLive: (value: Exclude<Node, string> | Attrs) => boolean;
   blocks: Drawing["blocks"];
   /** Whether the drawing can be used again. */
   keep: boolean;
