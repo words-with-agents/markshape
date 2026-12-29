@@ -248,3 +248,20 @@ test("an explicit state binding survives a value equal to its default", () => {
   const written = stream.write(stream.read(source)[0]!);
   expect(stream.read(written)[0]?.bound).toEqual({ label: "__proto__.label" });
 });
+
+test("state pointers preserve slashes and tildes in bound and unbound keys", () => {
+  const Card = m.block("card", { props: { label: m.string() } });
+  const stream = jsonRender({ blocks: [Card] });
+  const label = { $state: "/__proto__/a~1b~01" };
+  for (const state of [undefined, { ["__proto__"]: { "a/b~1": "Lake" } }]) {
+    const source = JSON.stringify({
+      root: "card",
+      elements: { card: { type: "Card", props: { label }, children: [] } },
+      state,
+    });
+    const written = stream.write(stream.read(source)[0]!);
+    const card = stream.read(written)[0]!;
+    expect(state ? card.bound : card.unbound).toEqual({ label: "__proto__.a/b~1" });
+    if (state) expect(card.props.label).toBe("Lake");
+  }
+});

@@ -236,7 +236,10 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
           setKey(data, last, own(props, prop));
         }
         for (const [prop, path] of Object.entries({ ...element.unbound, ...element.bound })) {
-          props[prop] = { $state: `/${path.split(".").join("/")}` };
+          const keys = path
+            .split(".")
+            .map((key) => key.replaceAll("~", "~0").replaceAll("/", "~1"));
+          props[prop] = { $state: `/${keys.join("/")}` };
         }
         const entry: Record<string, unknown> = { type: element.type, props, children: [] };
         elements[key] = entry;
