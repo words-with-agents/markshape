@@ -46,11 +46,13 @@ While anything is pending, `success` is `false` (every output key is optional), 
 
 ## In a component
 
-Pass all text received so far to `onChunk`. In your `draw` function, show placeholders for pending fields.
+Create one adapter per answer and pass all text received so far to `onChunk`. The adapter keeps the blocks it has finished, so a new `comark()` in every chunk reads the whole answer again. In your `draw` function, show placeholders for pending fields.
 
 ```ts
+const adapter = comark();
+
 function onChunk(text: string) {
-  comark()
+  adapter
     .read(text, { partial: true })
     .then(([block]) => {
       if (!block) return;
@@ -59,6 +61,8 @@ function onChunk(text: string) {
     });
 }
 ```
+
+In Vue, keep the result in a `shallowRef`. A `ref` makes every node of the answer reactive on each chunk.
 
 ## Next
 
