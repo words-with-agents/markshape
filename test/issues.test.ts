@@ -50,6 +50,28 @@ test("formats structured issues with label, path, file, line, rule, node, and ty
 });
 
 test.each([
+  ["a letter left out", "arrw-left", ["arrow-right", "arrow-left"], "arrow-left"],
+  ["a letter too many", "aarrow", ["arrow"], "arrow"],
+  ["two letters swapped", "arorw", ["arrow"], "arrow"],
+  ["an edit at each end", "xarro", ["arrow"], "arrow"],
+  ["three edits", "xarrowxx", ["arrow"], undefined],
+  ["another case", "ARROW", ["arrows", "Arrow"], "Arrow"],
+  ["half the letters", "ab", ["ac"], undefined],
+  ["a tie, first option wins", "cart", ["card", "cast"], "card"],
+  ["a closer option after a near one", "charts", ["charred", "chart"], "chart"],
+  ["half of an emoji", "go\u{1F600}", ["go\u{1F601}"], "go\u{1F601}"],
+  ["a long value", "word ".repeat(2000), ["word", `${"word ".repeat(1999)}text`], undefined],
+  ["a typo in a long value", `${"a".repeat(5000)}b`, ["a".repeat(5000)], "a".repeat(5000)],
+])("suggests the nearest option: %s", (_, written, options, near) => {
+  const Card = m.block("card", { props: { icon: m.picklist(options) } });
+  const { issues } = m.safeParse(Card, block("card", { icon: written }));
+  const listed = options.map((option) => `"${option}"`).join(" or ");
+  expect(issues.map((issue) => issue.fix)).toEqual([
+    near === undefined ? `Write ${listed}.` : `Did you mean "${near}"?`,
+  ]);
+});
+
+test.each([
   undefined,
   null,
   "::trail-card",

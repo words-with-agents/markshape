@@ -126,10 +126,11 @@ export function oneOf(options: readonly string[]): string {
 /** The option a typo most likely meant: within two edits, and fewer than half its letters. */
 export function nearest(value: unknown, options: readonly string[]): string | undefined {
   if (typeof value !== "string") return undefined;
+  const written = value.toLowerCase();
   let best: string | undefined;
   let least = 3;
   for (const option of options) {
-    const edits = distance(value.toLowerCase(), option.toLowerCase());
+    const edits = distance(written, option.toLowerCase(), least);
     if (edits < least && edits < Math.min(value.length, option.length) / 2) {
       best = option;
       least = edits;
@@ -138,20 +139,25 @@ export function nearest(value: unknown, options: readonly string[]): string | un
   return best;
 }
 
-function distance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) {
-      next[j] = Math.min(
-        (row[j] ?? 0) + 1,
-        (next[j - 1] ?? 0) + 1,
-        (row[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    }
-    row = next;
-  }
-  return row[b.length] ?? 0;
+/**
+ * The edits from `a` to `b`, or `limit` when it takes that many. A picklist can hold thousands of
+ * options, so it tries an edit only where the two differ, and `limit` keeps those tries few.
+ */
+function distance(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) >= limit) return limit;
+  let same = 0;
+  while (same < a.length && a[same] === b[same]) same++;
+  const [restA, restB] = [a.slice(same), b.slice(same)];
+  if (restA === "" || restB === "") return restA.length + restB.length;
+  const [nextA, nextB] = [restA.slice(1), restB.slice(1)];
+  return (
+    1 +
+    Math.min(
+      distance(nextA, nextB, limit - 1),
+      distance(nextA, restB, limit - 1),
+      distance(restA, nextB, limit - 1),
+    )
+  );
 }
 
 export const plural = (count: number, word: string): string =>
