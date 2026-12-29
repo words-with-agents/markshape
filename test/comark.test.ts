@@ -194,6 +194,17 @@ test("streaming partial reads survive a replay, a second stream and half-typed Y
   expect(withoutNotes(await inc.read(half, { partial: true }))).toEqual(held);
 });
 
+test("a whole-page fallback keeps the settled front matter", async () => {
+  const inc = comark();
+  const Page = m.block("page", { props: { area: m.string() } });
+  const source = `---\narea: Alps\n---\n\n${card(1)}Next`;
+  await inc.read(source, { partial: true });
+  await inc.read(`${source}!`, { partial: true });
+  const half = `${source}!\n\n::trail-card\n---\narea: x\n  b: [`;
+  const [page] = await inc.read(half, { partial: true, whole: Page });
+  expect(page?.props).toEqual({ area: "Alps" });
+});
+
 test("a rejected YAML tail keeps the previous open root", async () => {
   const inc = comark();
   const before = "::card\nHi\n";

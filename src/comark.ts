@@ -234,8 +234,9 @@ export function comark(): ComarkAdapter {
         ? start.nodes.length + Math.max(0, (reusableByDoc.get(document) ?? 0) - markers)
         : 0;
       const nodes = [...start.nodes, ...tail];
+      const frontmatter = start.frontmatter ?? document.frontmatter;
       const mergedData: Data = {
-        frontmatter: start.frontmatter ?? document.frontmatter,
+        frontmatter,
         meta: document.meta,
         ...data,
       };
@@ -298,7 +299,7 @@ export function comark(): ComarkAdapter {
       if (page) {
         blocks.unshift({
           name: page.name,
-          props: { ...document.frontmatter },
+          props: { ...frontmatter },
           children: nodes,
           ...(file !== undefined && { file }),
           line: 1,
