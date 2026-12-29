@@ -17,6 +17,7 @@ import { metaOf, nestedOf, richProps, view, type AtomView, type BlockSchema } fr
 import {
   childrenOf,
   componentOf,
+  copyBlock,
   isElement,
   registerBlock,
   soundNodes,
@@ -25,7 +26,7 @@ import {
 } from "./nodes.ts";
 import { nodesOf, safeParse } from "./parse.ts";
 import { stringifyPlain } from "./stringify.ts";
-import type { Block, Node } from "./types.ts";
+import type { Block, Element as NodeElement, Node } from "./types.ts";
 import { blockNode, fragmentNodes, toBlock } from "./write.ts";
 
 /** The component that holds the prose between the blocks, which neither library has a place for. */
@@ -90,6 +91,24 @@ export interface Field {
 }
 
 export type Library = ReadonlyMap<string, BlockSchema>;
+
+/** What a read found, which a partial read of the same source with more after it goes on from. */
+export interface Progress<T> {
+  /** The lines at the start of the source that more text cannot change. */
+  base: string;
+  /** What those lines say. */
+  value: T;
+  /** The nodes of each string of Markdown, as the parser gave them. */
+  prose: Map<string, readonly Node[]>;
+  /** The blocks of `value`, until a line changes it. */
+  found?: Found[];
+}
+
+/** A block, and the node that holds it in the block around it. */
+interface Found {
+  block: Block;
+  node?: NodeElement;
+}
 
 /** `trail-card` is the component `TrailCard`. */
 const componentName = (block: string): string =>
@@ -227,16 +246,21 @@ function valueSchema(atom: AtomView): JsonSchema {
 /** Turns the Markdown of a value from a string into nodes, or back. `inline` is one line of it. */
 type Rich = (value: unknown, inline: boolean) => unknown;
 const reader = /* @__PURE__ */ markdown({ name: "" });
-const parse: Rich = (value, inline) => {
-  if (typeof value !== "string") return value;
-  const nodes = (reader.read(value)[0]?.children ?? []).map(withoutNotes);
-  if (!inline) return nodes;
-  const [line, ...rest] = nodes;
-  // One line of Markdown is one paragraph. Anything else stays the text it was written as.
-  return line !== undefined && typeOf(line) === "paragraph" && rest.length === 0
-    ? childrenOf(line)
-    : value;
-};
+const parser =
+  (prose: Progress<unknown>["prose"]): Rich =>
+  (value, inline) => {
+    if (typeof value !== "string") return value;
+    const read = prose.get(value) ?? reader.read(value)[0]?.children ?? [];
+    prose.set(value, read);
+    // A copy each time, because `ids` tells two equal texts apart by their nodes.
+    const nodes = read.map(withoutNotes);
+    if (!inline) return nodes;
+    const [line, ...rest] = nodes;
+    // One line of Markdown is one paragraph. Anything else stays the text it was written as.
+    return line !== undefined && typeOf(line) === "paragraph" && rest.length === 0
+      ? childrenOf(line)
+      : value;
+  };
 const print: Rich = (value) => (Array.isArray(value) ? stringifyPlain(soundNodes(value)) : value);
 
 /** The props and the data fragments of a block, each `richText()` in them through `rich`. */
@@ -306,17 +330,24 @@ function convert(atom: AtomView, value: unknown, rich: Rich, inline: boolean): u
   }
 }
 
+// A later patch changes the lists and records of a spec in place, and a caller those of a block.
+const copy = (value: unknown): unknown =>
+  Array.isArray(value) ? value.map(copy) : isRecord(value) ? mapValues(value, copy) : value;
+
 // The key of each `Markdown` element, by the first node its content gave, so `write` gives it back.
 // Parsed Markdown starts with a block element, never with a bare string.
 const ids = new WeakMap<object, string>();
 
 /** The block a tree stands for, then every block nested in it, in document order. */
-export function toBlocks(element: Element, library: Library): Block[] {
-  const found: Block[] = [];
-  const walk = (el: Element): Block => {
+export function toBlocks(element: Element, library: Library, progress: Progress<unknown>): Block[] {
+  const parse = parser(progress.prose);
+  const found: Found[] = [];
+  const fieldsByType = new Map<string, Field[]>();
+  const walk = (el: Element): Found => {
     const schema = library.get(el.type);
     if (!schema) throw new TypeError(`No block is the component ${el.type}.`);
-    const fields = fieldsOf(schema);
+    const fields = fieldsByType.get(el.type) ?? fieldsOf(schema);
+    fieldsByType.set(el.type, fields);
     const values = valuesOf(fields, el.props, parse);
     // `toBlock` leaves out a default and names the bound props. A `richText()` prop is still its
     // line of Markdown there, and an adapter gives nodes.
@@ -325,7 +356,7 @@ export function toBlocks(element: Element, library: Library): Block[] {
       Object.fromEntries(
         fields
           .filter(({ key, fragment }) => !fragment && own(el.props, key) !== null)
-          .map(({ key }) => [key, own(el.props, key)]),
+          .map(({ key }) => [key, copy(own(el.props, key))]),
       ),
     );
     for (const key of richProps([schema], schema.name)) {
@@ -341,7 +372,8 @@ export function toBlocks(element: Element, library: Library): Block[] {
       ...(Object.keys(bound).length > 0 && { bound }),
       ...(el.unbound && { unbound: el.unbound }),
     };
-    found.push(block);
+    const entry: Found = { block };
+    found.push(entry);
     for (const { key, atom, fragment, slot } of fields) {
       if (!fragment || !atom) continue;
       if (!slot) {
@@ -352,10 +384,8 @@ export function toBlocks(element: Element, library: Library): Block[] {
       for (const child of own(el.slots, key) ?? []) {
         if (child.type !== MARKDOWN) {
           const nested = walk(child);
-          const node = blockNode(nested);
-          // `bound` is not in the attributes, so `elementsOf` finds it through the block.
-          registerBlock(node, nested);
-          children.push(node);
+          nested.node = blockNode(nested.block);
+          children.push(nested.node);
           continue;
         }
         const nodes = soundNodes(parse(child.props.content, false));
@@ -364,11 +394,24 @@ export function toBlocks(element: Element, library: Library): Block[] {
         children.push(...nodes);
       }
     }
-    return block;
+    return entry;
   };
   walk(element);
-  return found;
+  progress.found = found;
+  return blocksOf(found);
 }
+
+/** The blocks for one caller, who may change them: the nodes in them are shared, as in `comark()`. */
+export const blocksOf = (found: readonly Found[]): Block[] =>
+  found.map((one) => {
+    const block = copyBlock(one.block);
+    for (const [key, value] of Object.entries(block.props)) {
+      if (typeof value === "object") block.props[key] = copy(value);
+    }
+    // `bound` is not in the attributes, so `elementsOf` finds it through the block.
+    if (one.node) registerBlock(one.node, block);
+    return block;
+  });
 
 /** Reserve ids first so a generated key cannot take the id of a later sibling. */
 export function elementKeys(root: Element) {

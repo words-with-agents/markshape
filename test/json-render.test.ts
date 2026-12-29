@@ -107,3 +107,88 @@ test("supports named slots, $state bindings, JSON patch streaming, key collision
   const Notice = m.block("notice", m.variant("type", [{ props: { type: m.picklist(["a"]) } }]));
   expect(() => toCatalog([Notice])).toThrow(TypeError);
 });
+
+const Day = m.block("day", {
+  props: { label: m.string(), tags: m.optional(m.array(m.string())) },
+  fragments: { body: m.richText() },
+});
+const Plan = m.block("plan", { fragments: { days: m.array(Day), body: m.richText() } });
+const day = (label: string, children: string[]) => ({
+  type: "Day",
+  props: { label, tags: ["steep"] },
+  children,
+});
+const text = (content: string) => ({ type: "Markdown", props: { content }, children: [] });
+const patches = [
+  { op: "add", path: "/root", value: "plan" },
+  {
+    op: "add",
+    path: "/elements/plan",
+    value: { type: "Plan", props: {}, children: ["a", "b"], slots: { days: ["one"] } },
+  },
+  { op: "add", path: "/elements/a", value: text("Bring **water**.") },
+  { op: "add", path: "/elements/b", value: text("Bring **water**.") },
+  { op: "add", path: "/elements/c", value: text("Go.") },
+  { op: "add", path: "/elements/one", value: day("Ridge", ["c"]) },
+  { op: "add", path: "/elements/one/props/tags/-", value: "dry" },
+  { op: "add", path: "/elements/plan/slots/days/-", value: "two" },
+  { op: "add", path: "/elements/two", value: day("Lake", []) },
+  { op: "remove", path: "/elements/one/props/tags/0" },
+  { op: "replace", path: "/elements/one/props/label", value: "Ridge {again}" },
+].map((patch) => JSON.stringify(patch));
+const partial = { partial: true };
+
+test.each([
+  ["patches", patches.join("\n")],
+  ["a spec over many lines", `[${patches.join("\n,")}]`],
+  ["text after a patch", patches.join(" x\n")],
+])("streamed %s read as a new adapter reads them, at every length", (_, whole) => {
+  const stream = jsonRender({ blocks: [Plan] });
+  const lengths = Array.from({ length: whole.length + 1 }, (_, i) => i);
+  // The connection drops halfway, and the source comes again from an earlier place.
+  for (const length of [...lengths.slice(0, 400), ...lengths.slice(250)]) {
+    const source = whole.slice(0, length);
+    const fresh = jsonRender({ blocks: [Plan] });
+    const got = stream.read(source, partial);
+    const want = fresh.read(source, partial);
+    expect(got).toEqual(want);
+    if (got[0]) expect(stream.write(got[0])).toBe(fresh.write(want[0]!));
+  }
+});
+
+test("a later patch changes no block already returned, and a changed block changes no later read", () => {
+  const stream = jsonRender({ blocks: [Plan] });
+  const returned: [unknown, string][] = [];
+  for (let count = 1; count <= patches.length; count++) {
+    const source = `${patches.slice(0, count).join("\n")}\n`;
+    const kept = stream.read(source, partial);
+    returned.push([kept, JSON.stringify(kept)]);
+    const [first, ...nested] = stream.read(`${source}{"op"`, partial);
+    // A chunk that ends no line makes no node again.
+    expect(first?.children[0]).toBe(kept[0]?.children[0]);
+    if (first) first.children.length = 0;
+    for (const block of nested) {
+      block.props.label = "Edited";
+      (block.props.tags as string[]).push("Edited");
+    }
+    expect(stream.read(`${source}{"op":`, partial)).toEqual(
+      jsonRender({ blocks: [Plan] }).read(source, partial),
+    );
+  }
+  for (const [blocks, then] of returned) expect(JSON.stringify(blocks)).toBe(then);
+  // Two elements with one text keep their own keys.
+  const [plan] = stream.read(`${patches.join("\n")}\n`, partial);
+  expect(JSON.parse(stream.write(plan!)).elements.plan.children).toEqual(["a", "b"]);
+});
+
+test("two streams read by turns through one adapter stay apart", () => {
+  const stream = jsonRender({ blocks: [Plan] });
+  const other = patches.join("\n").replace("Ridge", "Coast");
+  for (let length = 0; length <= other.length; length += 7) {
+    for (const source of [patches.join("\n").slice(0, length), other.slice(0, length)]) {
+      expect(stream.read(source, partial)).toEqual(
+        jsonRender({ blocks: [Plan] }).read(source, partial),
+      );
+    }
+  }
+});

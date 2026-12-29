@@ -66,3 +66,58 @@ test("handles fenced programs, references, partial mode, errors, and variant rej
   const Notice = m.block("notice", m.variant("type", [{ props: { type: m.picklist(["a"]) } }]));
   expect(() => toLibrarySpec([Notice])).toThrow(TypeError);
 });
+
+const Day = m.block("day", {
+  props: { label: m.string(), tags: m.optional(m.array(m.string())) },
+  fragments: { body: m.richText() },
+});
+const Plan = m.block("plan", { fragments: { days: m.array(Day), body: m.richText() } });
+const plan = [
+  'root = Plan([one, two], ["Bring **water**.", note])',
+  'one = Day("Ridge", [note], ["steep", "dry"]) // a comment',
+  'note = Markdown("Bring **water**.")',
+  'two = Day("Lake", [',
+  '  "Swim # here."',
+  "])",
+  'one = Day("Ridge again", ["Go."], ["flat"])',
+  // A reference to `two` until its next character, which makes it more than a reference.
+  "note = two ? 1 : 2",
+  'two = Day("Lake again", [note])',
+].join("\n");
+const partial = { partial: true };
+
+test("a streamed program reads as a new adapter reads it, at every length", () => {
+  const stream = openui({ blocks: [Plan] });
+  const lengths = Array.from({ length: plan.length + 1 }, (_, i) => i);
+  // The connection drops halfway, and the program comes again from an earlier place.
+  for (const length of [...lengths.slice(0, 200), ...lengths.slice(90)]) {
+    const source = plan.slice(0, length);
+    const fresh = openui({ blocks: [Plan] });
+    const got = stream.read(source, partial);
+    const want = fresh.read(source, partial);
+    expect(got).toEqual(want);
+    if (got[0]) expect(stream.write(got[0])).toBe(fresh.write(want[0]!));
+  }
+});
+
+test("a chunk that ends no statement keeps the nodes, and a changed block changes no later read", () => {
+  const stream = openui({ blocks: [Plan] });
+  const source = `${plan}\n`;
+  const [before, day] = stream.read(`${source}thr`, partial);
+  day!.props.label = "Edited";
+  (day!.props.tags as string[]).push("Edited");
+  day!.children.length = 0;
+  before!.children.length = 1;
+  const next = stream.read(`${source}three = Day(`, partial);
+  expect(next).toEqual(openui({ blocks: [Plan] }).read(source));
+  expect(next[0]!.children[0]).toBe(before!.children[0]);
+  expect(m.safeParse(Plan, next[0]!).output).toMatchObject({ days: [{ tags: ["flat"] }, {}] });
+});
+
+test("another program, or one whose fences come late, goes on from nothing", () => {
+  const stream = openui({ blocks: [Plan] });
+  const other = 'root = Plan([], ["Other."])\n';
+  for (const source of [`${plan}\n`, other, `${plan}\n\`\`\`\n${other}`, `${plan}\nx = `, other]) {
+    expect(stream.read(source, partial)).toEqual(openui({ blocks: [Plan] }).read(source, partial));
+  }
+});

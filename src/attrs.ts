@@ -42,6 +42,8 @@ export function tryJson(text: string): unknown {
   ) {
     return undefined;
   }
+  // A record a model still writes: `JSON.parse` would read all of it to throw.
+  if (first === 123 && !text.trimEnd().endsWith("}")) return undefined;
   try {
     return JSON.parse(text);
   } catch {

@@ -8,6 +8,7 @@ import {
   MARKDOWN,
   MARKDOWN_DESCRIPTION,
   MARKDOWN_PROPS,
+  blocksOf,
   describe,
   elementKeys,
   fieldsOf,
@@ -18,6 +19,7 @@ import {
   type AdapterError,
   type Element,
   type Field,
+  type Progress,
 } from "./genui.ts";
 import { objectSchema, type JsonSchema } from "./json-schema.ts";
 import type { BlockSchema } from "./model.ts";
@@ -150,15 +152,30 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
   const library = libraryOf(options.blocks);
   const names = [...library.keys(), MARKDOWN];
 
+  const paramsByType = new Map([...library].map(([name, schema]) => [name, paramsOf(schema)]));
+  let last: Progress<Map<string, Expression>> | undefined;
+
   function load(source: string, partial = false): { blocks: Block[]; errors: AdapterError[] } {
     const errors: AdapterError[] = [];
-    const statements = new Map<string, Expression>();
-    for (const [name, text] of statementsOf(source)) {
+    // Code fences decide over the whole source which lines are the program.
+    const resumes = partial && !source.includes("```");
+    let progress: Progress<Map<string, Expression>> =
+      resumes && last && source.startsWith(last.base)
+        ? last
+        : { base: "", value: new Map(), prose: new Map() };
+    if (resumes) last = progress;
+    const from = progress.base.length;
+    for (const [name, text, end] of statementsOf(source.slice(from))) {
       // A `$` name is state the user changes, which a Markdown file does not have.
       const expression = name.startsWith("$") ? undefined : expressionOf(text);
+      if (end !== undefined) progress.base = source.slice(0, from + end);
+      // More of the last statement can still come, so the next read does not go on from it.
+      else if (expression) progress = { ...progress, value: new Map(progress.value) };
       // The later of two statements with one name wins.
-      if (expression) statements.set(name, expression);
-      else {
+      if (expression) {
+        progress.value.set(name, expression);
+        progress.found = undefined;
+      } else {
         errors.push({
           code: "expression",
           message: `The statement "${name}" is more than values, components and references: OpenUI computes it when it renders. It is left out.`,
@@ -166,6 +183,9 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
         });
       }
     }
+
+    if (progress.found) return { blocks: blocksOf(progress.found), errors };
+    const statements = progress.value;
 
     /** What a reference leads to, with the name of the statement that holds it. */
     const follow = (
@@ -247,8 +267,7 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
         return undefined;
       }
       const element: Element = { type: found.name, ...ownFields };
-      const schema = library.get(found.name);
-      const params = schema ? paramsOf(schema) : [{ key: "content", slot: undefined }];
+      const params = paramsByType.get(found.name) ?? [{ key: "content", slot: undefined }];
       params.forEach(({ key, slot }, index) => {
         const arg = found.args[index];
         if (!arg || (arg.kind === "value" && arg.value === null)) return;
@@ -285,7 +304,10 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
     }
     const tree = component(entry, [name]);
     // Prose alone belongs to no block.
-    return { blocks: tree && library.has(tree.type) ? toBlocks(tree, library) : [], errors };
+    return {
+      blocks: tree && library.has(tree.type) ? toBlocks(tree, library, progress) : [],
+      errors,
+    };
   }
 
   return {
@@ -344,9 +366,10 @@ function literal(value: unknown): string {
 /**
  * The `name = expression` statements of a program. A newline ends one outside brackets and
  * strings, `//` and `#` start a comment, and a line of another shape is skipped, as OpenUI does.
- * When the program sits in code fences, only what is inside them is read.
+ * When the program sits in code fences, only what is inside them is read. The third part is where
+ * the line after the statement starts, which the last one may not have.
  */
-function statementsOf(source: string): [string, string][] {
+function statementsOf(source: string): [string, string, number?][] {
   const lines = source.split("\n");
   const fenced: string[] = [];
   let inside = false;
@@ -356,13 +379,13 @@ function statementsOf(source: string): [string, string][] {
   }
   const program = (fenced.length > 0 ? fenced : lines).join("\n");
 
-  const found: [string, string][] = [];
+  const found: [string, string, number?][] = [];
   let text = "";
   let depth = 0;
   let quote = "";
-  const end = (): void => {
+  const end = (next?: number): void => {
     const match = /^\s*([A-Za-z_$][\w$]*)\s*=(?!=)([\s\S]*)$/.exec(text);
-    if (match?.[1] !== undefined) found.push([match[1], match[2] ?? ""]);
+    if (match?.[1] !== undefined) found.push([match[1], match[2] ?? "", next]);
     text = "";
     depth = 0;
   };
@@ -379,7 +402,7 @@ function statementsOf(source: string): [string, string][] {
     } else if ("([{".includes(char)) depth++;
     else if (")]}".includes(char)) depth--;
     else if (char === "\n" && depth <= 0) {
-      end();
+      end(at + 1);
       continue;
     }
     text += program.charAt(at);
