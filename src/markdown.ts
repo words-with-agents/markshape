@@ -137,9 +137,8 @@ export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
       // Lines count from the top of the file, front matter included.
       const offset = fm ? fm[0].split("\n").length - 1 : 0;
       if (!opts?.partial) readGrowing = growingBody();
-      const children = opts?.partial
-        ? readGrowing(source, body, offset)
-        : fromMdast(parseMdast(body), { offset });
+      const readBody = (): Node[] =>
+        opts?.partial ? readGrowing(source, body, offset) : fromMdast(parseMdast(body), { offset });
       const yaml: unknown = fm?.[1] ? parse(fm[1]) : undefined;
       // Front matter that is a list or one value names no prop.
       const props = isRecord(yaml) ? yaml : {};
@@ -152,9 +151,25 @@ export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
           props[key] = childrenOf(first).map(withoutNotes);
         }
       }
-      return [
-        { name, props, children, ...(opts?.file !== undefined && { file: opts.file }), line: 1 },
-      ];
+      const lazy = page?.type === "frontmatter";
+      const block: Block = {
+        name,
+        props,
+        children: lazy ? [] : readBody(),
+        ...(opts?.file !== undefined && { file: opts.file }),
+        line: 1,
+      };
+      if (lazy) {
+        // A front matter schema needs the body only for the label of an issue, and most files have none.
+        let children: Node[] | undefined;
+        Object.defineProperty(block, "children", {
+          get: () => (children ??= readBody()),
+          set: (nodes: Node[]) => {
+            children = nodes;
+          },
+        });
+      }
+      return [block];
     },
     write(block) {
       const body = `${stringifyPlain(block.children)}\n`;
