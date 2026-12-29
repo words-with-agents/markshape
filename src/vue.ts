@@ -1,7 +1,7 @@
 // `markshape/vue`: the renderer binding. `Nodes` draws inline and block nodes; `Props<T>` types the
 // component of a block.
-import { defineComponent, h } from "vue";
-import type { Component, DefineSetupFnComponent, PropType, VNodeChild } from "vue";
+import { createTextVNode, defineComponent, Fragment, h, isProxy, withMemo } from "vue";
+import type { Component, DefineSetupFnComponent, PropType, VNode } from "vue";
 import { own } from "./attrs.ts";
 import { draw, type ComponentProps, type Drawn } from "./draw.ts";
 import { shapesOf, view, type AtomView, type BlockSchema, type InferOutput } from "./model.ts";
@@ -152,19 +152,39 @@ export interface NodesProps {
   components?: Record<string, Component>;
 }
 
-function render(drawn: Drawn[], components: Record<string, Component>): VNodeChild[] {
-  return drawn.map((one) => {
-    if (typeof one === "string") return one;
-    if (!("block" in one))
-      return h(one.tag, one.attrs, one.children && render(one.children, components));
-    const component = own(components, one.block);
-    const children = (): VNodeChild[] => render(one.children, components);
-    // A block nobody registered a component for still shows its content.
-    return component ? h(component, one.props, { default: children }) : children();
-  });
+function render(drawn: Drawn, components: Record<string, Component>): VNode {
+  if (typeof drawn === "string") return createTextVNode(drawn);
+  const { children: inside } = drawn;
+  const children = (): VNode[] => (inside ?? []).map((one) => render(one, components));
+  if (!("block" in drawn)) return h(drawn.tag, drawn.attrs, inside && children());
+  const component = own(components, drawn.block);
+  // A block nobody registered a component for still shows its content.
+  return component ? h(component, drawn.props, { default: children }) : h(Fragment, children());
 }
 
 export const Nodes: DefineSetupFnComponent<NodesProps> = defineComponent(
-  (props: NodesProps) => () => render(draw(props.of), props.components ?? {}),
+  (props: NodesProps) => {
+    const last: VNode[] = [];
+    return () => {
+      const components = props.components ?? {};
+      const drawings = draw(props.of, isProxy);
+      last.length = Math.min(last.length, drawings.length);
+      return drawings.map((drawing, i) => {
+        const before = last[i];
+        // `components` is often a new object on every render, so only the ones used here are compared.
+        const used = drawing.blocks.map(({ name }) => own(components, name));
+        const vnode = withMemo(
+          [drawing, ...used],
+          () => render(drawing.drawn, components),
+          last,
+          i,
+        );
+        // Vue pairs old and new by place up to the first that differs in type or key. After it, a
+        // vnode that is still mounted could be paired with another one, so the rest is made again.
+        if (before && (before.type !== vnode.type || before.key !== vnode.key)) last.length = i + 1;
+        return vnode;
+      });
+    };
+  },
   { name: "Nodes", props: ["of", "components"] },
 );

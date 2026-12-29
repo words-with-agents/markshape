@@ -3,7 +3,7 @@
 import { createElement, Fragment } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { draw, own } from "./draw.ts";
-import type { ComponentProps, Drawn } from "./draw.ts";
+import type { ComponentProps, Drawing, Drawn } from "./draw.ts";
 import type { Nodes as NodeList } from "./types.ts";
 
 export type { Node, RichText } from "./types.ts";
@@ -45,6 +45,21 @@ function render(drawn: Drawn[], components: Record<string, ComponentType<never>>
   });
 }
 
+// The element made of each drawing. React skips an element it gets again, and still updates a
+// component inside it whose state or context changed. It is no hook, so `Nodes` stays usable in a
+// server component.
+const made = new WeakMap<Drawing, { used: (ComponentType<never> | undefined)[]; out: ReactNode }>();
+
+function make(drawing: Drawing, components: Record<string, ComponentType<never>>): ReactNode {
+  // `components` is often a new object on every render, so only the ones used here are compared.
+  const used = drawing.blocks.map(({ name }) => own(components, name));
+  const last = made.get(drawing);
+  if (last && used.every((component, i) => component === last.used[i])) return last.out;
+  const [out] = render([drawing.drawn], components);
+  made.set(drawing, { used, out });
+  return out;
+}
+
 export function Nodes({ of, components = {} }: NodesProps): ReactNode {
-  return createElement(Fragment, null, ...render(draw(of), components));
+  return createElement(Fragment, null, ...draw(of).map((drawing) => make(drawing, components)));
 }

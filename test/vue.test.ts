@@ -4,7 +4,19 @@ import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import { checkRenderer } from "./render.ts";
 import * as v from "valibot";
 import { expect, test } from "vite-plus/test";
-import { createSSRApp, defineComponent, h } from "vue";
+import {
+  createRenderer,
+  createSSRApp,
+  defineComponent,
+  h,
+  inject,
+  nextTick,
+  provide,
+  ref,
+  shallowRef,
+  type Component,
+  type Ref,
+} from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import { renderToString } from "vue/server-renderer";
 import { z } from "zod";
@@ -163,4 +175,111 @@ test("variant props retain only agreed defaults", () => {
   const options = propsOf(schema);
   expect(options.size).toHaveProperty("default", "compact");
   expect(options.label).not.toHaveProperty("default");
+});
+
+// A page without a DOM: what Vue's own renderer does with old and new vnodes, on plain objects.
+interface Host {
+  tag: string;
+  text: string;
+  parent: Host | undefined;
+  inside: Host[];
+}
+const host = (tag: string, text = ""): Host => ({ tag, text, parent: undefined, inside: [] });
+const remove = (node: Host) => {
+  node.parent?.inside.splice(node.parent.inside.indexOf(node), 1);
+  node.parent = undefined;
+};
+const { createApp } = createRenderer<Host, Host>({
+  createElement: (tag) => host(tag),
+  createText: (text) => host("", text),
+  createComment: () => host(""),
+  setText: (node, text) => void (node.text = text),
+  setElementText: (node, text) => void (node.inside = [host("", text)]),
+  patchProp: () => {},
+  parentNode: (node) => node.parent ?? null,
+  nextSibling: (node) => node.parent?.inside[node.parent.inside.indexOf(node) + 1] ?? null,
+  remove,
+  insert(node, parent, anchor) {
+    remove(node);
+    parent.inside.splice(anchor ? parent.inside.indexOf(anchor) : parent.inside.length, 0, node);
+    node.parent = parent;
+  },
+});
+const htmlOf = ({ tag, text, inside }: Host): string => {
+  const content = text + inside.map(htmlOf).join("");
+  return tag ? `<${tag}>${content}</${tag}>` : content;
+};
+function mount(root: Component): () => string {
+  const page = host("");
+  createApp(root).mount(page);
+  return () => htmlOf(page);
+}
+
+test("a list of nodes that changes shows what a new page would", async () => {
+  const [a, b, c, d]: Node[] = [
+    ["p", {}, "a"],
+    ["p", {}, "b"],
+    ["p", {}, "c"],
+    ["trail-card", {}, ["p", {}, "d"]],
+  ];
+  const list: Node = ["ul", {}, ["li", {}, "e"]];
+  const components = { "trail-card": TrailCard };
+  const of = shallowRef<Node[]>([]);
+  const page = mount(() => [
+    h(Nodes, { of: of.value, components: { ...components } }),
+    h(Nodes, { of: of.value }),
+  ]);
+  for (const next of [
+    [a!, b!, c!],
+    // `b` and `c` keep their place behind a node of another type, and the list grows.
+    [list, b!, c!, d!],
+    [d!, list, a!, a!, "text", b!],
+    [c!, b!],
+    [],
+    [b!, d!, c!],
+  ]) {
+    of.value = next;
+    await nextTick();
+    expect(page()).toBe(
+      mount(() => [h(Nodes, { of: next, components }), h(Nodes, { of: next })])(),
+    );
+  }
+});
+
+test("a node Vue keeps still shows a change of component, of injected value and of state", async () => {
+  let clicks!: Ref<number>;
+  const Card = defineComponent((_, { slots }) => {
+    const theme = inject<Ref<string>>("theme");
+    clicks = ref(0);
+    return () => h("article", [`${theme?.value} ${clicks.value} `, slots.default?.()]);
+  });
+  const theme = ref("light");
+  const card = shallowRef<Component>(Card);
+  const of: Node[] = [["trail-card", {}, "Marmot Ridge"]];
+  const page = mount({
+    setup() {
+      provide("theme", theme);
+      return () => h(Nodes, { of, components: { "trail-card": card.value } });
+    },
+  });
+  expect(page()).toBe("<article>light 0 Marmot Ridge</article>");
+  theme.value = "dark";
+  clicks.value++;
+  await nextTick();
+  expect(page()).toBe("<article>dark 1 Marmot Ridge</article>");
+  card.value = () => h("aside");
+  await nextTick();
+  expect(page()).toBe("<aside></aside>");
+});
+
+test("a change deep inside a node of a deep ref is shown, each time", async () => {
+  // SAFETY: a deep ref reads as what it holds. Vue's own type for one of a recursive tuple never ends.
+  const of = ref<unknown>([["ul", {}, ["li", {}, ["p", {}, "a"]]]]) as { value: Node[] };
+  const page = mount(() => h(Nodes, { of: of.value }));
+  for (const text of ["b", "c"]) {
+    // SAFETY: the list above holds these three levels.
+    ((of.value[0]![2] as Node[])[2] as unknown as string[])[2] = text;
+    await nextTick();
+    expect(page()).toBe(`<ul><li>${text}</li></ul>`);
+  }
 });
