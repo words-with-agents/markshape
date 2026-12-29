@@ -397,3 +397,40 @@ test("sections and slots: nested headings, single section, `#key` slots, and inv
     ["content-unexpected", ["title"]],
   ]);
 });
+
+test("nested fences keep the outer label and report written props before missing ones", async () => {
+  const leaf = m.block("leaf", { props: { name: m.string() } });
+  const group = m.block("group", { fragments: { entries: m.array(leaf) } });
+  const page = m.block("page", {
+    props: { title: m.string() },
+    fragments: { groups: m.array(group) },
+  });
+  const [input] = await comark().read(
+    '::page{title="Routes"}\n:::group\n::::leaf{nme="lost"}\n::::\n:::\n::',
+  );
+  expect(m.safeParse(page, { ...input!, file: "routes.md" }).issues).toEqual([
+    {
+      code: "prop-unknown",
+      path: ["groups", 0, "entries", 0, "nme"],
+      block: "page",
+      label: "Routes",
+      where: "group 1, leaf 1, nme",
+      problem: "the block has no such prop.",
+      fix: "Did you mean `name`?",
+      message:
+        'page "Routes", group 1, leaf 1, nme: the block has no such prop. Did you mean `name`?',
+      file: "routes.md",
+    },
+    {
+      code: "prop-missing",
+      path: ["groups", 0, "entries", 0, "name"],
+      block: "page",
+      label: "Routes",
+      where: "group 1, leaf 1, name",
+      problem: "the prop is missing.",
+      fix: "Add it to the block.",
+      message: 'page "Routes", group 1, leaf 1, name: the prop is missing. Add it to the block.',
+      file: "routes.md",
+    },
+  ]);
+});
