@@ -411,6 +411,7 @@ export function blocksOf(found: readonly Found[]): Block[] {
     const block = blocks[i]!;
     for (const [position, node] of block.children.entries()) {
       if (typeof node === "string") continue;
+      // SAFETY: copy preserves every tuple position, attribute key and primitive in the node.
       const cloned = copy(node) as Node;
       const id = ids.get(node);
       if (id !== undefined && isElement(cloned)) ids.set(cloned, id);
