@@ -3,7 +3,7 @@
 import { own } from "./attrs.ts";
 import { alertOf, childrenOf, codeOf, componentOf, typeOf } from "./nodes.ts";
 import { rawHtml } from "./stringify.ts";
-import type { Element, Nodes, RichText } from "./types.ts";
+import type { Element, Node, Nodes, RichText } from "./types.ts";
 
 export { own } from "./attrs.ts";
 
@@ -35,21 +35,28 @@ export interface Drawing {
 }
 
 interface Trace {
-  isLive: (node: Element) => boolean;
+  isLive: (value: object) => boolean;
   blocks: Drawing["blocks"];
   /** Whether the drawing can be used again. */
   keep: boolean;
 }
 
 // Keyed by the node, so a drawing goes away with it.
-const drawings = new WeakMap<Element, Drawing>();
+const plain = () => false;
+const caches = new WeakMap<Trace["isLive"], WeakMap<Element, Drawing>>();
 
 /**
  * Draws each node. An adapter hands back the nodes it finished while the rest streams, and such a
  * node gives the same `Drawing` again, so a renderer can keep what it made of it. `isLive` tells the
  * reactive proxy of a framework, which every render has to read again to be told of its changes.
  */
-export function draw(nodes: Nodes, isLive: Trace["isLive"] = () => false): Drawing[] {
+export function draw(nodes: Nodes, isLive: Trace["isLive"] = plain): Drawing[] {
+  // A node that looks plain to one renderer can be reactive to another.
+  let drawings = caches.get(isLive);
+  if (!drawings) {
+    drawings = new WeakMap<Element, Drawing>();
+    caches.set(isLive, drawings);
+  }
   return drawEach<Drawing>(
     nodes,
     (text) => ({ drawn: text, parts: [], blocks: [] }),
@@ -57,6 +64,7 @@ export function draw(nodes: Nodes, isLive: Trace["isLive"] = () => false): Drawi
       const last = drawings.get(element);
       if (last && holds(last, element)) return last;
       const trace: Trace = { isLive, blocks: [], keep: true };
+      observe(element, trace);
       const drawing = {
         drawn: drawElement(element, trace),
         parts: trace.keep ? [...element] : [],
@@ -84,7 +92,19 @@ function holds({ parts, blocks }: Drawing, element: Element): boolean {
   );
 }
 
-function drawEach<T>(nodes: Nodes, text: (value: string) => T, element: (node: Element) => T): T[] {
+function observe(node: Exclude<Node, string>, trace: Trace) {
+  if (!trace.keep) return;
+  const attrs = node[1];
+  if (trace.isLive(node) || trace.isLive(attrs) || (attrs.$ && trace.isLive(attrs.$)))
+    trace.keep = false;
+}
+
+function drawEach<T>(
+  nodes: Nodes,
+  text: (value: string) => T,
+  element: (node: Element) => T,
+  trace?: Trace,
+): T[] {
   return nodes.flatMap((node, i) => {
     const prev = nodes[i - 1];
     // The space Markdown puts after a task's checkbox is not shown.
@@ -92,6 +112,7 @@ function drawEach<T>(nodes: Nodes, text: (value: string) => T, element: (node: E
       return [text(node.trimStart())];
     }
     if (typeof node === "string") return [text(node)];
+    if (trace) observe(node, trace);
     // A comment is not shown, unless it is raw HTML that Markdown could not read.
     if (node[0] === null) return node[1].$?.html ? [text(node[2])] : [];
     // `html` is written by whoever wrote the Markdown, an agent included, so it is shown and never run.
@@ -102,16 +123,25 @@ function drawEach<T>(nodes: Nodes, text: (value: string) => T, element: (node: E
 
 function drawElement(element: Element, trace: Trace): Drawn {
   const [tag, attrs] = element;
-  if (trace.isLive(element)) trace.keep = false;
+
   const rawChildren = childrenOf(element);
   const [first, ...rest] = rawChildren;
   // A tight list item holds its text in a paragraph, which is not shown as one.
+  let visible = rawChildren;
+  if (
+    tag === "li" &&
+    first !== undefined &&
+    typeof first !== "string" &&
+    typeOf(first) === "paragraph"
+  ) {
+    observe(first, trace);
+    visible = [...childrenOf(first), ...rest];
+  }
   const children = drawEach<Drawn>(
-    tag === "li" && first !== undefined && typeOf(first) === "paragraph"
-      ? [...childrenOf(first), ...rest]
-      : rawChildren,
+    visible,
     (text) => text,
     (child) => drawElement(child, trace),
+    trace,
   );
   switch (typeOf(element)) {
     case "heading":

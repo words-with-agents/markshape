@@ -55,6 +55,16 @@ test("a change to the entries of a top-level node is drawn", () => {
 test("a node with a reactive proxy inside is read on every render", () => {
   const live: Node = ["strong", {}, "water"];
   const of: Node[] = [["p", {}, "Pack ", live]];
-  const isLive = (node: Node) => node === live;
+  const isLive = (node: object) => node === live;
   expect(draw(of, isLive)[0]).not.toBe(draw(of, isLive)[0]);
+});
+
+test("a tight list item follows its reactive paragraph", () => {
+  const paragraph: Node = ["p", {}, "first"];
+  const of: Node[] = [["li", {}, paragraph]];
+  const live = (value: unknown) => value === paragraph;
+  draw(of);
+  draw(of, live);
+  paragraph[2] = "second";
+  expect(draw(of, live)[0]?.drawn).toMatchObject({ children: ["second"] });
 });

@@ -152,7 +152,7 @@ export interface NodesProps {
   components?: Record<string, Component>;
 }
 
-function render(drawn: Drawn, components: Record<string, Component>): VNode {
+function render(drawn: Drawn, components: Record<string, Component | undefined>): VNode {
   if (typeof drawn === "string") return createTextVNode(drawn);
   const { children: inside } = drawn;
   const children = (): VNode[] => (inside ?? []).map((one) => render(one, components));
@@ -175,7 +175,13 @@ export const Nodes: DefineSetupFnComponent<NodesProps> = defineComponent(
         const used = drawing.blocks.map(({ name }) => own(components, name));
         const vnode = withMemo(
           [drawing, ...used],
-          () => render(drawing.drawn, components),
+          () => {
+            // Slots can run after this registry has been replaced and edited.
+            const snapshot = Object.fromEntries(
+              drawing.blocks.map(({ name }, j) => [name, used[j]]),
+            );
+            return render(drawing.drawn, snapshot);
+          },
           last,
           i,
         );

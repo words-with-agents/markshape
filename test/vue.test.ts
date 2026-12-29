@@ -12,6 +12,7 @@ import {
   inject,
   nextTick,
   provide,
+  reactive,
   ref,
   shallowRef,
   type Component,
@@ -282,4 +283,33 @@ test("a change deep inside a node of a deep ref is shown, each time", async () =
     await nextTick();
     expect(page()).toBe(`<ul><li>${text}</li></ul>`);
   }
+});
+
+test("reactive attributes update inside a plain node", async () => {
+  const attrs = reactive({ as: undefined as string | undefined });
+  const of: Node[] = [["blockquote", attrs, "Trail"]];
+  const page = mount(() => h(Nodes, { of, components: { note: () => h("aside") } }));
+  expect(page()).toBe("<blockquote>Trail</blockquote>");
+  attrs.as = "note";
+  await nextTick();
+  expect(page()).toBe("<aside></aside>");
+});
+
+test("a kept slot uses the current components after its parent updates", async () => {
+  const count = ref(0);
+  const Card = defineComponent(
+    (_, { slots }) =>
+      () =>
+        h("article", [String(count.value), slots.default?.()]),
+  );
+  const original = { "trail-card": Card, badge: () => h("strong") };
+  const components = shallowRef(original);
+  const of: Node[] = [["trail-card", {}, ["badge", {}]]];
+  const page = mount(() => h(Nodes, { of, components: components.value }));
+  components.value = { ...original };
+  await nextTick();
+  original.badge = () => h("aside");
+  count.value++;
+  await nextTick();
+  expect(page()).toBe("<article>1<strong></strong></article>");
 });
