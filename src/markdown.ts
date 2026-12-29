@@ -124,7 +124,7 @@ function growingBody(): (source: string, body: string, offset: number) => Node[]
 
 /** Reads a Markdown file as one block, with its front matter as props. */
 export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
-  const readGrowing = growingBody();
+  let readGrowing = growingBody();
   return {
     name: "markdown",
     read(source, opts) {
@@ -136,6 +136,7 @@ export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
       const body = fm ? source.slice(fm[0].length) : source;
       // Lines count from the top of the file, front matter included.
       const offset = fm ? fm[0].split("\n").length - 1 : 0;
+      if (!opts?.partial) readGrowing = growingBody();
       const children = opts?.partial
         ? readGrowing(source, body, offset)
         : fromMdast(parseMdast(body), { offset });

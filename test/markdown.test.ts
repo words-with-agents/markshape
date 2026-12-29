@@ -165,3 +165,11 @@ test.each([
   expect(restarted).not.toBe(first);
   expect(restarted).not.toBe(last);
 });
+
+test("a whole read ends the partial stream", () => {
+  const adapter = markdown({ name: "page" });
+  const first = () => adapter.read("a\n\nb", { partial: true })[0]!.children[0];
+  const before = first();
+  adapter.read("a\n\nb longer");
+  expect(first()).not.toBe(before);
+});
