@@ -1,6 +1,5 @@
 // What the three renderers share: the HTML a node list becomes, as plain data. Each binding turns
 // it into its own elements, so the tags, the table layout and the URL rule are written once.
-import { own } from "./attrs.ts";
 import { alertOf, childrenOf, codeOf, componentOf, typeOf } from "./nodes.ts";
 import { rawHtml } from "./stringify.ts";
 import type { Element, Node, Nodes, RichText } from "./types.ts";
@@ -86,7 +85,9 @@ function holds({ parts, blocks }: Drawing, element: Element): boolean {
       const names = Object.keys(props);
       return (
         names.length === Object.keys(block.props).length &&
-        names.every((name) => Object.is(props[name], own(block.props, name)))
+        names.every(
+          (name) => Object.hasOwn(block.props, name) && Object.is(props[name], block.props[name]),
+        )
       );
     })
   );
@@ -116,7 +117,11 @@ function drawEach<T>(
     // A comment is not shown, unless it is raw HTML that Markdown could not read.
     if (node[0] === null) return node[1].$?.html ? [text(node[2])] : [];
     // `html` is written by whoever wrote the Markdown, an agent included, so it is shown and never run.
-    if (typeOf(node) === "html") return [text(rawHtml(node))];
+    if (typeOf(node) === "html") {
+      // rawHtml reads descendants outside this traversal.
+      if (trace) trace.keep = false;
+      return [text(rawHtml(node))];
+    }
     return [element(node)];
   });
 }
@@ -178,9 +183,10 @@ function drawElement(element: Element, trace: Trace): Drawn {
           attrs: { type: "checkbox", disabled: true, checked: attrs[":checked"] === "true" },
         };
       }
-      const { name: written, props } = componentOf(element);
+      const { name: written, props: current } = componentOf(element);
+      const props = { ...current };
       const name = alertOf(element) ?? written;
-      trace.blocks.push({ element, name, props: { ...props } });
+      trace.blocks.push({ element, name, props });
       // An object can change and stay the same object, so its component always gets it again.
       if (Object.values(props).some((value) => Object(value) === value)) trace.keep = false;
       return { block: name, props, children };

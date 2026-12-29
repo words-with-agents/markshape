@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { comark } from "../src/comark.ts";
+import { componentOf } from "../src/nodes.ts";
 import { draw } from "../src/draw.ts";
 import type { Node } from "../src/types.ts";
 
@@ -67,4 +68,34 @@ test("a tight list item follows its reactive paragraph", () => {
   draw(of, live);
   paragraph[2] = "second";
   expect(draw(of, live)[0]?.drawn).toMatchObject({ children: ["second"] });
+});
+
+test("nested raw HTML follows reactive descendants", () => {
+  const child: Node = ["b", {}, "first"];
+  const of: Node[] = [["p", {}, ["span", { $: { html: true } }, child]]];
+  const live = (value: object) => value === child;
+  draw(of, live);
+  child[2] = "second";
+  expect(draw(of, live)[0]?.drawn).toMatchObject({ children: ["<span><b>second</b></span>"] });
+});
+
+test("a previous read cannot change the props of a reused drawing", async () => {
+  const read = reader();
+  const of = await read(source);
+  const card = of[1]!;
+  if (typeof card === "string" || card[0] === null) throw new Error("Expected a card");
+  draw(of);
+  const previous = componentOf(card);
+  const next = await read(source + " today");
+  previous.props.variant = "outline";
+  expect(draw(next)[1]?.drawn).toMatchObject({ props: { variant: "plain" } });
+});
+
+test("undefined props still have distinct names", () => {
+  const attrs: Record<string, unknown> = { first: undefined };
+  const of: Node[] = [["trail-card", attrs]];
+  draw(of);
+  delete attrs.first;
+  attrs.second = undefined;
+  expect(draw(of)[0]?.drawn).toMatchObject({ props: { second: undefined } });
 });
