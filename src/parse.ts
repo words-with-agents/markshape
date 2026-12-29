@@ -13,6 +13,7 @@ import {
   plural,
   quoted,
   separatorName,
+  lineAt,
   type Context,
   type Place,
 } from "./issues.ts";
@@ -116,9 +117,40 @@ export function readBlock(
   schema: BlockSchema,
   input: unknown,
   partial: boolean,
-  trustedChildren = false,
-  tag?: string,
 ): { output: Record<string, unknown>; issues: Issue[]; pending: string[] } {
+  const { output, issues, pending, context } = read(schema, input, partial, false);
+  if (!context) return { output, issues: [], pending };
+  return {
+    output,
+    issues: issues.map(([code, place, ...details]) =>
+      issue(context, code, locationOf(place), ...details),
+    ),
+    pending,
+  };
+}
+
+// A block only knows its own part of the path. Join the parts once, after the outer block
+// has ordered the findings and set aside any that belong to unfinished content.
+function locationOf(place: Place): Place {
+  if (!place.inner) return place;
+  const path = [...place.path];
+  const words = [place.words];
+  for (let child: Place | undefined = place.inner; child; child = child.inner) {
+    for (const key of child.path) path.push(key);
+    if (child.words) words.push(child.words);
+  }
+  return { path, words: words.join(", "), line: place.line, node: place.node };
+}
+
+type Finding = Parameters<Emit>;
+
+function read(
+  schema: BlockSchema,
+  input: unknown,
+  partial: boolean,
+  isNested: boolean,
+  tag?: string,
+) {
   const outer = reading;
   const source = isRecord(input) ? input : undefined;
   // A nested block has no file of its own: it is in its parent's.
@@ -133,25 +165,15 @@ export function readBlock(
       const children =
         schema.type !== "block"
           ? []
-          : trustedChildren && Array.isArray(source?.children)
+          : isNested && Array.isArray(source?.children)
             ? (source.children as Node[])
             : soundNodes(source?.children);
-      let context: Context | undefined;
-      const issues: Issue[] = [];
+      const issues: Finding[] = [];
       const pending: string[] = [];
       // An item of `array([A, B])` says which of the blocks it is.
       const output: Record<string, unknown> = tag === undefined ? {} : { block: tag };
-      const emit: Emit = (code, place, problem, fix, received, more) => {
-        context ??= {
-          name: schema.name,
-          label: labelOf(
-            schema.type === "block" ? children : soundNodes(source?.children),
-            props.get("title"),
-          ),
-          file,
-          line: typeof source?.line === "number" ? source.line : undefined,
-        };
-        issues.push(issue(context, code, place, problem, fix, received, more));
+      const emit: Emit = (...finding) => {
+        issues.push(finding);
       };
       const state = { output, partial, pending, issues, emit };
       const shape = pickShape(schema, props, children, state);
@@ -162,12 +184,24 @@ export function readBlock(
         // Taken before the first check, so every check runs whatever the others found. What is wrong
         // inside a nested block is refused there, key by key, and not here.
         if (issues.length > 0) {
-          const keys = issues.filter((one) => !deep.has(one)).map((one) => one.path[0]);
+          const keys = issues.filter((one) => !deep.has(one)).map(([, place]) => place.path[0]);
           refused.set(output, new Set(keys));
         }
         if (pending.length === 0) runChecks(schema, shape, output, emit);
       }
-      return { output, issues, pending };
+      const context: Context | undefined =
+        isNested || !issues.length
+          ? undefined
+          : {
+              name: schema.name,
+              label: labelOf(
+                schema.type === "block" ? children : soundNodes(source?.children),
+                props.get("title"),
+              ),
+              file,
+              line: typeof source?.line === "number" ? source.line : undefined,
+            };
+      return { output, issues, pending, context };
     });
   } finally {
     reading = outer;
@@ -365,7 +399,7 @@ function readProps(
     ...unbound.keys(),
     ...unsafe.keys(),
   ];
-  const rank = ({ path }: Issue): number => {
+  const rank = ([, { path }]: Finding): number => {
     const index = order.indexOf(String(path[0]));
     return index < 0 ? order.length : index;
   };
@@ -641,7 +675,7 @@ function act(
 const UNREAD = new Error("A block check read a key that has an issue.");
 // The keys of each output that have an issue, and the issues that came from inside a nested block.
 const refused = new WeakMap<object, ReadonlySet<unknown>>();
-const deep = new WeakSet<Issue>();
+const deep = new WeakSet<Finding>();
 
 function guard(value: unknown): unknown {
   if (typeof value !== "object" || value === null) return value;
@@ -1005,7 +1039,7 @@ function readNested(
     if (!schema) continue;
     if (!item) nested.add(node);
     const input = item ? itemInput(node, !!boxed) : blockInput(node, schema.name);
-    const inner = readBlock(schema, input, partial, true, schemas && schema.name);
+    const inner = read(schema, input, partial, true, schemas && schema.name);
     // Among blocks of several names the number is the item's, and the name says which block it is.
     const name =
       item || schemas
@@ -1013,22 +1047,27 @@ function readNested(
         : many
           ? `${schema.name} ${index + 1}`
           : schema.name;
-    for (const found of inner.issues) {
+    for (const [code, found, problem, fix, received, more] of inner.issues) {
       // An item has no attribute to add: the box is the one way to write the prop.
       const noBox =
-        item && found.code === "prop-missing" && found.path.length === 1 && found.fix === ADD_PROP;
+        item &&
+        code === "prop-missing" &&
+        !found.inner &&
+        found.path.length === 1 &&
+        fix === ADD_PROP;
       emit(
-        found.code,
+        code,
         {
-          path: [...place.path, ...(many ? [index] : []), ...found.path],
-          words: found.where === "" ? name : `${name}, ${found.where}`,
+          path: many ? [...place.path, index] : place.path,
+          words: name,
           node,
-          line: found.line,
+          inner: found,
+          line: found.line ?? lineAt(found.node) ?? input.line,
         },
-        noBox ? "the item has no task box." : found.problem,
-        noBox ? "Start it with [ ] or [x]." : found.fix,
-        found.received,
-        found,
+        noBox ? "the item has no task box." : problem,
+        noBox ? "Start it with [ ] or [x]." : fix,
+        received,
+        more,
       );
     }
     if (item && inner.issues.length) whole = false;
@@ -1130,7 +1169,7 @@ interface ReadState {
   output: Record<string, unknown>;
   partial: boolean;
   pending: string[];
-  issues: Issue[];
+  issues: Finding[];
   emit: Emit;
 }
 

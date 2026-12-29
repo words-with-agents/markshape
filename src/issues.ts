@@ -16,6 +16,7 @@ export interface Context {
 export interface Place {
   readonly path: readonly (string | number)[];
   readonly words: string;
+  readonly inner?: Place;
   /** The top-level node the value came from. */
   readonly node?: Node | undefined;
   /** The line of the item or row inside that node, when the adapter gave one. */
@@ -42,7 +43,7 @@ const NODE_NAMES = {
   html: "HTML",
 } satisfies Record<string, string>;
 
-const lineAt = (node: Node | undefined): number | undefined =>
+export const lineAt = (node: Node | undefined): number | undefined =>
   node === undefined ? undefined : (lineOf(node) ?? blockOf(node)?.line);
 
 /** The name a block is written with: the tag of a component, or the kind of an alert. */

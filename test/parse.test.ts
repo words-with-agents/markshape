@@ -1,5 +1,6 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import * as m from "../src/index.ts";
+import * as diagnostics from "../src/issues.ts";
 import { childrenOf } from "../src/nodes.ts";
 import {
   TrailCard,
@@ -263,4 +264,24 @@ test("richText prop parses text, empty string, or nodes, rejects other values, a
     m.safeParse(Banner, { name: "banner", props: { lead: 42 }, children: [] }).issues[0]?.code,
   ).toBe("prop-invalid");
   expect(m.prompt([Banner])).toContain("`lead` (one line of Markdown)");
+});
+
+test("a missing prop in nested arrays builds one issue with the full parent path", () => {
+  const leaf = m.block("leaf", { props: { name: m.string() } });
+  const group = m.block("group", { fragments: { entries: m.array(leaf) } });
+  const page = m.block("page", { fragments: { groups: m.array(group) } });
+  const build = vi.spyOn(diagnostics, "issue");
+  try {
+    const { issues } = m.safeParse(page, {
+      name: "page",
+      props: {},
+      children: [["group", {}, ["leaf", { name: "ok" }], ["leaf", {}]]],
+    });
+    expect(issues).toMatchObject([
+      { code: "prop-missing", path: ["groups", 0, "entries", 1, "name"] },
+    ]);
+    expect(build).toHaveBeenCalledTimes(1);
+  } finally {
+    build.mockRestore();
+  }
 });
