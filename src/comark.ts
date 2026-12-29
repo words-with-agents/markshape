@@ -185,12 +185,14 @@ export function comark(): ComarkAdapter {
     }));
 
   // The settled part this source starts with, with what `finished` proposes added to it.
-  const settle = async (source: string): Promise<Settled> => {
+  const settle = async (source: string, inside: boolean): Promise<Settled> => {
     // A link definition changes the links before it too.
     if (source.includes("]:")) return UNSETTLED;
     const from = source.startsWith(settled.text) ? settled : UNSETTLED;
     // Another stream, or a replay of less: an attempt that failed says nothing about it.
     if (!source.startsWith(finished)) return { ...from, retry: 0 };
+    // Comark already keeps the nodes of an open card until a heading makes it start over.
+    if (inside && !from.text && !source.includes("#", finished.length)) return from;
     const isNew = finished.length > from.text.length && finished.length >= from.retry;
     return isNew ? settleUpTo(finished, from, parseWhole()) : from;
   };
@@ -202,23 +204,23 @@ export function comark(): ComarkAdapter {
       if (!page && !partial && !COMPONENT_HINT.test(source)) return [];
       const schemas = page ? [page, ...(options?.blocks ?? [])] : options?.blocks;
       let start = UNSETTLED;
-      if (partial && !page) settled = start = await settle(source);
-      let root =
-        partial && !page && start.text === "" ? await openRoot(source, parseWhole()) : undefined;
+      let root = partial && !page ? await openRoot(source, parseWhole()) : undefined;
+      const text = root ? source.slice(root.from) : source;
+      if (partial && !page) settled = start = await settle(text, !!root);
       // The rest starts at the blank line, so its first line is never read as front matter.
-      const rest = start.head + source.slice(Math.max(0, start.text.length - 1));
+      const rest = start.head + text.slice(Math.max(0, start.text.length - 1));
       // A finished file is read as written. Only a block a model is still writing gets Comark's
       // auto-close, which also ends the half-typed bold or link at its tail.
       const document = partial
-        ? await parseStreamed()(root ? source.slice(root.from) : rest, { streaming: true })
+        ? await parseStreamed()(rest, { streaming: true })
         : await parseWhole()(source);
       const answeredBefore = settledByDoc.get(document);
       if (answeredBefore) ({ start, root } = answeredBefore);
       const markers = start.head === "" ? 0 : 1;
       const tail = document.nodes.slice(markers);
-      if (partial && !page && !root && !answeredBefore) {
+      if (partial && !page && !answeredBefore) {
         const end = finishedEnd(rest, tail);
-        if (end > 0) finished = source.slice(0, source.length - rest.length + end);
+        if (end > 0) finished = text.slice(0, text.length - rest.length + end);
       }
       const reusable = partial
         ? start.nodes.length + Math.max(0, (reusableByDoc.get(document) ?? 0) - markers)
@@ -232,7 +234,8 @@ export function comark(): ComarkAdapter {
       };
       const blocks: Block[] = [];
       if (partial) {
-        const closing = answeredBefore?.closing ?? closers(autoCloseMarkdown(rest)) - closers(rest);
+        const open = root ? source : rest;
+        const closing = answeredBefore?.closing ?? closers(autoCloseMarkdown(open)) - closers(open);
         if (!answeredBefore) settledByDoc.set(document, { start, closing, root });
         // Never cache the trailing node when fences are still open so `markOpen` never mutates a cached block.
         const cacheLimit = closing > (root ? 1 : 0) ? Math.max(0, nodes.length - 1) : nodes.length;
