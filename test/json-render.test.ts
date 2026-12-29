@@ -234,3 +234,17 @@ test("state bindings and pending children use only own keys throughout a patch s
   expect(written.state.__proto__.label).toBe("Lake");
   expect(written.elements.day.children).toEqual(["__proto__"]);
 });
+
+test("an explicit state binding survives a value equal to its default", () => {
+  const Card = m.block("card", { props: { label: m.optional(m.string(), "Lake") } });
+  const stream = jsonRender({ blocks: [Card] });
+  const source = JSON.stringify({
+    root: "card",
+    elements: {
+      card: { type: "Card", props: { label: { $state: "/__proto__/label" } }, children: [] },
+    },
+    state: { ["__proto__"]: { label: "Lake" } },
+  });
+  const written = stream.write(stream.read(source)[0]!);
+  expect(stream.read(written)[0]?.bound).toEqual({ label: "__proto__.label" });
+});

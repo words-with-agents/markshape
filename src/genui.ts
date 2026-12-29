@@ -469,7 +469,8 @@ export function toElement(block: Block, library: Library): Element {
   const slots: Record<string, Element[]> = {};
   for (const { key, fragment, slot } of fields) {
     // A default the block does not write stays out of the component too.
-    if (!fragment && !Object.hasOwn(written, key)) delete props[key];
+    if (!fragment && !Object.hasOwn(written, key) && own(block.bound, key) === undefined)
+      delete props[key];
     if (slot) slots[key] = elementsOf(nodesOf(data, key), library);
   }
   return {
