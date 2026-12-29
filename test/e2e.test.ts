@@ -434,3 +434,34 @@ test("nested fences keep the outer label and report written props before missing
     },
   ]);
 });
+
+test("code fragments keep highlights only for blocks in the requested language", () => {
+  const Examples = m.block("examples", {
+    fragments: { snippets: m.array(m.code({ lang: "ts" })) },
+  });
+  const [page] = markdown({ name: "examples" }).read(
+    [
+      "```ts {1-2}",
+      "let a=1",
+      "let b=2",
+      "```",
+      "",
+      "```js {1-1000}",
+      "let c=3",
+      "```",
+      "",
+      "```",
+      "plain",
+      "```",
+    ].join("\n"),
+  );
+  expect(m.safeParse(Examples, page!)).toMatchObject({
+    output: {
+      snippets: [{ lang: "ts", meta: "{1-2}", highlights: [1, 2], value: "let a=1\nlet b=2" }],
+    },
+    issues: [
+      { code: "content-unexpected", line: 6 },
+      { code: "content-unexpected", line: 10 },
+    ],
+  });
+});

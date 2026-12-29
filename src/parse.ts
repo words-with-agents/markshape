@@ -47,6 +47,7 @@ import {
   countWords,
   inlineOf,
   isElement,
+  languageOf,
   lineOf,
   plainText,
   rowsOf,
@@ -959,7 +960,7 @@ const fragmentOptions = {
   },
   code({ lang }, node) {
     if (!lang || !isElement(node)) return;
-    const written = codeOf(node).lang;
+    const written = languageOf(node);
     if (written === undefined || !lang.includes(written))
       return [
         `the code block ${typeof written === "string" ? `is ${quoted(written)}` : "names no language"}.`,

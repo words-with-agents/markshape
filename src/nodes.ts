@@ -304,9 +304,16 @@ export interface CodeRead {
   value: string;
 }
 
+/** Matching a code fragment needs only the language, even for a long highlighted range. */
+export function languageOf(pre: Element): string | undefined {
+  const { language } = pre[1];
+  return typeof language === "string" ? language : undefined;
+}
+
 /** The language, file, highlighted lines and text of a `pre`. */
 export function codeOf(pre: Element): CodeRead {
   const attrs = pre[1];
+  const lang = languageOf(pre);
   const rest = typeof attrs.meta === "string" ? attrs.meta : undefined;
   const given = Array.isArray(attrs.highlights)
     ? attrs.highlights.filter((line) => typeof line === "number")
@@ -332,7 +339,7 @@ export function codeOf(pre: Element): CodeRead {
     .filter(Boolean)
     .join(" ");
   return {
-    ...(typeof attrs.language === "string" && { lang: attrs.language }),
+    ...(lang !== undefined && { lang }),
     ...(meta && { meta }),
     ...(filename !== undefined && { filename }),
     ...(highlights?.length && { highlights }),
