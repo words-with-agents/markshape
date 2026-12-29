@@ -102,7 +102,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
 
     /** Whether `key` names an element a block can hold. What it finds wrong goes to `errors`. */
     const known = (key: unknown, parent?: Element, path: string[] = []): key is string => {
-      const raw = typeof key === "string" ? elements[key] : undefined;
+      const raw = typeof key === "string" ? own(elements, key) : undefined;
       if (typeof key !== "string" || !isRecord(raw)) {
         if (parent && partial) parent.open = true;
         errors.push(
@@ -139,7 +139,8 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
     };
 
     const build = (key: string, path: string[]): Element => {
-      const raw = isRecord(elements[key]) ? elements[key] : {};
+      const entry = own(elements, key);
+      const raw = isRecord(entry) ? entry : {};
       const element: Element = { type: String(raw.type), id: key, props: {}, slots: {} };
       for (const field of IGNORED) {
         if (raw[field] !== undefined) {
@@ -156,7 +157,7 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
         } else if (typeof value.$state === "string") {
           const keys = keysOf(value.$state);
           const found = keys.reduce<unknown>(
-            (data, one) => (isRecord(data) ? data[one] : undefined),
+            (data, one) => (isRecord(data) ? own(data, one) : undefined),
             spec.state,
           );
           if (found === undefined) (element.unbound ??= {})[name] = keys.join(".");
@@ -224,10 +225,15 @@ export function jsonRender(options: { blocks: readonly BlockSchema[] }): JsonRen
           const last = keys.pop() ?? prop;
           let data = state;
           for (const one of keys) {
-            const next = data[one];
-            data = isRecord(next) ? next : (data[one] = {});
+            const next = own(data, one);
+            if (isRecord(next)) data = next;
+            else {
+              const child = {};
+              setKey(data, one, child);
+              data = child;
+            }
           }
-          data[last] = own(props, prop);
+          setKey(data, last, own(props, prop));
         }
         for (const [prop, path] of Object.entries({ ...element.unbound, ...element.bound })) {
           props[prop] = { $state: `/${path.split(".").join("/")}` };

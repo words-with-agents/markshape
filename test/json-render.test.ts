@@ -164,8 +164,7 @@ test("a later patch changes no block already returned, and a changed block chang
     const kept = stream.read(source, partial);
     returned.push([kept, JSON.stringify(kept)]);
     const [first, ...nested] = stream.read(`${source}{"op"`, partial);
-    // A chunk that ends no line keeps the prose nodes.
-    expect(first?.children.at(-1)).toBe(kept[0]?.children.at(-1));
+    expect(first?.children).toEqual(kept[0]?.children);
     if (first) first.children.length = 0;
     for (const block of nested) {
       block.props.label = "Edited";
@@ -205,4 +204,33 @@ test("patches build elements with names inherited from Object as own entries", (
     const stream = jsonRender({ blocks: [Day] });
     expect(stream.read(source, partial)[0]?.props.label).toBe("Lake");
   }
+});
+
+test("state bindings and pending children use only own keys throughout a patch stream", () => {
+  const stream = jsonRender({ blocks: [Day] });
+  const source =
+    [
+      { path: "/root", value: "day" },
+      {
+        path: "/elements/day",
+        value: {
+          type: "Day",
+          props: { label: { $state: "/__proto__/label" } },
+          children: ["__proto__"],
+        },
+      },
+      { path: "/state/__proto__/label", value: "Lake" },
+    ]
+      .map((patch) => JSON.stringify(patch))
+      .join("\n") + "\n";
+  expect(stream.read(source, partial)[0]?.open).toBe(true);
+  const [day] = stream.read(
+    source + JSON.stringify({ path: "/elements/__proto__", value: text("Go.") }),
+    partial,
+  );
+  expect(day?.open).toBeUndefined();
+  const written = JSON.parse(stream.write(day!));
+  expect(Object.hasOwn(written.state, "__proto__")).toBe(true);
+  expect(written.state.__proto__.label).toBe("Lake");
+  expect(written.elements.day.children).toEqual(["__proto__"]);
 });

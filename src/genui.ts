@@ -403,12 +403,19 @@ export function toBlocks(element: Element, library: Library, progress: Progress<
   return blocksOf(found);
 }
 
-/** Each result owns its component nodes and their registrations. Prose nodes can be shared. */
+/** Each result owns its component nodes and their registrations. */
 export function blocksOf(found: readonly Found[]): Block[] {
   const blocks = found.map(({ block }) => copyBlock(block));
   // Children follow their parent in document order, so build their nodes first.
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i]!;
+    for (const [position, node] of block.children.entries()) {
+      if (typeof node === "string") continue;
+      const cloned = copy(node) as Node;
+      const id = ids.get(node);
+      if (id !== undefined && isElement(cloned)) ids.set(cloned, id);
+      block.children[position] = cloned;
+    }
     for (const [position, index] of found[i]!.nested) {
       const child = blocks[index]!;
       const node = blockNode({ ...child, props: mapValues(child.props, copy) });
