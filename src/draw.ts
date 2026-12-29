@@ -81,7 +81,8 @@ function holds({ parts, blocks }: Drawing, element: Element): boolean {
     parts.length === element.length &&
     parts.every((part, i) => part === element[i]) &&
     blocks.every((block) => {
-      const { props } = componentOf(block.element);
+      const { name, props } = componentOf(block.element);
+      if ((alertOf(block.element) ?? name) !== block.name) return false;
       const names = Object.keys(props);
       return (
         names.length === Object.keys(block.props).length &&

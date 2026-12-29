@@ -99,3 +99,12 @@ test("undefined props still have distinct names", () => {
   attrs.second = undefined;
   expect(draw(of)[0]?.drawn).toMatchObject({ props: { second: undefined } });
 });
+
+test("a renamed block uses its new component even when its props stay the same", async () => {
+  const of = await reader()(source);
+  const card = of[1]!;
+  if (typeof card === "string" || card[0] === null) throw new Error("Expected a card");
+  draw(of);
+  componentOf(card).name = "route-card";
+  expect(draw(of)[1]?.drawn).toMatchObject({ block: "route-card" });
+});
