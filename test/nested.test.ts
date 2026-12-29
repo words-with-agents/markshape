@@ -90,6 +90,48 @@ test("nested blocks parse, report parent paths, stream partial, write, prompt, a
   });
 });
 
+test("a check gets the same list each time it reads it, and still stops at a key with an issue", async () => {
+  const seen: string[] = [];
+  const Leg = m.pipe(
+    m.block("leg", {
+      props: { km: m.number(), hut: m.string() },
+      fragments: { body: m.richText() },
+    }),
+    m.check((leg) => leg.km < 20, "Split it.", { path: ["km"] }),
+  );
+  const Trip = m.pipe(
+    m.block("trip", { props: { unit: m.string() }, fragments: { legs: m.array(Leg) } }),
+    m.check((trip) => {
+      seen.push(`same ${trip.legs === trip.legs} ${trip.legs.indexOf(trip.legs[1]!)}`);
+      return trip.legs.flatMap((leg, i) =>
+        i > 0 && trip.legs[i - 1]!.km > leg.km ? [{ path: ["legs", i, "km"] }] : [],
+      );
+    }, "Sort."),
+    m.check((trip) => {
+      for (const leg of trip.legs) seen.push(leg.hut);
+      seen.push("not reached");
+      return false;
+    }, "Never."),
+  );
+  const [block] = await adapter.read(
+    [
+      '::trip{colour="red"}',
+      ':::leg{km="30" hut="Refuge"}\nUp.\n:::',
+      ':::leg{km="8"}\nDown.\n:::',
+      ':::leg{km="9" hut="Cabane"}\nHome.\n:::',
+      "::",
+    ].join("\n"),
+  );
+  expect(m.safeParse(Trip, block!).issues.map(({ code, path }) => [code, ...path])).toEqual([
+    ["prop-unknown", "colour"],
+    ["prop-missing", "unit"],
+    ["check", "legs", 0, "km"],
+    ["prop-missing", "legs", 1, "hut"],
+    ["check", "legs", 1, "km"],
+  ]);
+  expect(seen).toEqual(["same true 1", "Refuge"]);
+});
+
 test("Vue, React, and Svelte render nested blocks identically", async () => {
   const expected =
     '<section><h2>Routes</h2><p>Start here</p><div data-label="Short"><p>Two <strong>hours</strong>.</p></div><div data-label="Long"><p>Six hours.</p></div></section>';
