@@ -4,7 +4,9 @@ import { alertOf, childrenOf, codeOf, componentOf, typeOf } from "./nodes.ts";
 import { rawHtml } from "./stringify.ts";
 import type { Attrs, Element, Node, Nodes, RichText } from "./types.ts";
 
-export { own } from "./attrs.ts";
+import { own } from "./attrs.ts";
+
+export { own };
 
 export type ComponentProps<T> = {
   [K in keyof T as [NonNullable<T[K]>] extends [RichText] ? never : K]: T[K];
@@ -27,8 +29,8 @@ export type Drawn = string | Tag | Nested;
 /** A top-level node as drawn, with what the drawing read, which says how long it holds. */
 export interface Drawing {
   drawn: Drawn;
-  /** The entries of the node's own tuple. */
-  parts: readonly unknown[];
+  /** Each tuple the drawing read, including flattened list paragraphs. */
+  nodes: { node: Exclude<Node, string>; parts: readonly unknown[]; attrs: Attrs; html: unknown }[];
   /** Each block inside, with the name its component is looked up by and a copy of its props. */
   blocks: { element: Element; name: string; props: Record<string, unknown> }[];
 }
@@ -36,6 +38,7 @@ export interface Drawing {
 interface Trace {
   isLive: (value: Exclude<Node, string> | Attrs) => boolean;
   blocks: Drawing["blocks"];
+  nodes: Drawing["nodes"];
   /** Whether the drawing can be used again. */
   keep: boolean;
 }
@@ -58,15 +61,15 @@ export function draw(nodes: Nodes, isLive: Trace["isLive"] = plain): Drawing[] {
   }
   return drawEach<Drawing>(
     nodes,
-    (text) => ({ drawn: text, parts: [], blocks: [] }),
+    (text) => ({ drawn: text, nodes: [], blocks: [] }),
     (element) => {
       const last = drawings.get(element);
-      if (last && holds(last, element)) return last;
-      const trace: Trace = { isLive, blocks: [], keep: true };
+      if (last && holds(last)) return last;
+      const trace: Trace = { isLive, nodes: [], blocks: [], keep: true };
       observe(element, trace);
       const drawing = {
         drawn: drawElement(element, trace),
-        parts: trace.keep ? [...element] : [],
+        nodes: trace.nodes,
         blocks: trace.blocks,
       };
       if (trace.keep) drawings.set(element, drawing);
@@ -76,22 +79,28 @@ export function draw(nodes: Nodes, isLive: Trace["isLive"] = plain): Drawing[] {
 }
 
 // A streaming read gives a node it kept new props when the data its bindings read has changed.
-function holds({ parts, blocks }: Drawing, element: Element): boolean {
-  return (
-    parts.length === element.length &&
-    parts.every((part, i) => part === element[i]) &&
-    blocks.every((block) => {
-      const { name, props } = componentOf(block.element);
-      if ((alertOf(block.element) ?? name) !== block.name) return false;
-      const names = Object.keys(props);
-      return (
-        names.length === Object.keys(block.props).length &&
-        names.every(
-          (name) => Object.hasOwn(block.props, name) && Object.is(props[name], block.props[name]),
-        )
-      );
-    })
-  );
+function holds({ nodes, blocks }: Drawing): boolean {
+  for (const { node, parts, attrs, html } of nodes) {
+    if (node.length !== parts.length || node[1].$?.html !== html) return false;
+    for (let i = 0; i < node.length; i++) if (node[i] !== parts[i]) return false;
+    if (!same(node[1], attrs)) return false;
+  }
+  return blocks.every((block) => {
+    const { name, props } = componentOf(block.element);
+    return (alertOf(block.element) ?? name) === block.name && same(props, block.props);
+  });
+}
+
+function same(current: Record<string, unknown>, previous: Record<string, unknown>): boolean {
+  let count = 0;
+  for (const key in current) {
+    if (!Object.hasOwn(current, key)) continue;
+    const value = current[key];
+    if (!Object.is(value, own(previous, key))) return false;
+    if (value === undefined && !Object.hasOwn(previous, key)) return false;
+    count++;
+  }
+  return count === Object.keys(previous).length;
 }
 
 function observe(node: Exclude<Node, string>, trace: Trace) {
@@ -99,6 +108,7 @@ function observe(node: Exclude<Node, string>, trace: Trace) {
   const attrs = node[1];
   if (trace.isLive(node) || trace.isLive(attrs) || (attrs.$ && trace.isLive(attrs.$)))
     trace.keep = false;
+  else trace.nodes.push({ node, parts: [...node], attrs: { ...attrs }, html: attrs.$?.html });
 }
 
 function drawEach<T>(

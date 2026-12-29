@@ -108,3 +108,28 @@ test("a renamed block uses its new component even when its props stay the same",
   componentOf(card).name = "route-card";
   expect(draw(of)[1]?.drawn).toMatchObject({ block: "route-card" });
 });
+
+test("a reused paragraph follows changes to a nested link and its text", () => {
+  const link: Node = ["a", { href: "/first" }, "first"];
+  const of: Node[] = [["p", {}, ["strong", {}, link]]];
+  draw(of);
+  link[1].href = "javascript:alert(1)";
+  expect(draw(of)[0]?.drawn).toMatchObject({
+    children: [{ children: [{ attrs: { href: undefined } }] }],
+  });
+  link[2] = "second";
+  expect(draw(of)[0]?.drawn).toMatchObject({
+    children: [{ children: [{ children: ["second"] }] }],
+  });
+});
+
+test("a reused list follows a flattened paragraph and a comment made visible", () => {
+  const note: Node = [null, { $: { html: false } }, "<b>"];
+  const paragraph: Node = ["p", {}, "first", note];
+  const of: Node[] = [["li", {}, paragraph]];
+  draw(of);
+  paragraph[2] = "second";
+  expect(draw(of)[0]?.drawn).toMatchObject({ children: ["second"] });
+  note[1].$!.html = true;
+  expect(draw(of)[0]?.drawn).toMatchObject({ children: ["second", "<b>"] });
+});
