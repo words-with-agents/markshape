@@ -112,6 +112,8 @@ All three render identical HTML for the card on [Introduction](/guide).
 <Nodes of={page.body} components={{ "trail-card": Card }} />
 ```
 
+While a page streams, `Nodes` redraws only the nodes that changed. Replace a node instead of changing it in place, and keep the list in `shallowRef` (Vue) or `$state.raw` (Svelte): a deep `ref` or `$state` shows every change inside a node, and redraws all of them each time.
+
 Because nodes are Comark's tuple tree, Comark's renderers (such as `<MarkdownDocument :value="{ nodes }">`) also render them. [Nested blocks](/guide/schemas#nested-blocks) stay as props (object or array) whose own `m.richText()` fields render via `Nodes`.
 
 ## TypeScript
