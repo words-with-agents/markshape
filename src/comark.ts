@@ -107,7 +107,29 @@ const PARSER = { autoUnwrap: false, headingIds: false };
 const CLOSER_LINE = /^\s*:{2,}\s*$/;
 const COMPONENT_HINT = /:\s*[A-Za-z]/;
 const FENCE_OPENER = /^(:{2,})[A-Za-z][\w-]*(?:\{[^\n]*\})?[ \t]*\n/;
+// A closed fence no document writes. After a settled part it proves the parser is back at the top
+// level; before the rest it leaves Comark's auto-close as it is once a file holds a fence.
+const MARKER = "markshape-settled";
+// Longer than the fences of a document, so the closer auto-close adds for it is told from theirs.
+const MARKER_COLONS = ":".repeat(9);
+const MARKER_FENCE = `${MARKER_COLONS}${MARKER}\n${MARKER_COLONS}\n`;
+// A fence closer or a heading at the start of a line, with a blank line after it.
+const SETTLED_END = /(?:^|\n)(?::{2,}[ \t]*|#{1,6} [^\n]*)\n\n$/;
 const EMPTY_RENDER_DATA = { frontmatter: {}, meta: {}, data: {}, props: {} };
+
+/** The start of a streamed source that nothing after it can change, parsed once. */
+interface Settled {
+  /** The settled source, up to and with the blank line after it. */
+  text: string;
+  /** What goes before the rest of the source when Comark parses that alone. */
+  head: string;
+  nodes: readonly Node[];
+  frontmatter?: Record<string, unknown>;
+  /** The shortest text worth another attempt, after one that failed. */
+  retry: number;
+}
+
+const UNSETTLED: Settled = { text: "", head: "", nodes: [], retry: 0 };
 
 interface CachedTopNode {
   node: Node;
@@ -147,6 +169,11 @@ export function comark(): ComarkAdapter {
   let streamed: ComarkParseFn | undefined;
   const reusableByDoc = new WeakMap<object, number>();
   let streamCache: (CachedTopNode | undefined)[] = [];
+  let settled = UNSETTLED;
+  let finished = "";
+  // Comark answers with its last document when it cannot parse a tail, so a document keeps the
+  // settled part it was read after.
+  const settledByDoc = new WeakMap<object, Settled>();
   const parseWhole = (): ComarkParseFn =>
     (whole ??= createMarkdownParser({
       ...PARSER,
@@ -159,24 +186,55 @@ export function comark(): ComarkAdapter {
       plugins: [createNoteBindings(reusableByDoc)],
     }));
 
+  // The settled part this source starts with, with what `finished` proposes added to it.
+  const settle = async (source: string): Promise<Settled> => {
+    // A link definition changes the links before it too.
+    if (source.includes("]:")) return UNSETTLED;
+    const from = source.startsWith(settled.text) ? settled : UNSETTLED;
+    // Another stream, or a replay of less: an attempt that failed says nothing about it.
+    if (!source.startsWith(finished)) return { ...from, retry: 0 };
+    const isNew = finished.length > from.text.length && finished.length >= from.retry;
+    return isNew ? settleUpTo(finished, from, parseWhole()) : from;
+  };
+
   return {
     name: "comark",
     async read(source, options) {
       const { file, partial, data, whole: page } = options ?? {};
       if (!page && !partial && !COMPONENT_HINT.test(source)) return [];
       const schemas = page ? [page, ...(options?.blocks ?? [])] : options?.blocks;
+      let start = UNSETTLED;
+      if (partial && !page) settled = start = await settle(source);
+      const root =
+        partial && !page && start.text === "" ? await openRoot(source, parseWhole()) : undefined;
+      // The rest starts at the blank line, so its first line is never read as front matter.
+      const rest = start.head + source.slice(Math.max(0, start.text.length - 1));
       // A finished file is read as written. Only a block a model is still writing gets Comark's
       // auto-close, which also ends the half-typed bold or link at its tail.
-      const root = partial && !page ? await openRoot(source, parseWhole()) : undefined;
       const document = partial
-        ? await parseStreamed()(root ? source.slice(root.from) : source, { streaming: true })
+        ? await parseStreamed()(root ? source.slice(root.from) : rest, { streaming: true })
         : await parseWhole()(source);
-      const reusable = partial ? (reusableByDoc.get(document) ?? 0) : 0;
-      const { nodes } = document;
-      const mergedData: Data = { frontmatter: document.frontmatter, meta: document.meta, ...data };
+      const answeredBefore = settledByDoc.get(document);
+      if (answeredBefore) start = answeredBefore;
+      else settledByDoc.set(document, start);
+      const markers = start.head === "" ? 0 : 1;
+      const tail = document.nodes.slice(markers);
+      if (partial && !page && !root && !answeredBefore) {
+        const end = finishedEnd(rest, tail);
+        if (end > 0) finished = source.slice(0, source.length - rest.length + end);
+      }
+      const reusable = partial
+        ? start.nodes.length + Math.max(0, (reusableByDoc.get(document) ?? 0) - markers)
+        : 0;
+      const nodes = [...start.nodes, ...tail];
+      const mergedData: Data = {
+        frontmatter: start.frontmatter ?? document.frontmatter,
+        meta: document.meta,
+        ...data,
+      };
       const blocks: Block[] = [];
       if (partial) {
-        const closing = closers(autoCloseMarkdown(source)) - closers(source);
+        const closing = closers(autoCloseMarkdown(rest)) - closers(rest);
         // Never cache the trailing node when fences are still open so `markOpen` never mutates a cached block.
         const cacheLimit = closing > (root ? 1 : 0) ? Math.max(0, nodes.length - 1) : nodes.length;
         const reuseLimit = Math.min(reusable, cacheLimit);
@@ -225,7 +283,7 @@ export function comark(): ComarkAdapter {
           registerBlock(root.node, block);
           blocks.unshift(block);
         }
-        if (closing > 0) markOpen(root ? [root.node] : nodes, closing);
+        if (closing > 0) markOpen(root ? [root.node] : tail, closing);
       } else {
         register(nodes, mergedData, file, blocks);
       }
@@ -286,6 +344,48 @@ async function openRoot(
     node.length === 2
     ? { node, from }
     : undefined;
+}
+
+// Where the last finished fence or heading before the last node ends, with its blank line. Comark
+// notes the line a streamed node ends on.
+function finishedEnd(text: string, nodes: readonly Node[]): number {
+  for (let i = nodes.length - 2; i >= 0; i--) {
+    const node = nodes[i]!;
+    if (!isElement(node) || !endsAlone(node)) continue;
+    let end = 0;
+    for (let line = Number(node[1].$?.line); line > 0; line--) end = text.indexOf("\n", end) + 1;
+    return SETTLED_END.test(text.slice(0, end + 1)) ? end + 1 : 0;
+  }
+  return 0;
+}
+
+// A list, a quote or a paragraph can go on after what looks like its end. These two cannot.
+function endsAlone(node: Element): boolean {
+  return isComponent(node) || typeOf(node) === "heading";
+}
+
+// `text` is settled when a fence written after it is a top-level node of its own, right after a
+// fence or a heading: no HTML tag, code block or outer fence is still open there. Auto-close counts
+// the open fences its own way, so it is asked too.
+async function settleUpTo(text: string, from: Settled, parse: ComarkParseFn): Promise<Settled> {
+  const part = from.head + text.slice(Math.max(0, from.text.length - 1));
+  const refused = { ...from, retry: 2 * text.length - from.text.length };
+  const opened = `${part}${MARKER_COLONS}${MARKER}`;
+  if (autoCloseMarkdown(opened) !== `${opened}\n${MARKER_COLONS}`) return refused;
+  const { nodes, frontmatter } = await parse(part + MARKER_FENCE);
+  const marker = nodes.pop();
+  const last = nodes.at(-1);
+  // Front matter that has not closed takes everything up to a later `---`.
+  const unclosed = /^\uFEFF?---/.test(part) && Object.keys(frontmatter).length === 0;
+  if (!marker || marker[0] !== MARKER || !last || !isElement(last) || !endsAlone(last) || unclosed)
+    return refused;
+  return {
+    text,
+    head: text.includes("::") ? MARKER_FENCE : "",
+    nodes: [...from.nodes, ...nodes.slice(from.head === "" ? 0 : 1)],
+    frontmatter: from.frontmatter ?? frontmatter,
+    retry: 0,
+  };
 }
 
 // Every component element gets its block, read against `data`. A highlighted code block, raw HTML

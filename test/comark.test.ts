@@ -115,6 +115,76 @@ test("streaming partial reads parse only the tail of a long open block", async (
   expect(kept?.length).toBeGreaterThanOrEqual(9);
 });
 
+// Comark notes the end line of a node it streams, counted from where that parse started.
+const withoutNotes = (blocks: unknown): unknown =>
+  JSON.parse(JSON.stringify(blocks), (key, value) => {
+    if (key !== "$") return value;
+    const { line: _line, ...notes } = value;
+    return Object.keys(notes).length > 0 ? notes : undefined;
+  });
+
+const card = (i: number) =>
+  `::trail-card{:area="frontmatter.area"}\n## Ridge ${i}\n\n- Climb: **${i}** m\n\n:::note\nWater.\n:::\n\n[Map](/m/${i})\n::\n\n`;
+
+test("streaming partial reads keep the nodes of finished fences and match fresh parses", async () => {
+  const full = `---\narea: Alps\n---\n\nIntro\n\n${card(1)}## Next\n\n- a\n- b\n\n${card(2)}${card(3)}Text {a`;
+  const inc = comark();
+  let first: Element | undefined;
+  for (let cut = 3; cut <= full.length; cut += 3) {
+    const got = await inc.read(full.slice(0, cut), { partial: true });
+    const fresh = await comark().read(full.slice(0, cut), { partial: true });
+    expect(withoutNotes(got)).toEqual(withoutNotes(fresh));
+    for (const block of got) freeze(block.children);
+    if (cut < full.indexOf("- b")) continue;
+    first ??= got[0]!.children[0] as Element;
+    expect(got[0]!.children[0]).toBe(first);
+  }
+});
+
+test.each([
+  ["an HTML tag still open", `<div>\n\n${card(1)}Text\n\n</div>\n\n${card(2)}End`],
+  ["raw HTML still open in a fence", `::tabs\n<pre>\n::\n\n${card(1)}Text\n\n${card(2)}End`],
+  ["a link definition that comes last", `[See][m]\n\n${card(1)}Text\n\n${card(2)}[m]: /map\n`],
+  ["front matter that closes late", `---\narea: Alps\n\n${card(1)}Text\n\n---\n\n${card(2)}End`],
+  ["a fence inside a code block", `\`\`\`md\n${card(1)}## No\n\n\`\`\`\n\n${card(2)}End`],
+  ["an outer fence of the same length", `::tabs\n${card(1)}Text\n\n${card(2)}::\n\nEnd`],
+  ["a list that goes on after a heading", `- a\n\n  ## In\n\n  b\n\n${card(1)}  c\n\nEnd`],
+])("streaming partial reads settle nothing too early: %s", async (_name, full) => {
+  const inc = comark();
+  for (let cut = 3; cut < full.length + 3; cut += 3) {
+    const slice = full.slice(0, cut);
+    const got = withoutNotes(await inc.read(slice, { partial: true }));
+    expect(got).toEqual(withoutNotes(await comark().read(slice, { partial: true })));
+  }
+  expect(withoutNotes(await inc.read(full, { partial: true }))).toEqual(
+    withoutNotes(await comark().read(full)),
+  );
+});
+
+test("streaming partial reads survive a replay, a second stream and half-typed YAML", async () => {
+  const full = card(1) + card(2) + card(3);
+  const other = `Other\n\n${full}`;
+  const inc = comark();
+  const reads: [string, number][] = [];
+  for (let cut = 3; cut < full.length; cut += 7) reads.push([full, cut]);
+  for (const cut of [40, 200, 90, full.length]) reads.push([full, cut], [other, cut]);
+  // Not awaited one by one: a page does not wait for a read before the next chunk arrives.
+  await Promise.all(
+    reads.map(async ([source, cut]) => {
+      const slice = source.slice(0, cut);
+      const got = withoutNotes(await inc.read(slice, { partial: true }));
+      expect(got).toEqual(withoutNotes(await comark().read(slice, { partial: true })));
+    }),
+  );
+
+  // Comark cannot parse this YAML yet, so it answers with the document it read before.
+  const before = `${full}Text`;
+  const held = withoutNotes(await inc.read(before, { partial: true }));
+  const half = `${full}::trail-card\n---\narea: x\n  b: [`;
+  await expect(comark().read(half, { partial: true })).rejects.toThrow();
+  expect(withoutNotes(await inc.read(half, { partial: true }))).toEqual(held);
+});
+
 test("streaming partial reads refresh cached prefix blocks when data or file changes", async () => {
   const doc = '::trail-card{:title="frontmatter.title" :stars="4"}\nFirst.\n::\n\nNext.\n\nLast';
   const inc = comark();
