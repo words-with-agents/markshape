@@ -86,12 +86,19 @@ const plan = [
 ].join("\n");
 const partial = { partial: true };
 
-test("a streamed program reads as a new adapter reads it, at every length", () => {
+test.each([
+  ["plain", plan],
+  ["fenced", ["Introduction", "```openui", plan, "```", "End"].join("\n")],
+  [
+    "split across fences",
+    [plan, "```", plan, "```", "Ignored", "```", 'one = Day("New", [])', "```"].join("\n"),
+  ],
+])("a %s program reads as a new adapter reads it, at every length", (_, whole) => {
   const stream = openui({ blocks: [Plan] });
-  const lengths = Array.from({ length: plan.length + 1 }, (_, i) => i);
+  const lengths = Array.from({ length: whole.length + 1 }, (_, i) => i);
   // The connection drops halfway, and the program comes again from an earlier place.
   for (const length of [...lengths.slice(0, 200), ...lengths.slice(90)]) {
-    const source = plan.slice(0, length);
+    const source = whole.slice(0, length);
     const fresh = openui({ blocks: [Plan] });
     const got = stream.read(source, partial);
     const want = fresh.read(source, partial);

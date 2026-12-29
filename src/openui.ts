@@ -157,18 +157,18 @@ export function openui(options: { blocks: readonly BlockSchema[] }): OpenUIAdapt
 
   function load(source: string, partial = false): { blocks: Block[]; errors: AdapterError[] } {
     const errors: AdapterError[] = [];
-    // Code fences decide over the whole source which lines are the program.
-    const resumes = partial && !source.includes("```");
+    // A late fence can change which lines belong to the program. Compare those lines only.
+    const program = programOf(source);
     let progress: Progress<Map<string, Expression>> =
-      resumes && last && source.startsWith(last.base)
+      partial && last && program.startsWith(last.base)
         ? last
         : { base: "", value: new Map(), prose: new Map() };
-    last = resumes ? progress : undefined;
+    last = partial ? progress : undefined;
     const from = progress.base.length;
-    for (const [name, text, end] of statementsOf(source.slice(from))) {
+    for (const [name, text, end] of statementsOf(program.slice(from))) {
       // A `$` name is state the user changes, which a Markdown file does not have.
       const expression = name.startsWith("$") ? undefined : expressionOf(text);
-      if (end !== undefined) progress.base = source.slice(0, from + end);
+      if (end !== undefined) progress.base = program.slice(0, from + end);
       // More of the last statement can still come, so the next read does not go on from it.
       else if (expression) progress = { ...progress, value: new Map(progress.value) };
       // The later of two statements with one name wins.
@@ -363,13 +363,9 @@ function literal(value: unknown): string {
   return value === undefined ? "null" : JSON.stringify(value);
 }
 
-/**
- * The `name = expression` statements of a program. A newline ends one outside brackets and
- * strings, `//` and `#` start a comment, and a line of another shape is skipped, as OpenUI does.
- * When the program sits in code fences, only what is inside them is read. The third part is where
- * the line after the statement starts, which the last one may not have.
- */
-function statementsOf(source: string): [string, string, number?][] {
+/** Only the lines inside code fences count when any are present. */
+function programOf(source: string): string {
+  if (!source.includes("```")) return source;
   const lines = source.split("\n");
   const fenced: string[] = [];
   let inside = false;
@@ -377,8 +373,15 @@ function statementsOf(source: string): [string, string, number?][] {
     if (line.trimStart().startsWith("```")) inside = !inside;
     else if (inside) fenced.push(line);
   }
-  const program = (fenced.length > 0 ? fenced : lines).join("\n");
+  return fenced.length > 0 ? fenced.join("\n") : source;
+}
 
+/**
+ * The `name = expression` statements of a program. A newline ends one outside brackets and
+ * strings, `//` and `#` start a comment, and a line of another shape is skipped, as OpenUI does.
+ * The third part is where the line after the statement starts, which the last one may not have.
+ */
+function statementsOf(program: string): [string, string, number?][] {
   const found: [string, string, number?][] = [];
   let text = "";
   let depth = 0;
