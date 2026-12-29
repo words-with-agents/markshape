@@ -161,6 +161,16 @@ test.each([
   );
 });
 
+test("overlapping partial reads reuse finished fences across headings", async () => {
+  const inc = comark();
+  const [, second, third] = await Promise.all(
+    ["A", "Al", "Alps"].map((title) =>
+      inc.read(`${card(1)}## Next\n\n## ${title}`, { partial: true }),
+    ),
+  );
+  expect(third![0]!.children[0]).toBe(second![0]!.children[0]);
+});
+
 test("streaming partial reads survive a replay, a second stream and half-typed YAML", async () => {
   const full = card(1) + card(2) + card(3);
   const other = `Other\n\n${full}`;
@@ -178,11 +188,18 @@ test("streaming partial reads survive a replay, a second stream and half-typed Y
   );
 
   // Comark cannot parse this YAML yet, so it answers with the document it read before.
-  const before = `${full}Text`;
-  const held = withoutNotes(await inc.read(before, { partial: true }));
+  const held = withoutNotes(await inc.read(full, { partial: true }));
   const half = `${full}::trail-card\n---\narea: x\n  b: [`;
   await expect(comark().read(half, { partial: true })).rejects.toThrow();
   expect(withoutNotes(await inc.read(half, { partial: true }))).toEqual(held);
+});
+
+test("a rejected YAML tail keeps the previous open root", async () => {
+  const inc = comark();
+  const before = "::card\nHi\n";
+  const held = await inc.read(before, { partial: true });
+  const half = `${before}::\n\n::trail-card\n---\narea: x\n  b: [`;
+  expect(await inc.read(half, { partial: true })).toEqual(held);
 });
 
 test("streaming partial reads refresh cached prefix blocks when data or file changes", async () => {

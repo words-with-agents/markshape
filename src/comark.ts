@@ -1,12 +1,7 @@
 // `markshape/comark`: the adapter for Comark fences. Comark's tree, compact tuples
 // `[tag, attrs, ...children]`, is the node model, so this reads it and converts nothing: each
 // component element is registered with the block it makes, and a block's children are the element's own.
-import {
-  autoCloseMarkdown,
-  createMarkdownParser,
-  createSerializedMarkdownParser,
-  defineComarkPlugin,
-} from "comark";
+import { autoCloseMarkdown, createMarkdownParser, defineComarkPlugin } from "comark";
 import type { ComarkParseFn } from "comark";
 // `markshape/comark`: the adapter for Comark fences. Comark's tree, compact tuples
 // `[tag, attrs, ...children]`, is the node model, so this reads it and converts nothing: each
@@ -162,6 +157,16 @@ function readPath(data: Data, path: string): unknown {
   }
 }
 
+// Each chunk needs the prefix and cache that the preceding read finished assembling.
+function queuePartialReads(read: ComarkAdapter["read"]): ComarkAdapter["read"] {
+  let pending: Promise<Block[]> | undefined;
+  return (source, options) => {
+    if (!options?.partial) return read(source, options);
+    const run = () => read(source, options);
+    return (pending = pending ? pending.then(run, run) : run());
+  };
+}
+
 /** Reads every `::name{attrs}` fence of a Comark source as a block, nested ones included. */
 export function comark(): ComarkAdapter {
   // Made on the first read, so `from` and `write` build no parser.
@@ -172,8 +177,11 @@ export function comark(): ComarkAdapter {
   let settled = UNSETTLED;
   let finished = "";
   // Comark answers with its last document when it cannot parse a tail, so a document keeps the
-  // settled part it was read after.
-  const settledByDoc = new WeakMap<object, Settled>();
+  // settled part and the open fences of the successful read.
+  const settledByDoc = new WeakMap<
+    object,
+    { start: Settled; closing: number; root: Awaited<ReturnType<typeof openRoot>> }
+  >();
   const parseWhole = (): ComarkParseFn =>
     (whole ??= createMarkdownParser({
       ...PARSER,
@@ -181,7 +189,7 @@ export function comark(): ComarkAdapter {
       plugins: [createNoteBindings()],
     }));
   const parseStreamed = (): ComarkParseFn =>
-    (streamed ??= createSerializedMarkdownParser({
+    (streamed ??= createMarkdownParser({
       ...PARSER,
       plugins: [createNoteBindings(reusableByDoc)],
     }));
@@ -199,13 +207,13 @@ export function comark(): ComarkAdapter {
 
   return {
     name: "comark",
-    async read(source, options) {
+    read: queuePartialReads(async (source, options) => {
       const { file, partial, data, whole: page } = options ?? {};
       if (!page && !partial && !COMPONENT_HINT.test(source)) return [];
       const schemas = page ? [page, ...(options?.blocks ?? [])] : options?.blocks;
       let start = UNSETTLED;
       if (partial && !page) settled = start = await settle(source);
-      const root =
+      let root =
         partial && !page && start.text === "" ? await openRoot(source, parseWhole()) : undefined;
       // The rest starts at the blank line, so its first line is never read as front matter.
       const rest = start.head + source.slice(Math.max(0, start.text.length - 1));
@@ -215,8 +223,7 @@ export function comark(): ComarkAdapter {
         ? await parseStreamed()(root ? source.slice(root.from) : rest, { streaming: true })
         : await parseWhole()(source);
       const answeredBefore = settledByDoc.get(document);
-      if (answeredBefore) start = answeredBefore;
-      else settledByDoc.set(document, start);
+      if (answeredBefore) ({ start, root } = answeredBefore);
       const markers = start.head === "" ? 0 : 1;
       const tail = document.nodes.slice(markers);
       if (partial && !page && !root && !answeredBefore) {
@@ -234,7 +241,8 @@ export function comark(): ComarkAdapter {
       };
       const blocks: Block[] = [];
       if (partial) {
-        const closing = closers(autoCloseMarkdown(rest)) - closers(rest);
+        const closing = answeredBefore?.closing ?? closers(autoCloseMarkdown(rest)) - closers(rest);
+        if (!answeredBefore) settledByDoc.set(document, { start, closing, root });
         // Never cache the trailing node when fences are still open so `markOpen` never mutates a cached block.
         const cacheLimit = closing > (root ? 1 : 0) ? Math.max(0, nodes.length - 1) : nodes.length;
         const reuseLimit = Math.min(reusable, cacheLimit);
@@ -278,12 +286,12 @@ export function comark(): ComarkAdapter {
         }
         streamCache = nextCache;
         if (root) {
-          root.node.push(...nodes);
-          const block = componentBlock(root.node, mergedData, file);
-          registerBlock(root.node, block);
+          const element: Element = [root.node[0], root.node[1], ...nodes];
+          const block = componentBlock(element, mergedData, file);
+          registerBlock(element, block);
           blocks.unshift(block);
-        }
-        if (closing > 0) markOpen(root ? [root.node] : tail, closing);
+          if (closing > 0) markOpen([element], closing);
+        } else if (closing > 0) markOpen(tail, closing);
       } else {
         register(nodes, mergedData, file, blocks);
       }
@@ -309,7 +317,7 @@ export function comark(): ComarkAdapter {
         }
       }
       return blocks;
-    },
+    }),
     write(block) {
       return stringify([blockNode(block)]);
     },
