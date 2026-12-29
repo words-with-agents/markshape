@@ -76,15 +76,17 @@ const LEAKS = new Set<string>(["list", "blockquote", "code"]);
 
 // Reads a body that grows from one call to the next: the nodes before the last clean break are kept,
 // and only the text after it is parsed again.
-function growingBody(): (body: string, offset: number) => Node[] {
-  // `body` is the whole text of that read, so a shorter or edited one starts again.
+function growingBody(): (source: string, body: string, offset: number) => Node[] {
   const nothing: readonly Node[] = [];
-  const none = { body: "", offset: 0, end: 0, lines: 0, nodes: nothing };
+  const none = { source: "", offset: 0, end: 0, lines: 0, nodes: nothing };
   let done = none;
-  return function read(body, offset) {
+  return function read(source, body, offset) {
     // The parser drops a byte order mark that starts a text, so a cut would lose one there.
-    if (body.includes("\uFEFF")) return fromMdast(parseMdast(body), { offset });
-    if (done.offset !== offset || !body.startsWith(done.body)) done = none;
+    if (body.includes("\uFEFF")) {
+      done = none;
+      return fromMdast(parseMdast(body), { offset });
+    }
+    if (done.offset !== offset || !source.startsWith(done.source)) done = none;
     const tree = parseMdast(body.slice(done.end));
     if (hasDefinition(tree)) {
       // A definition changes links anywhere in the file, so nothing before it is finished.
@@ -105,13 +107,16 @@ function growingBody(): (body: string, offset: number) => Node[] {
     const start = tree.children[cut]?.position?.start;
     if (start?.offset !== undefined) {
       done = {
-        body,
+        source,
         offset,
         // From the start of the line: the indent of a node is not in its position.
         end: done.end + start.offset - start.column + 1,
         lines: done.lines + start.line - 1,
         nodes: nodes.slice(0, done.nodes.length + cut),
       };
+    } else if (done.end > 0) {
+      // An edit can restart the stream even when the last chunk added no clean break.
+      done.source = source;
     }
     return nodes;
   };
@@ -132,7 +137,7 @@ export function markdown({ name: given }: MarkdownOptions): MarkdownAdapter {
       // Lines count from the top of the file, front matter included.
       const offset = fm ? fm[0].split("\n").length - 1 : 0;
       const children = opts?.partial
-        ? readGrowing(body, offset)
+        ? readGrowing(source, body, offset)
         : fromMdast(parseMdast(body), { offset });
       const yaml: unknown = fm?.[1] ? parse(fm[1]) : undefined;
       // Front matter that is a list or one value names no prop.

@@ -150,3 +150,18 @@ test("partial reads follow a source that does not grow from the last one", () =>
   // The same body under front matter with more lines.
   expectSameAsWhole([`---\na: 1\n---\n${one}`, `---\na: 1\nb: 2\n---\n${one}`]);
 });
+
+test.each([
+  ["a shorter source", "a\n\nb longer", "a\n\nb"],
+  ["an edited tail", "a\n\nb longer", "a\n\nb edited"],
+  ["an intervening byte order mark", "other\uFEFF", "a\n\nb"],
+  ["edited front matter", "---\nx: 1\n---\na\n\nb", "---\nx: 2\n---\na\n\nb"],
+])("partial reads discard finished nodes after %s", (_, previous, next) => {
+  const adapter = markdown({ name: "page" });
+  const read = (source: string) => adapter.read(source, { partial: true })[0]!.children[0];
+  const first = read("a\n\nb");
+  const last = read(previous);
+  const restarted = read(next);
+  expect(restarted).not.toBe(first);
+  expect(restarted).not.toBe(last);
+});
