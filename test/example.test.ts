@@ -136,7 +136,7 @@ description: text
       "✖ markshape.config.ts has no schema named trail-map.\n╰▶ fix: Pass one of: trail-card, route-guide, frontmatter.\n",
   });
   expect(inEmptyFolder()).toBe(
-    "✖ No markshape.config.ts in /tmp/empty.\n╰▶ fix: Create markshape.config.ts with `export default defineConfig({ blocks: [...] })`, or pass --config <path>.\n",
+    "✖ No markshape.config.ts in /tmp/empty.\n╰▶ fix: Create markshape.config.ts like the one in https://github.com/words-with-agents/markshape#use, then run `npx markshape`. Or pass --config <path>.\n",
   );
 });
 

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vite-plus/test";
@@ -23,6 +23,11 @@ const folder = (files: Record<string, string>) => {
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
   return dir;
 };
+
+/** The config in the README, which the CLI points at when there is none. */
+const readme = /Define schemas in `markshape\.config\.ts`:\n\n```ts\n([\s\S]+?)```/.exec(
+  readFileSync(join(import.meta.dirname, "../README.md"), "utf8"),
+)![1]!;
 
 describe("markshape CLI", () => {
   test("checks fixtures, emits JSON report, exits 0 on clean files, and prints version", () => {
@@ -103,6 +108,59 @@ describe("markshape CLI", () => {
     const res = run(folder(files), "--format", "agent");
     expect(res.status).toBe(2);
     expect(res.stdout).toContain(expected);
+  });
+
+  test("a bare call with no config here gives the command that uses the one above", () => {
+    const root = folder({ "docs.md": "# Trails\n" });
+    const built = JSON.stringify(join(import.meta.dirname, "../dist/index.mjs"));
+    const config = readme.replace('"markshape"', built);
+    writeFileSync(join(root, "markshape.config.ts"), config);
+    const below = join(root, "docs/guide");
+    mkdirSync(below, { recursive: true });
+    // The shell runs the printed command as a person would paste it, with this build as `npx`.
+    const shell = (command: string) =>
+      spawnSync("sh", ["-c", `npx() { shift; "${process.execPath}" "${cli}" "$@"; }; ${command}`], {
+        cwd: below,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH },
+      });
+    const { status, stderr } = shell("npx markshape");
+    expect(status).toBe(2);
+    const command = /`(.+)`/.exec(stderr)![1]!;
+    expect(command).toBe("cd ../.. && npx markshape");
+    expect(shell(command)).toMatchObject({
+      status: 0,
+      stdout: "✔ no problems in 1 file, 0 blocks\n",
+    });
+
+    for (const args of ["prompt trail-card", "'*.md'", "--json"]) {
+      const other = shell(`npx markshape ${args}`);
+      expect(other.status).toBe(2);
+      expect(other.stdout + other.stderr).not.toContain("cd ..");
+    }
+  });
+
+  test("says to install the dependencies only when Node cannot find a package", () => {
+    const fix = (config: string) => {
+      const { status, stdout } = run(
+        folder({ "markshape.config.ts": config }),
+        "--format",
+        "agent",
+      );
+      expect(status).toBe(2);
+      return stdout;
+    };
+    const missing = fix('import "@trails/not-installed/blocks";\n');
+    expect(missing).toMatch(
+      /Cannot find package '@trails\/not-installed' imported from .+config\.ts/,
+    );
+    expect(missing).toContain("fix: Install the project's dependencies.");
+    for (const config of [
+      "throw new Error(\"Cannot find package 'example'\");\n",
+      'import "./missing.ts";\n',
+    ]) {
+      expect(fix(config)).toContain("fix: Run `node markshape.config.ts`");
+    }
   });
 
   test("a schema that is a fence and a whole file is printed both ways", () => {

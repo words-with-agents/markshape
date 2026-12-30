@@ -136,7 +136,7 @@ $ npx markshape prompt trail-map
 ```txt
 $ npx markshape
 ✖ No markshape.config.ts in /tmp/empty.
-╰▶ fix: Create markshape.config.ts with `export default defineConfig({ blocks: [...] })`, or pass --config <path>.
+╰▶ fix: Create markshape.config.ts like the one in https://github.com/words-with-agents/markshape#use, then run `npx markshape`. Or pass --config <path>.
 ```
 
 ## The skill

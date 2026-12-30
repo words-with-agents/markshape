@@ -1,6 +1,6 @@
 // What `markshape` does with no command: loads the config, finds the files and checks them.
 import { existsSync, globSync, readFileSync } from "node:fs";
-import { join, matchesGlob, relative, resolve, sep } from "node:path";
+import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { failure, FailureError } from "readerly";
 import { isRecord } from "./attrs.ts";
@@ -45,8 +45,24 @@ const isAdapter = (value: unknown): value is Adapter =>
   typeof value.read === "function" &&
   typeof value.write === "function";
 
+/** What to do when `cwd` has no config and the user named none. Only a `bare` call is one to repeat elsewhere. */
+function noConfigFix(cwd: string, bare: boolean): string {
+  const create = `Create ${CONFIG_FILE} like the one in https://github.com/words-with-agents/markshape#use`;
+  if (!bare) return `${create}, or pass --config <path>.`;
+  for (let dir = cwd; dir !== dirname(dir); dir = dirname(dir)) {
+    if (existsSync(join(dirname(dir), CONFIG_FILE))) {
+      return `Run \`cd ${relative(cwd, dirname(dir))} && npx markshape\` to use the one there.`;
+    }
+  }
+  return `${create}, then run \`npx markshape\`. Or pass --config <path>.`;
+}
+
 /** Imports the config with Node's own type stripping, so a project needs no build step for it. */
-export async function loadConfig(cwd: string, given: string | undefined): Promise<Loaded> {
+export async function loadConfig(
+  cwd: string,
+  given: string | undefined,
+  bare = false,
+): Promise<Loaded> {
   const path = given ?? CONFIG_FILE;
   const file = resolve(cwd, path);
   if (!existsSync(file)) {
@@ -54,7 +70,7 @@ export async function loadConfig(cwd: string, given: string | undefined): Promis
       "config",
       `No ${path} in ${cwd}.`,
       given === undefined
-        ? `Create ${CONFIG_FILE} with \`export default defineConfig({ blocks: [...] })\`, or pass --config <path>.`
+        ? noConfigFix(cwd, bare)
         : "Pass the path of an existing config to --config.",
     );
   }
@@ -62,10 +78,18 @@ export async function loadConfig(cwd: string, given: string | undefined): Promis
   try {
     module = await import(pathToFileURL(file).href);
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // Node gives the same code to a missing file, which no install brings back.
+    const notInstalled =
+      isRecord(error) &&
+      error.code === "ERR_MODULE_NOT_FOUND" &&
+      message.startsWith("Cannot find package ");
     throw cannotRun(
       "config",
-      `${path} did not load: ${error instanceof Error ? error.message : String(error)}`,
-      `Run \`node ${path}\` to see where it fails.`,
+      `${path} did not load: ${message}`,
+      notInstalled
+        ? "Install the project's dependencies."
+        : `Run \`node ${path}\` to see where it fails.`,
     );
   }
   return readConfig(isRecord(module) ? module.default : undefined, path);
