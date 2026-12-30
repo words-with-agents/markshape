@@ -103,7 +103,7 @@ export async function main(
       );
     }
     const cwd = process.cwd();
-    const config = await loadConfig(cwd, parsed.values.config);
+    const config = await loadConfig(cwd, parsed.values.config, argv.length === 0);
     if (command === "prompt") {
       const text = await instructions(config, parsed.positionals.slice(1));
       out.set({ schema: PROMPT_SCHEMA, prompt: text });
