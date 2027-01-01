@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "vite-plus";
 import { expect, test } from "vite-plus/test";
 import config from "../vite.config.ts";
 
@@ -111,4 +112,42 @@ test("the built core has 41 runtime exports, and none of the names of 0.0.1 that
 test("the published Markdown types resolve mdast outside the build workspace", () => {
   const entry = new URL("../dist/markdown.d.mts", import.meta.url);
   expect(readFileSync(entry, "utf8")).toContain('from "mdast"');
+});
+
+test("the Markdown adapter shares the parser and ships the GFM reader with its licenses", () => {
+  const built = graph(new URL("../dist/markdown.mjs", import.meta.url));
+  expect(built.packages.sort()).toEqual([
+    "devlop",
+    "mdast-util-from-markdown",
+    "micromark-extension-gfm",
+    "micromark-util-character",
+    "micromark-util-normalize-identifier",
+    "tinyaml/yaml",
+  ]);
+  const licenses = readFileSync(new URL("../dist/markdown-licenses.md", import.meta.url), "utf8");
+  for (const name of [
+    "mdast-util-gfm",
+    "mdast-util-gfm-autolink-literal",
+    "mdast-util-gfm-footnote",
+    "mdast-util-gfm-strikethrough",
+    "mdast-util-gfm-table",
+    "mdast-util-gfm-task-list-item",
+  ]) {
+    expect(licenses).toContain(`## ${name} -`);
+  }
+});
+
+test("a browser build uses the DOM decoder without the Node entity table", async () => {
+  const result = await build({
+    configFile: false,
+    logLevel: "silent",
+    build: { write: false, lib: { entry: "dist/markdown.mjs", formats: ["es"] } },
+  });
+  const code = [result]
+    .flat()
+    .flatMap((bundle) => ("output" in bundle ? bundle.output : []))
+    .map((chunk) => (chunk.type === "chunk" ? chunk.code : ""))
+    .join("");
+  expect(code.includes("CounterClockwiseContourIntegral")).toBe(false);
+  expect(code).toContain("document.createElement");
 });

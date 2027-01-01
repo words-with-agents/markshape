@@ -101,9 +101,11 @@
   },
   "dependencies": {
     "@types/mdast": "catalog:",
+    "devlop": "catalog:",
     "mdast-util-from-markdown": "catalog:",
-    "mdast-util-gfm": "catalog:",
     "micromark-extension-gfm": "catalog:",
+    "micromark-util-character": "catalog:",
+    "micromark-util-normalize-identifier": "catalog:",
     "readerly": "catalog:",
     "tinyaml": "catalog:"
   },
@@ -117,6 +119,7 @@
     "comark": "catalog:",
     "glosslint": "catalog:",
     "knip": "catalog:",
+    "mdast-util-gfm": "catalog:",
     "publint": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",

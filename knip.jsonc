@@ -3,6 +3,7 @@
   "workspaces": {
     ".": {
       "entry": [
+        "dist/markdown.mjs!",
         "test/**/*.test.ts",
         "test/**/*.test-d.ts",
         "bench/**/*.bench.ts",
