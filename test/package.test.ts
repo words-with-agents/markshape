@@ -112,3 +112,12 @@ test("the published Markdown types resolve mdast outside the build workspace", (
   const entry = new URL("../dist/markdown.d.mts", import.meta.url);
   expect(readFileSync(entry, "utf8")).toContain('from "mdast"');
 });
+
+test("the Markdown adapter ships its parser with its licenses", () => {
+  const built = graph(new URL("../dist/markdown.mjs", import.meta.url));
+  expect(built.packages).toEqual(["tinyaml/yaml"]);
+  const licenses = readFileSync(new URL("../dist/markdown-licenses.md", import.meta.url), "utf8");
+  for (const name of ["mdast-util-from-markdown", "micromark", "micromark-extension-gfm"]) {
+    expect(licenses).toContain(name);
+  }
+});

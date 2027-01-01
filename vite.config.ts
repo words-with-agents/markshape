@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import vue from "@vitejs/plugin-vue";
-import { defineConfig, type UserConfig } from "vite-plus";
+import { build, defineConfig, type UserConfig } from "vite-plus";
 
 const config: UserConfig = defineConfig({
   plugins: [svelte(), vue()],
@@ -21,12 +21,36 @@ const config: UserConfig = defineConfig({
       openui: "src/openui.ts",
     },
     unbundle: true,
+    deps: {
+      neverBundle: ["mdast-util-from-markdown", "mdast-util-gfm", "micromark-extension-gfm"],
+    },
     platform: "node",
     format: ["esm"],
     fixedExtension: true,
     dts: true,
     clean: true,
     publint: true,
+    hooks: {
+      // Bundle just the parser, keeping the core and its relative imports shared.
+      "build:done": async () => {
+        await build({
+          configFile: false,
+          publicDir: false,
+          resolve: { conditions: ["module", "production"], mainFields: ["module", "main"] },
+          build: {
+            lib: { entry: "dist/markdown.mjs", formats: ["es"], fileName: () => "markdown.mjs" },
+            rolldownOptions: {
+              external: (id, importer) =>
+                id === "tinyaml/yaml" ||
+                (id.startsWith(".") && !!importer?.endsWith("/dist/markdown.mjs")),
+            },
+            emptyOutDir: false,
+            minify: false,
+            license: { fileName: "markdown-licenses.md" },
+          },
+        });
+      },
+    },
     // Ship `Nodes.svelte` as source so each consumer compiles it with its own Svelte.
     plugins: [
       {

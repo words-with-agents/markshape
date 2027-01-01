@@ -101,9 +101,6 @@
   },
   "dependencies": {
     "@types/mdast": "catalog:",
-    "mdast-util-from-markdown": "catalog:",
-    "mdast-util-gfm": "catalog:",
-    "micromark-extension-gfm": "catalog:",
     "readerly": "catalog:",
     "tinyaml": "catalog:"
   },
@@ -117,6 +114,9 @@
     "comark": "catalog:",
     "glosslint": "catalog:",
     "knip": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
+    "mdast-util-gfm": "catalog:",
+    "micromark-extension-gfm": "catalog:",
     "publint": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",

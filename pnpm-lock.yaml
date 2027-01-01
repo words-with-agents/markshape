@@ -250,15 +250,6 @@ importers:
       '@types/mdast':
         specifier: 'catalog:'
         version: 4.0.4
-      mdast-util-from-markdown:
-        specifier: 'catalog:'
-        version: 2.1.0(supports-color@10.2.2)
-      mdast-util-gfm:
-        specifier: 'catalog:'
-        version: 3.1.0(supports-color@10.2.2)
-      micromark-extension-gfm:
-        specifier: 'catalog:'
-        version: 3.0.0
       readerly:
         specifier: 'catalog:'
         version: 0.3.0
@@ -293,6 +284,15 @@ importers:
       knip:
         specifier: 'catalog:'
         version: 6.56.2(@clack/prompts@1.9.0)
+      mdast-util-from-markdown:
+        specifier: 'catalog:'
+        version: 2.1.0(supports-color@10.2.2)
+      mdast-util-gfm:
+        specifier: 'catalog:'
+        version: 3.1.0(supports-color@10.2.2)
+      micromark-extension-gfm:
+        specifier: 'catalog:'
+        version: 3.0.0
       publint:
         specifier: 'catalog:'
         version: 0.3.25
