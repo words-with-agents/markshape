@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import vue from "@vitejs/plugin-vue";
 import { build, defineConfig, type UserConfig } from "vite-plus";
+import pkg from "./package.json" with { type: "json" };
 
 const config: UserConfig = defineConfig({
   plugins: [svelte(), vue()],
@@ -22,7 +23,7 @@ const config: UserConfig = defineConfig({
     },
     unbundle: true,
     deps: {
-      neverBundle: ["mdast-util-from-markdown", "mdast-util-gfm", "micromark-extension-gfm"],
+      neverBundle: ["mdast-util-gfm"],
     },
     platform: "node",
     format: ["esm"],
@@ -31,17 +32,19 @@ const config: UserConfig = defineConfig({
     clean: true,
     publint: true,
     hooks: {
-      // Bundle just the parser, keeping the core and its relative imports shared.
+      // Keep the parser shared and let the consumer resolve its environment-specific exports.
       "build:done": async () => {
         await build({
           configFile: false,
           publicDir: false,
-          resolve: { conditions: ["module", "production"], mainFields: ["module", "main"] },
           build: {
             lib: { entry: "dist/markdown.mjs", formats: ["es"], fileName: () => "markdown.mjs" },
             rolldownOptions: {
+              // The bundled sources have JSDoc imports of types from unshipped writer packages.
+              output: { comments: { jsdoc: false } },
               external: (id, importer) =>
                 id === "tinyaml/yaml" ||
+                Object.hasOwn(pkg.dependencies, id) ||
                 (id.startsWith(".") && !!importer?.endsWith("/dist/markdown.mjs")),
             },
             emptyOutDir: false,

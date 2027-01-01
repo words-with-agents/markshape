@@ -188,6 +188,9 @@ catalogs:
     comark:
       specifier: ~0.10.1
       version: 0.10.1
+    devlop:
+      specifier: ^1.1.0
+      version: 1.1.0
     glosslint:
       specifier: ^0.2.3
       version: 0.2.4
@@ -203,6 +206,12 @@ catalogs:
     micromark-extension-gfm:
       specifier: ^3.0.0
       version: 3.0.0
+    micromark-util-character:
+      specifier: ^2.1.1
+      version: 2.1.1
+    micromark-util-normalize-identifier:
+      specifier: ^2.0.1
+      version: 2.0.1
     publint:
       specifier: ^0.3.25
       version: 0.3.25
@@ -250,6 +259,21 @@ importers:
       '@types/mdast':
         specifier: 'catalog:'
         version: 4.0.4
+      devlop:
+        specifier: 'catalog:'
+        version: 1.1.0
+      mdast-util-from-markdown:
+        specifier: 'catalog:'
+        version: 2.1.0(supports-color@10.2.2)
+      micromark-extension-gfm:
+        specifier: 'catalog:'
+        version: 3.0.0
+      micromark-util-character:
+        specifier: 'catalog:'
+        version: 2.1.1
+      micromark-util-normalize-identifier:
+        specifier: 'catalog:'
+        version: 2.0.1
       readerly:
         specifier: 'catalog:'
         version: 0.3.0
@@ -284,15 +308,9 @@ importers:
       knip:
         specifier: 'catalog:'
         version: 6.56.2(@clack/prompts@1.9.0)
-      mdast-util-from-markdown:
-        specifier: 'catalog:'
-        version: 2.1.0(supports-color@10.2.2)
       mdast-util-gfm:
         specifier: 'catalog:'
         version: 3.1.0(supports-color@10.2.2)
-      micromark-extension-gfm:
-        specifier: 'catalog:'
-        version: 3.0.0
       publint:
         specifier: 'catalog:'
         version: 0.3.25
